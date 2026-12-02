@@ -1,0 +1,38 @@
+# Repository Guidelines
+
+## Before You Start
+
+- Work in the Character MCP Git root. Run `git status --short --branch` and inspect existing changes before editing. Preserve other contributors’ work.
+- Read `README.md`, `CONTRIBUTING.md`, `TASKS.md`, and the issue for your task. Use [issue #1](https://github.com/penica/character_mcp/issues/1) for the capability proposals.
+- Keep Character MCP standalone from Asset MCP. The server currently advertises zero tools. Agree on a tool’s interface and acceptance criteria with the maintainer before implementing it. Treat changes to the live proxy or service as separate infrastructure work.
+
+## Design Tools Around the Agent's Job
+
+Design each tool around an outcome the calling agent needs. When steps always go together, perform them in one call. For example, a protected edit can save and reopen the output, verify unchanged pixels outside the mask, and return the evidence in the same response.
+
+Require only inputs the server cannot infer safely. Use documented defaults for routine options and reuse context already supplied. Ask for explicit choices when they affect protected regions or approval. Return a clear outcome, artifact references, and verification results. On failure, identify the input or action needed to recover.
+
+## Develop and Verify
+
+`server.py` is the Python entry point and `requirements.txt` lists dependencies. Create a local environment with `python3 -m venv .venv` and install dependencies with `.venv/bin/python -m pip install -r requirements.txt`.
+
+Use four-space indentation, `snake_case` for functions and variables, and `UPPER_CASE` for constants. Keep changes focused. There is currently no configured linter or test suite.
+
+Review your diff and run `git diff --check` and `git diff --cached --check`. For server changes, run `.venv/bin/python server.py --port 8876` and use a Streamable HTTP client at `http://127.0.0.1:8876/mcp` to initialize and call `tools/list`. Compare the result with the intended tool list. Add targeted regression checks where needed and use synthetic fixtures. Keep private assets, credentials, and host configuration out of this public repository. See `SECURITY.md` for reporting.
+
+## Git and Releases
+
+Track work in GitHub issues. Branch from `main` for changes intended to merge and use short-lived branches such as `fix/18-session-timeout`. Write focused commits with imperative subjects, such as `Add SECURITY.md`. Link the issue in the pull request and use `Closes #18` when appropriate. Record user-facing changes under `Unreleased` in `CHANGELOG.md` and follow `CONTRIBUTING.md` for versioning, tags, and release notes.
+
+Publish all in-scope repository changes to GitHub before handing off. Commit them and publish the topic branch to `origin`, then open or update the pull request. Verify that GitHub has the same changes as your local branch. If publication is blocked, report the exact blocker and the local branch and commit so another agent can resume.
+
+## Task Tracking and Handoff
+
+Keep `TASKS.md` current and link the GitHub issue when there is one. Use the exact status markers below.
+
+- `[]` means work has not started.
+- `[o]` means work has started and is still in progress. Start adding progress bullets under the task as work is done. Record results, blockers, and the next step so another agent can resume.
+- `[x]` means work is complete. Keep the progress bullets and add finishing notes covering the result, verification, and what you learned.
+- `[n]` means the task was later found to be inapplicable. Record why and preserve any useful progress notes.
+
+Summarize what changed and why, affected files, verification results, and anything pending or unverified in your final response. Include the relevant branch, commit, issue, or pull request when applicable. Put the handoff in the tracking issue or pull request when one is used.
