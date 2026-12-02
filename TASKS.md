@@ -14,10 +14,16 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 ## Task Log
 - `[o]` Implement manifest-backed `prepare_candidates` for MCP and CLI. [Issue #18](https://github.com/penica/character_mcp/issues/18) · [Implementation plan](docs/handoffs/prepare-candidates.md)
   - Reuse the Daisy core in a standalone module. Preserve archived and approved data, bind apply and resume to the reviewed timestamp and digest, verify disposable fixtures, and document the workflow.
-  - Milestone 1 adopts the common plan/write interface while retaining a distinct resume action.
+  - Milestone 1 adopts the common plan/write interface while retaining a distinct resume action. All four source CLI fixtures passed. Read-only previews of private copies of Body, Face, and Wardrobe produced batches of eight, eight, and five members.
 - `[o]` Implement immutable `prepare_approval_set` packets. [Issue #20](https://github.com/penica/character_mcp/issues/20) · [Contract](docs/handoffs/asset-lifecycle.md#approval-packet)
-- `[]` Integrate and verify both asset lifecycle milestone 1 tools. [Acceptance](docs/handoffs/asset-lifecycle.md#milestone-1-acceptance)
-- `[]` Implement `publish_approved_set` after milestone 1 packet format is stable. [Issue #21](https://github.com/penica/character_mcp/issues/21) · [Contract](docs/handoffs/asset-lifecycle.md#milestone-2)
+  - Seven focused tests passed. Review found that the same basename must be accepted in the separate review-copy and publication directories. Keep collision checks within each destination namespace and add a same-basename fixture.
+  - Use the shared plan hash for candidate preparation while retaining its standalone CLI.
+- `[o]` Integrate and verify both asset lifecycle milestone 1 tools. [Acceptance](docs/handoffs/asset-lifecycle.md#milestone-1-acceptance)
+  - Register both tools for configured edit roots, preserve the default empty inventory and existing tools, and add Streamable HTTP fixture checks for plan, write and retries. Document exact plan and write arguments, recovery and review packet identity.
+  - Real loopback MCP discovery and plan/write/retry passed for both tools in a disposable fixture server. The review manifest v1 was verified byte-for-byte, including ordered selection and carry-forward.
+- `[o]` Implement `publish_approved_set` after milestone 1 packet format is stable. [Issue #21](https://github.com/penica/character_mcp/issues/21) · [Contract](docs/handoffs/asset-lifecycle.md#milestone-2)
+  - Implement the documented publication contract against the verified review manifest v1. Use pinned owner evidence, a durable transaction and retryable archive/stage/commit/retire sequence, with the manifest as the commit point. Cover first release, supersession, explicit external derived paths/metadata, concurrent writes and failure boundaries on disposable HP ext4 fixtures.
+  - Read-only inspection verified the historical Face script digest. Disposable ext4 preflight verified lock, exclusive creation, durable file and directory writes, and same-directory atomic replacement. No publication tool verification yet.
 - `[x]` Implement source packet and common artifact I/O. [Issue #13](https://github.com/penica/character_mcp/issues/13) · [Approved contract](docs/handoffs/daisy-artifact-packets.md#source-inventory-native-crops-and-observations)
   - Finishing notes: Verified ten focused tests, including exact decoded crops and sealed packet publication.
   - Lesson learned: Record encoded and decoded identity separately for indexed sources.
