@@ -12,6 +12,8 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
+- `[]` Implement manifest-backed `prepare_candidates` for MCP and CLI. [Issue #18](https://github.com/penica/character_mcp/issues/18) · [Implementation plan](docs/handoffs/prepare-candidates.md)
+  - Reuse the Daisy core in a standalone module. Preserve archived and approved data, bind apply and resume to the reviewed timestamp and digest, verify disposable fixtures, and document the workflow.
 - `[x]` Implement source packet and common artifact I/O. [Issue #13](https://github.com/penica/character_mcp/issues/13) · [Approved contract](docs/handoffs/daisy-artifact-packets.md#source-inventory-native-crops-and-observations)
   - Finishing notes: Verified ten focused tests, including exact decoded crops and sealed packet publication.
   - Lesson learned: Record encoded and decoded identity separately for indexed sources.
@@ -29,7 +31,7 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Use the reviewed published release and dedicated job root. Verify all eight tools over HTTPS and exercise synthetic plan/write for the three new tools. Restore the verified five-tool release if the check fails.
   - Finishing notes: Deployed revision `8e24d00` after GitHub CI passed. The LAN HTTPS client discovered all eight tools and successfully ran source, staging, and replay plan/write with synthetic inputs.
   - Lesson learned: Keep historical fixture inputs in a private scratch root and use disposable fixtures for live deployment checks.
-- `[]` Specify construction, material, turnaround, candidate and skill follow-ups. [Handoff](docs/handoffs/daisy-artifact-packets.md)
+- `[]` Specify construction, material, turnaround and skill follow-ups. [Handoff](docs/handoffs/daisy-artifact-packets.md)
 - `[x]` Build native hand-picked edit masks. [Issue #12](https://github.com/penica/character_mcp/issues/12) · [Contract](docs/handoffs/protected-image-workflow.md#mask-builder)
   - Finishing notes: Verified all five focused tests and HTTP interoperability with the aligned donor flow.
   - Lesson learned: Permission and opacity are separate artifacts.
@@ -48,7 +50,7 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Finishing notes: Deployed GitHub-verified revision d809f1e and exercised all five tools over the LAN HTTPS endpoint, including RGB and RGBA preservation.
   - Lesson learned: A pinned release directory and separate systemd drop-in preserve the original service unit for rollback.
   - After acceptance and GitHub verification, use a dedicated release checkout and a dedicated job root containing only operator-staged inputs. Keep the existing hostname, loopback listener, LAN proxy rules and journal logging. Verify the advertised tools and synthetic workflow over HTTPS, and retain a rollback to the current unit.
-- `[]` Design candidate preparation and multi-image review extensions. [Follow-up context](docs/handoffs/protected-image-workflow.md#integration-and-handback)
+- `[]` Design multi-image review extensions. [Follow-up context](docs/handoffs/protected-image-workflow.md#integration-and-handback)
 - `[x]` Expand the canonical Character MCP skill to all four tools. [Issue #10](https://github.com/penica/character_mcp/issues/10) · [Reviewed plan](docs/handoffs/four-tool-skill.md)
   - Reviewed the supplied handoff against the implementation. Preserve the existing invocation, add a routing table and per-tool references, and verify contracts, links, and skill discovery.
   - Delegated on `docs/10-four-tool-skill-coder` and independently reviewed the tool routes, status handling, and owner-approval guidance.
