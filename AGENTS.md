@@ -4,9 +4,12 @@
 
 - Work in the Character MCP Git root. Run `git status --short --branch` and inspect existing changes before editing. Preserve other contributors’ work.
 - Read `README.md`, `CONTRIBUTING.md`, `TASKS.md`, and the issue for your task. Use [issue #1](https://github.com/penica/character_mcp/issues/1) for the capability proposals.
-- Keep Character MCP standalone from Asset MCP. The server currently advertises zero tools. Agree on a tool’s interface and acceptance criteria with the maintainer before implementing it. Treat changes to the live proxy or service as separate infrastructure work.
+- Begin coding only when the task is listed in `TASKS.md` and fully specified. The task entry or its linked issue must define the objective, scope, expected behavior, and verifiable acceptance criteria. If anything is missing or unclear, resolve it with the maintainer and update the task record before writing code.
+- Keep Character MCP standalone from Asset MCP. The default server advertises zero tools. Agree on a tool’s interface and acceptance criteria with the maintainer before implementing it. Treat changes to the live proxy or service as separate infrastructure work.
 
 ## Design Tools Around the Agent's Job
+
+When using logic from another project, adapt the needed behavior into Character MCP's own modules, tool interfaces, and tests. At runtime, call the implementation in this repository. A fresh checkout must be able to run the tool with its declared dependencies and job inputs, independently of other projects' scripts, checkouts, or mounts. Record source references in the relevant handoff.
 
 Design each tool around an outcome the calling agent needs. When steps always go together, perform them in one call. For example, a protected edit can save and reopen the output, verify unchanged pixels outside the mask, and return the evidence in the same response.
 
@@ -16,9 +19,19 @@ Require only inputs the server cannot infer safely. Use documented defaults for 
 
 `server.py` is the Python entry point and `requirements.txt` lists dependencies. Create a local environment with `python3 -m venv .venv` and install dependencies with `.venv/bin/python -m pip install -r requirements.txt`.
 
-Use four-space indentation, `snake_case` for functions and variables, and `UPPER_CASE` for constants. Keep changes focused. There is currently no configured linter or test suite.
+Use four-space indentation, `snake_case` for functions and variables, and `UPPER_CASE` for constants. Keep changes focused. Run `ruff check .` and `python -m unittest discover -s tests -v` after installing `requirements-dev.txt`.
 
 Review your diff and run `git diff --check` and `git diff --cached --check`. For server changes, run `.venv/bin/python server.py --port 8876` and use a Streamable HTTP client at `http://127.0.0.1:8876/mcp` to initialize and call `tools/list`. Compare the result with the intended tool list. Add targeted regression checks where needed and use synthetic fixtures. Keep private assets, credentials, and host configuration out of this public repository. See `SECURITY.md` for reporting.
+
+Review GitHub Actions checks before each release and when adding an MCP tool, changing a supported Python version, or fixing a regression. Update checks when they leave new behavior or a known failure untested. Record any follow-up in the tracking issue.
+
+## Coordinator and Coding Agents
+
+The coordinator plans and specifies work, delegates implementation, and reviews code and test results. Delegate coding to an AI coder in a new Zellij pane. Give each coder a dedicated topic branch and checkout or Git worktree. Provide the task specification and acceptance criteria, then independently review the diff and test results before integration.
+
+Collect the coder's handoff and verify that the process has exited. Close its Zellij pane once the work or troubleshooting is complete. Preserve the branch, worktree, and verification notes for review.
+
+When multiple coding tasks are ready and independent, ask the maintainer whether to run them in parallel and how many coding tasks may run at once. Wait for that decision before starting concurrent work and keep the number of active coding tasks within the approved limit.
 
 ## Git and Releases
 
@@ -27,6 +40,8 @@ Track work in GitHub issues. Branch from `main` for changes intended to merge an
 Publish all in-scope repository changes to GitHub before handing off. Commit them and publish the topic branch to `origin`, then open or update the pull request. Verify that GitHub has the same changes as your local branch. If publication is blocked, report the exact blocker and the local branch and commit so another agent can resume.
 
 ## Task Tracking and Handoff
+
+Review the linked GitHub issue at task handoff and review open issues before each release. Close a completed issue after confirming its acceptance criteria and recording the outcome, verification, and relevant PR or commit. Use `Closes #<number>` for a PR that completes the issue, then verify GitHub closed it after merge. If there is no closing PR, close the issue directly after recording the outcome. Keep unfinished issues open with the remaining work or blocker.
 
 Keep `TASKS.md` current and link the GitHub issue when there is one. Use the exact status markers below.
 
