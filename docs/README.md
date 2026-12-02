@@ -5,6 +5,7 @@
 | [Daisy production tooling handoff](handoffs/daisy-production-tooling.md) | Source inventory and pilot evidence for the four capabilities | Reference |
 | [First four tools](first-four-tools.md) | Proposed scope, contracts, acceptance checks, and decisions | Draft for maintainer review |
 | [Cross-agent bundle](cross-agent-bundle.md) | Skill and native HTTP packaging contract for Claude Code, Codex, and Pi | Implemented and verified locally |
+| [Four-tool skill handoff](handoffs/four-tool-skill.md) | Source handoff, reviewed decisions, and acceptance criteria for the unified workflow | Implemented and verified locally |
 | [Task log](../TASKS.md) | Current status, progress, and finishing notes | Maintained at handoff |
 
 Add future handoffs under `docs/handoffs/`. Record the source, evidence status, relevant reusable components, and a link to the tracking issue. Add each document to this index. Use repository-relative links for tracked artifacts. For external material, include only references suitable for the public repository. Keep source artwork and private workflow files in their project storage.

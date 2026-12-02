@@ -29,7 +29,7 @@ Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI 
 
 ## Use the cross-agent bundle
 
-The bundle contains one [protected-edit skill](skills/character-protected-edit/SKILL.md), Claude and Codex plugin manifests, and a private Pi package. All three clients use native Streamable HTTP. The skill is installed on the client. Claude also supports a separate Skills over MCP extension for server-hosted skills. [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers)
+The bundle contains one [Character MCP image workflow skill](skills/character-protected-edit/SKILL.md), Claude and Codex plugin manifests, and a private Pi package. All three clients use native Streamable HTTP. The skill is installed on the client. Claude also supports a separate Skills over MCP extension for server-hosted skills. [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers)
 
 After installing the Python dependencies above, run these commands from the checkout root to start a local test server with synthetic PNGs:
 

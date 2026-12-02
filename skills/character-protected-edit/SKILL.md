@@ -1,25 +1,24 @@
 ---
 name: character-protected-edit
-description: Preview, obtain owner approval for, and verify a masked PNG edit with Character MCP. Use for protected edits, mask previews, or checks that pixels outside the editable region stayed unchanged.
+description: Use Character MCP to preview and verify masked PNG edits, align references by landmarks, generate solid-color PNGs with local ComfyUI, or compare PNGs and collect review evidence.
 ---
 
-# Protected character editing
+# Character MCP image workflows
 
-## When to activate
+Read the reference for the requested outcome. Add a tool call only when the job needs it.
 
-Use this workflow for a solid-color edit or aligned donor edit with a supplied mask. If the mask, exclusions, or donor alignment are unresolved, obtain those inputs before previewing.
+| Outcome | Tool and procedure |
+| --- | --- |
+| Change a masked region to an exact color or transfer pixels from a compatible aligned donor | [`protected_edit`](references/protected-edit.md) |
+| Fit a reference to a target canvas using corresponding landmarks | [`align_reference`](references/align-reference.md) |
+| Transfer a detail from a reference that is not yet aligned | [Align the reference](references/align-reference.md), check donor compatibility, then [preview and apply the edit](references/protected-edit.md) |
+| Generate a standalone solid-color PNG using local ComfyUI | [`comfy_generate`](references/comfy-generate.md) |
+| Compare existing PNGs or collect requested visual evidence | [`review_images`](references/review-images.md) |
 
-## Workflow
+Use PNG paths relative to the operator-configured edit root. Supply readable, single-frame 8-bit PNGs in the required mode, up to 32 MiB and 8,000,000 pixels per input. Use forward slashes and avoid absolute paths, traversal, and symlinks. Reuse root-relative artifact paths in subsequent calls under the same root.
 
-Use the Character MCP `protected_edit` tool. All file arguments are PNG paths relative to the operator-configured edit root. The base must be RGB or RGBA. Use base-sized L-mode masks containing only 0 and 255. White in the edit mask selects editable pixels. White in the optional exclusions mask protects those pixels even if the edit mask selects them.
+Confirm the required tool is exposed by the configured server. The operator enables image tools with an edit root and enables generation with a local ComfyUI URL. Use that configuration and the owner's supplied job inputs. Protected edits require explicit owner approval of the exact preview before apply. Visual approval stays with the owner.
 
-1. Call `protected_edit` with `stage: "preview"`, `base_path`, `mask_path`, and exactly one of `color` (a `#RRGGBB` solid color) or `donor_path` (an aligned PNG matching the base dimensions, mode, and ICC profile). Include `exclusions_path` when the owner supplied exclusions. Save the input arguments and the response's `review_id` and `input_sha256`.
-2. Require `status: "awaiting_review"`. Show the returned PNG overlay to the owner. Cyan indicates editable pixels and magenta indicates excluded pixels. Ask the owner to explicitly approve this exact preview. If the interface cannot display it, arrange for the owner to view it before requesting confirmation. Stop at preview until the owner confirms.
-3. Call `protected_edit` with `stage: "apply"`, the identical file and edit arguments, the preview's `review_id`, and `confirmed: true`. Require `status: "verified"` and `changed_pixels_outside: 0`. Report the root-relative `output_path`, `output_sha256`, and protected-pixel verification. The `confirmation: "caller_attestation"` field records the caller's attestation of the owner's approval.
-4. For optional visual evidence, call `review_images` with the original `base_path` and the verified `output_path` as `result_path`. Optional `crop_boxes` are integer `[left, top, right, bottom]` rectangles within both images, with exclusive right and bottom edges. When supplying `mask_path` for evidence, use the effective editable mask if exclusions were used. Expect `status: "complete"`, a comparison image, `verification`, and `artifacts` containing `comparison.path`, `crops`, and `evidence_path`.
+Report the outcome, root-relative artifacts and relevant hashes, technical verification, and any visual findings separately. When a call times out or the connection drops, retry preview once the connection is healthy. Before repeating a call that may have written artifacts, check the outcome. For protected apply, check with the operator and stop if the outcome stays uncertain. For generation, recover by submission key as described in its reference.
 
-## Guardrails and error handling
-
-If inputs change or the tool requests a fresh preview, preview again and get fresh owner approval before applying. If preview times out, retry preview once the connection is healthy. If apply times out or the connection drops before you get its result, the server may already have saved an artifact. Check the job result with the operator before retrying apply. If the outcome stays uncertain, stop and report it.
-
-For HTTP 401, check the configured endpoint and refresh the bearer credential or complete the client's OAuth sign-in. For HTTP 403, ask the operator to confirm your access and scope. For HTTP 429, respect `Retry-After` when provided and back off before another request. If an apply outcome is uncertain, check with the operator before resubmitting.
+For HTTP 401, check the endpoint and refresh the bearer credential or complete the client's OAuth sign-in. For HTTP 403, ask the operator to confirm your access and scope. For HTTP 429, respect `Retry-After` when provided and back off before another request.
