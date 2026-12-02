@@ -13,8 +13,13 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## Task Log
 
-- `[]` Agree on the first Character MCP tool’s interface and acceptance criteria. [Capability proposals](https://github.com/penica/character_mcp/issues/1)
-  - Baseline: Streamable HTTP initialization and an empty tool list were verified through the LAN HTTPS endpoint.
+- `[o]` Plan the first four tools. [Issue #1](https://github.com/penica/character_mcp/issues/1)
+  - Added an indexed Daisy handoff and a [draft plan](docs/first-four-tools.md) with scope, call behavior, acceptance checks, and open decisions.
+  - Located the cited toolkit and pilot files. Next step is maintainer review of the proposed contracts.
+- `[]` Implement protected editing and verification. [Draft contract](docs/first-four-tools.md#1-protected-editing-and-verification)
+- `[]` Implement reference alignment and resizing. [Draft contract](docs/first-four-tools.md#2-reference-alignment-and-resizing)
+- `[]` Implement local ComfyUI generation. [Draft contract](docs/first-four-tools.md#3-local-comfyui-generation)
+- `[]` Implement review images and evidence. [Draft contract](docs/first-four-tools.md#4-review-images-and-evidence)
 - `[x]` Establish repository task tracking.
   - Added the task log and documented status transitions and required notes in `AGENTS.md`.
   - Finishing notes: Verified that both files use the exact same four markers.

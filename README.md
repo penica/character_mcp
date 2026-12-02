@@ -27,4 +27,4 @@ These capabilities could support character masters, wardrobe, props, and cards. 
 
 The reusable masking toolkit and front-view pilot scripts live in the Daisy project share. General-purpose alignment, workflow submission, and review-sheet interfaces remain proposals.
 
-See [issues](https://github.com/penica/character_mcp/issues) for work tracking, [contributing](CONTRIBUTING.md) for the Git and release workflow, and [the changelog](CHANGELOG.md) for user-facing changes.
+See the [project records index](docs/README.md) for handoffs and tool plans. See [issues](https://github.com/penica/character_mcp/issues) for work tracking, [contributing](CONTRIBUTING.md) for the Git and release workflow, and [the changelog](CHANGELOG.md) for user-facing changes.
