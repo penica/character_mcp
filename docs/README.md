@@ -5,6 +5,7 @@
 | [Daisy production tooling handoff](handoffs/daisy-production-tooling.md) | Source inventory and pilot evidence for the four capabilities | Reference |
 | [First four tools](first-four-tools.md) | Proposed scope, contracts, acceptance checks, and decisions | Draft for maintainer review |
 | [Cross-agent bundle](cross-agent-bundle.md) | Skill and native HTTP packaging contract for Claude Code, Codex, and Pi | Implemented and verified locally |
+| [Skills over MCP](skills-over-mcp.md) | SEP-2640 catalog, SDK compatibility, and client acceptance | In progress |
 | [Four-tool skill handoff](handoffs/four-tool-skill.md) | Source handoff, reviewed decisions, and acceptance criteria for the unified workflow | Implemented and verified locally |
 | [Protected image workflow milestone](handoffs/protected-image-workflow.md) | Daisy source inventory and reviewed contracts for mask building, donor coverage and local reference generation | Implementation verified |
 | [Daisy artifact packets](handoffs/daisy-artifact-packets.md) | Overlap review, P0 contracts, and exact historical acceptance fixture | Implementation verified |
