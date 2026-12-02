@@ -5,11 +5,13 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
+from approval_set import register_prepare_approval_set
 from artifact_replay import register_verify_replay
 from artifact_source import register_source_packet
 from artifact_stage import register_stage_packet
 from comfy_generation import register_comfy
 from edit_mask import register_mask_builder
+from prepare_candidates import register_prepare_candidates
 from protected_edit import register_protected_edit
 from reference_alignment import register_alignment
 from review_images import register_review
@@ -52,4 +54,6 @@ if __name__ == "__main__":
         register_source_packet(mcp, root)
         register_stage_packet(mcp, root)
         register_verify_replay(mcp, root, comfy_url=args.comfy_url)
+        register_prepare_candidates(mcp, root)
+        register_prepare_approval_set(mcp, root)
     mcp.run(transport="streamable-http", host="127.0.0.1", port=args.port)

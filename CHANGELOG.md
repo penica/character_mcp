@@ -17,5 +17,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Opt-in `qwen_reference` workflow with an ordered target and two references, submission recovery, and raw candidate provenance.
 - Opt-in artifact tools for source inventories and native crops, byte-exact ordered staging, and deterministic replay or receipt verification. Plans are read-only and writes require the matching plan digest.
 - Shared image workflow skill with local Claude Code and Codex plugins, a Pi package, and native Streamable HTTP setup.
+- Opt-in candidate preparation with reviewed archive and seed writes, resumable batches, and verified receipts.
+- Opt-in immutable owner-review packets with pinned selections, optional PNG overviews, and version 1 review manifests.
 
 The default server configuration advertises zero tools.

@@ -13,15 +13,19 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest.mock import patch
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from PIL import Image
 
+import prepare_candidates as candidates
+
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
 ROOT_TOOLS = {
     "protected_edit", "align_reference", "review_images", "build_edit_mask",
     "artifact_source_packet", "artifact_stage_packet", "artifact_verify_replay",
+    "prepare_candidates", "prepare_approval_set",
 }
 
 
@@ -265,6 +269,144 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(written["status"], "written")
                 self.assertEqual((root / written["artifacts"]["replay.png"]).read_bytes(), initial["expected.png"])
                 self.assertTrue((root / written["artifacts"]["evidence.json"]).is_file())
+
+    async def test_asset_lifecycle(self):
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted), TemporaryDirectory() as directory:
+                await self.check_asset_lifecycle(Path(directory), interrupted)
+
+    async def check_asset_lifecycle(self, root, interrupted):
+        release = root / "Release"
+        work = release / "Candidates"
+        work.mkdir(parents=True)
+        approved = release / "front_v.1.1.png"
+        Image.new("RGB", (4, 3), "navy").save(approved)
+        approved_bytes = approved.read_bytes()
+        approved_hash = sha256(approved_bytes).hexdigest()
+        active_manifest = release / "SET_MANIFEST.json"
+        active_manifest.write_text(json.dumps({
+            "release_version": "v1.1",
+            "status": "approved_active",
+            "members": [{
+                "member_id": "front", "published_filename": approved.name, "sha256": approved_hash,
+            }],
+        }), encoding="utf-8")
+        active_bytes = active_manifest.read_bytes()
+        old = work / "old.png"
+        Image.new("RGB", (4, 3), "orange").save(old)
+        old_bytes = old.read_bytes()
+
+        def snapshot():
+            return {
+                path.relative_to(root): path.read_bytes() if path.is_file() else None
+                for path in root.rglob("*")
+            }
+
+        async def call(session, tool, arguments):
+            response = await session.call_tool(tool, arguments)
+            self.assertFalse(response.is_error, response)
+            return response.structured_content
+
+        prepare = "prepare_candidates"
+        approval = "prepare_approval_set"
+        async with self.session("--edit-root", str(root)) as session:
+            initial = snapshot()
+            candidate_plan = await call(session, prepare, {
+                "release_root": "Release",
+            })
+            self.assertEqual(candidate_plan["status"], "planned")
+            self.assertEqual((candidate_plan["archive_count"], candidate_plan["seed_count"]), (1, 1))
+            self.assertEqual(snapshot(), initial)
+            write = candidate_plan["write_arguments"]
+            if interrupted:
+                # Leave the real durable journal before reconnecting through HTTP to recover it.
+                request = {
+                    key: value for key, value in write.items()
+                    if key not in {"execution", "action", "archive_timestamp", "expected_plan_sha256"}
+                }
+                with patch.object(candidates, "copy_verified", side_effect=OSError("interrupted copy")):
+                    with self.assertRaisesRegex(OSError, "interrupted copy"):
+                        candidates.run_preparation(
+                            root, request, "write", "prepare",
+                            write["archive_timestamp"], write["expected_plan_sha256"],
+                        )
+                pending = snapshot()
+                recovery = await call(session, prepare, write)
+                self.assertEqual(recovery["status"], "resume_required")
+                self.assertEqual(recovery["write_arguments"], {**write, "action": "resume"})
+                self.assertEqual(snapshot(), pending)
+                write = recovery["write_arguments"]
+            candidate = await call(session, prepare, write)
+            self.assertEqual(candidate["status"], "completed")
+            self.assertEqual(candidate["verification"], "verified")
+            self.assertEqual(candidate["plan_sha256"], candidate_plan["plan_sha256"])
+            self.assertFalse(old.exists())
+            self.assertEqual((root / candidate["files"][0]["archived_path"]).read_bytes(), old_bytes)
+            seed_path = candidate["seeds"][0]["seed_path"]
+            self.assertEqual((root / seed_path).read_bytes(), approved_bytes)
+            index = root / candidate["archive_index_path"]
+            self.assertEqual(sha256(index.read_bytes()).hexdigest(), candidate["archive_index_sha256"])
+
+            before_review = snapshot()
+            review_plan = await call(session, approval, {
+                "release_root": "Release",
+                "release_version": "v1.2",
+                "expected_member_ids": ["front"],
+                "selection": [{
+                    "member_id": "front", "source_path": seed_path, "source_revision": "seed",
+                    "sha256": approved_hash, "published_filename": "front-final_v.1.2.png",
+                }],
+                "overview": [{"member_id": "front", "label": "Front"}],
+            })
+            self.assertEqual(review_plan["state"], "planned")
+            self.assertEqual(snapshot(), before_review)
+            write_review = review_plan["write_arguments"]
+            review = await call(session, approval, write_review)
+            self.assertEqual(review, {**review_plan, "state": "completed"})
+            packet = work / "_For_Approval" / "v1.2" / review["selection_id"]
+            self.assertEqual(root / review["packet_path"], packet)
+            manifest_path = root / review["review_manifest_path"]
+            self.assertEqual(manifest_path, packet / "REVIEW_MANIFEST.json")
+            raw_manifest = manifest_path.read_bytes()
+            self.assertEqual(sha256(raw_manifest).hexdigest(), review["review_manifest_sha256"])
+            manifest = json.loads(raw_manifest)
+            self.assertEqual(manifest, review["manifest"])
+            overview = manifest["overview"]
+            overview_file = packet / "OVERVIEW.png"
+            with Image.open(overview_file) as image:
+                width, height = image.size
+            self.assertEqual(overview, {
+                "panels": [{"member_id": "front", "label": "Front"}],
+                "path": "OVERVIEW.png", "width": width, "height": height,
+                "sha256": sha256(overview_file.read_bytes()).hexdigest(),
+            })
+            review_copy = f"members/{Path(seed_path).name}"
+            self.assertEqual(manifest, {
+                "schema_version": 1,
+                "state": "pending_owner_review",
+                "selection_id": review["selection_id"],
+                "release_root": "Release",
+                "candidates_path": "Release/Candidates",
+                "release_version": "v1.2",
+                "expected_member_ids": ["front"],
+                "expected_current_manifest_sha256": None,
+                "members": [{
+                    "member_id": "front", "source_path": seed_path, "source_revision": "seed",
+                    "sha256": approved_hash, "published_filename": "front-final_v.1.2.png",
+                    "carry_forward": False, "size_bytes": len(approved_bytes),
+                    "review_copy_path": review_copy,
+                }],
+                "overview": overview,
+            })
+            self.assertEqual((packet / review_copy).read_bytes(), approved_bytes)
+
+        after_write = snapshot()
+        async with self.session("--edit-root", str(root)) as session:
+            self.assertEqual(await call(session, prepare, write), candidate)
+            self.assertEqual(await call(session, approval, write_review), review)
+        self.assertEqual(snapshot(), after_write)
+        self.assertEqual(approved.read_bytes(), approved_bytes)
+        self.assertEqual(active_manifest.read_bytes(), active_bytes)
 
     async def test_thin_donor_workflow(self):
         with TemporaryDirectory() as directory:
