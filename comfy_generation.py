@@ -1,25 +1,32 @@
-"""Submit and recover the bundled solid-color ComfyUI workflow."""
+"""Submit and recover bundled local ComfyUI workflows."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import fcntl
+from hashlib import sha256
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
+from io import BytesIO
 from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
 import re
+import stat
 from tempfile import NamedTemporaryFile
 from typing import Literal
 from urllib.parse import quote, urlencode, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
+from PIL import Image
+from pydantic import StrictInt
 
-from protected_edit import ActionableToolError, ExpectedJobError, load_png
+from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX_PIXELS, load_png
 
 HTTP_TIMEOUT = 5
 JSON_LIMIT = 1024 * 1024
 PNG_LIMIT = 2 * 1024 * 1024
+QWEN_ROLES = ("target_canvas", "primary_reference", "secondary_reference")
 
 
 class ComfyResponseError(ValueError):
@@ -45,14 +52,13 @@ class ComfyHTTP:
         self.base_path = parsed.path.rstrip("/")
         self.connection = HTTPSConnection if parsed.scheme == "https" else HTTPConnection
 
-    def request(self, path, *, payload=None, limit=JSON_LIMIT):
+    def request(self, path, *, body=None, content_type="application/json", limit=JSON_LIMIT):
         connection = self.connection(self.host, self.port, timeout=HTTP_TIMEOUT)
         try:
-            if payload is None:
+            if body is None:
                 connection.request("GET", self.base_path + path)
             else:
-                connection.request("POST", self.base_path + path, json.dumps(payload).encode(),
-                                   {"Content-Type": "application/json"})
+                connection.request("POST", self.base_path + path, body, {"Content-Type": content_type})
             with connection.getresponse() as response:
                 if not 200 <= response.status < 300:
                     # http.client never follows redirects.
@@ -67,13 +73,35 @@ class ComfyHTTP:
             connection.close()
 
     def object(self, path, *, payload=None):
+        body = None if payload is None else json.dumps(payload).encode()
+        return self.json_response(path, body=body)
+
+    def json_response(self, path, **request_options):
         try:
-            data = json.loads(self.request(path, payload=payload))
+            data = json.loads(self.request(path, **request_options))
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise ComfyResponseError("ComfyUI returned invalid JSON.") from exc
         if not isinstance(data, dict):
             raise ComfyResponseError("ComfyUI returned an unexpected JSON response.")
         return data
+
+    def upload_png(self, name, raw):
+        boundary = uuid4().hex
+        while boundary.encode() in raw:
+            boundary = uuid4().hex
+        header = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="type"\r\n\r\ninput\r\n'
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="image"; filename="{name}"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode()
+        response = self.json_response(
+            "/upload/image", body=header + raw + f"\r\n--{boundary}--\r\n".encode(),
+            content_type=f"multipart/form-data; boundary={boundary}",
+        )
+        if response.get("name") != name or response.get("type") != "input" or response.get("subfolder") != "":
+            raise ComfyResponseError("ComfyUI did not confirm the expected input upload.")
 
 
 @contextmanager
@@ -119,7 +147,81 @@ def workflow_graph(job_name, width, height, color):
     }
 
 
-def submit(client, root_fd, job, key, settings):
+def qwen_graph(job_name, settings, inputs):
+    """Adapt node and model values from Head Integration Front/Local_Qwen/Executed_API_Graph.json."""
+    graph = {
+        f"image{item['slot']}": {"class_type": "LoadImage", "inputs": {"image": item["upload_name"]}}
+        for item in inputs
+    }
+    return {
+        **graph,
+        "model": {"class_type": "UNETLoader", "inputs": {
+            "unet_name": "qwen_image_2.1_int8_convrot.safetensors", "weight_dtype": "default",
+        }},
+        "clip": {"class_type": "CLIPLoader", "inputs": {
+            "clip_name": "qwen3vl_8b_w4a8.safetensors", "type": "qwen_image", "device": "default",
+        }},
+        "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen_image_2.1_vae_bf16.safetensors"}},
+        "cache": {"class_type": "QwenImage21Cache", "inputs": {
+            "model": ["model", 0], "device": "cpu", "dtype": "default",
+        }},
+        "condition": {"class_type": "TextEncodeQwenImage21", "inputs": {
+            "clip": ["clip", 0], "vae": ["vae", 0], "prompt": settings["prompt"],
+            "negative_prompt": "", "resolution": 0,
+            "images.image_1": ["image1", 0], "images.image_2": ["image2", 0], "images.image_3": ["image3", 0],
+        }},
+        "sample": {"class_type": "KSampler", "inputs": {
+            "model": ["cache", 0], "positive": ["condition", 0], "negative": ["condition", 1],
+            "latent_image": ["condition", 2], "seed": settings["seed"], "steps": settings["steps"],
+            "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0,
+        }},
+        "decode": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
+        "save": {"class_type": "SaveImage", "inputs": {"images": ["decode", 0], "filename_prefix": job_name}},
+    }
+
+
+def capture_png(root_fd, path):
+    # Keep one bounded byte snapshot for validation, hashing and the multipart request.
+    parts = path.split("/")
+    if any(part in {"", ".", ".."} or "\\" in part or "\0" in part for part in parts):
+        raise ExpectedJobError("Supply a root-relative PNG path without traversal.")
+    try:
+        with ExitStack() as stack:
+            fd = root_fd
+            for part in parts[:-1]:
+                fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                stack.callback(os.close, fd)
+            file_fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(file_fd, "rb") as stream:
+                before = os.fstat(stream.fileno())
+                if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_BYTES:
+                    raise ExpectedJobError("Use a regular PNG file within the size limit.")
+                raw = stream.read(MAX_BYTES + 1)
+                after = os.fstat(stream.fileno())
+                if len(raw) != before.st_size or before.st_ctime_ns != after.st_ctime_ns:
+                    raise ExpectedJobError("The PNG changed while reading. Retry with a stable source.")
+        with Image.open(BytesIO(raw), formats=["PNG"]) as image:
+            if image.width * image.height > MAX_PIXELS or getattr(image, "n_frames", 1) != 1:
+                raise ExpectedJobError("Use a single-frame PNG within the pixel limit.")
+            image.load()
+    except ExpectedJobError:
+        raise
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ExpectedJobError("Use a readable PNG within the configured edit root, without symlinks.") from exc
+    return raw
+
+
+def capture_inputs(root_fd, settings):
+    inputs, snapshots = [], []
+    paths = [settings["target_path"], *settings["reference_paths"]]
+    for slot, (role, path) in enumerate(zip(QWEN_ROLES, paths, strict=True), start=1):
+        raw = capture_png(root_fd, path)
+        inputs.append({"slot": slot, "role": role, "path": path, "sha256": sha256(raw).hexdigest()})
+        snapshots.append(raw)
+    return inputs, snapshots
+
+
+def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload):
     try:
         queue = client.object("/queue")
         running, pending = queue.get("queue_running"), queue.get("queue_pending")
@@ -132,13 +234,33 @@ def submit(client, root_fd, job, key, settings):
         return {"status": "busy", "submission_key": key, "running": len(running), "pending": len(pending),
                 "recovery": "Retry with the same key when the queue is empty."}
 
-    graph = workflow_graph(job.name, settings["width"], settings["height"], settings["color"])
     record = {
-        "status": "ambiguous", "submission_key": key, "settings": settings, "seed": None,
-        "inputs": [], "graph": graph, "prompt_id": None, "record_path": f"{job.name}/job.json",
-        "recovery": "Inspect ComfyUI queue and history before authorizing a new submission key.",
+        "submission_key": key, "settings": settings, "seed": settings.get("seed"),
+        "inputs": inputs, "prompt_id": None, "record_path": f"{job.name}/job.json",
     }
-    job.mkdir(mode=0o700)
+    if not retry_upload:
+        job.mkdir(mode=0o700)
+    if inputs:
+        # A stopped upload can be retried with fresh names. A possibly sent prompt cannot.
+        upload_id = uuid4().hex
+        for item in inputs:
+            item["upload_name"] = f"{job.name}-{upload_id}-{item['slot']}.png"
+        uploading = {
+            **record, "status": "uploading",
+            "recovery": "Retry submit with the same key and unchanged settings and PNGs.",
+        }
+        save_record(job, uploading)
+        os.fsync(root_fd)
+        try:
+            for item, raw in zip(inputs, snapshots, strict=True):
+                client.upload_png(item["upload_name"], raw)
+        except ComfyResponseError as exc:
+            return save_record(job, {**uploading, "status": "upload_error", "error": str(exc)})
+        graph = qwen_graph(job.name, settings, inputs)
+    else:
+        graph = workflow_graph(job.name, settings["width"], settings["height"], settings["color"])
+    record.update(status="ambiguous", graph=graph,
+                  recovery="Inspect ComfyUI queue and history before authorizing a new submission key.")
     save_record(job, record)
     os.fsync(root_fd)
     try:
@@ -153,8 +275,10 @@ def submit(client, root_fd, job, key, settings):
 
 
 def download_output(client, job, record, history):
+    settings = record["settings"]
+    qwen = settings["workflow_id"] == "qwen_reference"
     outputs = history.get("outputs")
-    node = outputs.get("2") if isinstance(outputs, dict) else None
+    node = outputs.get("save" if qwen else "2") if isinstance(outputs, dict) else None
     images = node.get("images") if isinstance(node, dict) else None
     if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
         raise ExpectedJobError("Expected one PNG from the bundled SaveImage node.")
@@ -166,13 +290,12 @@ def download_output(client, job, record, history):
         raise ExpectedJobError("ComfyUI reported a file outside this job's expected output.")
 
     query = urlencode({"filename": filename, "subfolder": "", "type": "output"})
-    raw = client.request("/view?" + query, limit=PNG_LIMIT)
+    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen else PNG_LIMIT)
     with NamedTemporaryFile(dir=job, suffix=".png") as temporary:
         temporary.write(raw)
         temporary.flush()
         saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
-    settings = record["settings"]
-    if saved.size != (settings["width"], settings["height"]):
+    if not qwen and saved.size != (settings["width"], settings["height"]):
         raise ExpectedJobError("ComfyUI returned a PNG with unexpected dimensions.")
     atomic_write(job / filename, raw)
     return {"path": f"{job.name}/{filename}", "sha256": digest}
@@ -208,6 +331,7 @@ def run_generation(client, root, action, key, settings):
     job = root / f"character-mcp-comfy-{key}"
     try:
         with locked_root(root) as root_fd:
+            record = None
             if job.is_symlink():
                 raise ExpectedJobError("Ask the operator to inspect the symlink at the job path.")
             if job.exists():
@@ -218,46 +342,98 @@ def run_generation(client, root, action, key, settings):
                     record = json.loads(path.read_text(encoding="utf-8"))
                 except (UnicodeError, json.JSONDecodeError) as exc:
                     raise ExpectedJobError("Ask the operator to inspect the job record before retrying.") from exc
-                if action == "submit" and settings != record["settings"]:
-                    raise ExpectedJobError("Use the original settings or a new submission key.")
-                return refresh(client, job, record)
+                if (not isinstance(record, dict) or record.get("submission_key") != key
+                        or not isinstance(record.get("settings"), dict)
+                        or not isinstance(record.get("inputs"), list)
+                        or any(not isinstance(item, dict) for item in record["inputs"])):
+                    raise ExpectedJobError("Ask the operator to inspect the job record before retrying.")
             if action == "status":
+                if record is not None:
+                    return refresh(client, job, record)
                 return {"status": "unknown", "submission_key": key,
                         "recovery": "Check the submission key or submit a job with it."}
-            return submit(client, root_fd, job, key, settings)
+            if record is not None and settings != record["settings"]:
+                raise ExpectedJobError("Use the original settings or a new submission key.")
+            inputs, snapshots = [], []
+            if settings["workflow_id"] == "qwen_reference":
+                inputs, snapshots = capture_inputs(root_fd, settings)
+            if record is not None:
+                previous_inputs = [{k: v for k, v in item.items() if k != "upload_name"}
+                                   for item in record["inputs"]]
+                if inputs != previous_inputs:
+                    raise ExpectedJobError("Use the original PNG bytes or a new submission key.")
+                if record["status"] not in {"uploading", "upload_error"}:
+                    return refresh(client, job, record)
+            return submit(client, root_fd, job, key, settings, inputs, snapshots, retry_upload=record is not None)
     except OSError as exc:
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
 
 
-def register_comfy(mcp, root, url):
+def register_comfy(mcp, root, url, *, enable_qwen_reference=False):
     """Register local generation with an operator-provided job root and ComfyUI URL."""
     root = Path(root)
     client = ComfyHTTP(url)
+    workflow_choices = Literal["solid_color", "qwen_reference"] if enable_qwen_reference else Literal["solid_color"]
 
     @mcp.tool()
     def comfy_generate(
         action: Literal["submit", "status"],
         submission_key: str,
-        workflow_id: Literal["solid_color"] = "solid_color",
+        workflow_id: workflow_choices = "solid_color",
         width: int | None = None,
         height: int | None = None,
         color: str | None = None,
+        target_path: str | None = None,
+        reference_paths: list[str] | None = None,
+        prompt: str | None = None,
+        seed: StrictInt | None = None,
+        steps: StrictInt | None = None,
     ) -> CallToolResult:
-        """Submit a solid-color job (64×64 black by default), or look it up by submission key."""
+        """Submit solid_color (default 64×64 black) or, if enabled, qwen_reference. Poll by key.
+
+        For qwen_reference, supply the target canvas, ordered primary and secondary PNG references,
+        and an edit prompt. Seed defaults to 0 and steps to 25. Generated PNGs are raw candidates.
+        """
         try:
             key = str(UUID(submission_key))
         except ValueError as exc:
             raise ActionableToolError("Supply a UUID submission key.") from exc
-        if action == "status" and any(value is not None for value in (width, height, color)):
-            raise ActionableToolError("Use the submission key alone to look up status.")
-        width = 64 if width is None else width
-        height = 64 if height is None else height
-        color = "#000000" if color is None else color
-        if not 1 <= width <= 512 or not 1 <= height <= 512:
-            raise ActionableToolError("Supply width and height from 1 to 512.")
-        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            raise ActionableToolError("Supply a solid color in #RRGGBB form.")
-        settings = {"workflow_id": workflow_id, "width": width, "height": height, "color": color.lower()}
+        solid_options = any(value is not None for value in (width, height, color))
+        qwen_options = any(value is not None for value in (target_path, reference_paths, prompt, seed, steps))
+        if action == "status":
+            if solid_options or qwen_options or workflow_id != "solid_color":
+                raise ActionableToolError("Use the submission key alone to look up status.")
+            settings = None
+        elif action != "submit":
+            raise ActionableToolError("Choose submit or status.")
+        elif workflow_id == "solid_color":
+            if qwen_options:
+                raise ActionableToolError("Use only width, height and color options for solid_color.")
+            width = 64 if width is None else width
+            height = 64 if height is None else height
+            color = "#000000" if color is None else color
+            if not 1 <= width <= 512 or not 1 <= height <= 512:
+                raise ActionableToolError("Supply width and height from 1 to 512.")
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                raise ActionableToolError("Supply a solid color in #RRGGBB form.")
+            settings = {"workflow_id": workflow_id, "width": width, "height": height, "color": color.lower()}
+        elif workflow_id == "qwen_reference" and enable_qwen_reference:
+            if solid_options:
+                raise ActionableToolError("Omit width, height and color for qwen_reference.")
+            if (not target_path or not isinstance(reference_paths, list) or len(reference_paths) != 2
+                    or not all(isinstance(path, str) and path for path in reference_paths)
+                    or not prompt or not prompt.strip()):
+                raise ActionableToolError("Supply target_path, two ordered reference_paths and a nonempty prompt.")
+            seed = 0 if seed is None else seed
+            steps = 25 if steps is None else steps
+            if type(seed) is not int or not 0 <= seed < 2**64:
+                raise ActionableToolError("Supply an unsigned 64-bit seed.")
+            if type(steps) is not int or not 1 <= steps <= 50:
+                raise ActionableToolError("Supply steps from 1 to 50.")
+            settings = {"workflow_id": workflow_id, "target_path": target_path, "reference_paths": reference_paths,
+                        "prompt": prompt, "seed": seed, "steps": steps}
+        else:
+            raise ActionableToolError("Choose a workflow enabled by the operator.")
         try:
             result = run_generation(client, root, action, key, settings)
         except ExpectedJobError as exc:
@@ -266,3 +442,11 @@ def register_comfy(mcp, root, url):
             content=[TextContent(type="text", text=json.dumps(result))],
             structured_content=result,
         )
+
+    if isinstance(mcp, MCPServer):
+        # MCP's generated argument model otherwise ignores extra top-level inputs.
+        tool = mcp._tool_manager.get_tool("comfy_generate")
+        model = tool.fn_metadata.arg_model
+        model.model_config["extra"] = "forbid"
+        model.model_rebuild(force=True)
+        tool.parameters = model.model_json_schema(by_alias=True)

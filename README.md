@@ -20,12 +20,19 @@ Start with `--edit-root /path/to/job-root` to enable the image tools. Use a dedi
 
 | Tool | What to provide | What it returns |
 | --- | --- | --- |
-| `protected_edit` | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay or verified PNG path, hashes, and protected-pixel count. |
+| `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
+| `protected_edit` | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. |
 | `align_reference` | Source, target canvas dimensions, and corresponding landmarks. | Aligned transparent PNG path, transform, landmark residuals, and hashes. |
 | `review_images` | Base and result, with optional crop boxes and mask. | Comparison preview, comparison and crop paths, and JSON evidence. |
-| `comfy_generate` | A submission UUID and optional solid color and canvas dimensions. | A job record and status, with the executed graph and raw output hash when the job completes. |
+| `comfy_generate` | A submission UUID and settings for the selected workflow. | A job record and status, with the executed graph and raw output hash when the job completes. |
 
-Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The bundled workflow generates a solid-color PNG. Poll status with the same UUID. Keep job artifacts until the operator removes them.
+Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default workflow generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow.
+
+```bash
+.venv/bin/python server.py --edit-root /path/to/job-root --comfy-url http://127.0.0.1:8188 --enable-qwen-reference
+```
+
+The tool references include JSON arguments and response fields for [building a mask](skills/character-protected-edit/references/build-edit-mask.md), [previewing and applying a donor with coverage evidence](skills/character-protected-edit/references/protected-edit.md#transparent-donor-example), and [submitting and polling qwen_reference](skills/character-protected-edit/references/comfy-generate.md#reference-guided-generation). Keep job artifacts until the operator removes them.
 
 ## Use the cross-agent bundle
 
@@ -134,7 +141,7 @@ Before setting up a deployed endpoint, confirm the HTTPS URL and the operator's 
 
 Client configuration and skill discovery can be checked separately from model login. The interactive tool-call check requires a signed-in Claude or Codex session, or a configured Pi model provider. A deployed endpoint can also require MCP sign-in.
 
-Confirm the server exposes `protected_edit`, `align_reference`, and `review_images` with the local command above. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
+Confirm the server exposes `build_edit_mask`, `protected_edit`, `align_reference`, and `review_images` with the local command above. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
 
 ## Production tool plans
 

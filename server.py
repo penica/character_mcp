@@ -6,6 +6,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 
 from comfy_generation import register_comfy
+from edit_mask import register_mask_builder
 from protected_edit import register_protected_edit
 from reference_alignment import register_alignment
 from review_images import register_review
@@ -17,9 +18,15 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--edit-root", type=Path, help="Local job root for character tools")
     parser.add_argument("--comfy-url", help="Loopback ComfyUI URL (requires --edit-root)")
+    parser.add_argument(
+        "--enable-qwen-reference", action="store_true",
+        help="Enable the Qwen reference workflow (requires --edit-root and --comfy-url)",
+    )
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
+    if args.enable_qwen_reference and (args.edit_root is None or args.comfy_url is None):
+        parser.error("--enable-qwen-reference requires --edit-root and --comfy-url")
     if args.comfy_url is not None and args.edit_root is None:
         parser.error("--comfy-url requires --edit-root")
     if args.edit_root is not None:
@@ -32,9 +39,11 @@ if __name__ == "__main__":
         register_protected_edit(mcp, root)
         register_alignment(mcp, root)
         register_review(mcp, root)
+        register_mask_builder(mcp, root)
         if args.comfy_url is not None:
             try:
-                register_comfy(mcp, root, args.comfy_url)
+                options = {"enable_qwen_reference": True} if args.enable_qwen_reference else {}
+                register_comfy(mcp, root, args.comfy_url, **options)
             except ValueError as exc:
                 parser.error(f"--comfy-url: {exc}")
     mcp.run(transport="streamable-http", host="127.0.0.1", port=args.port)

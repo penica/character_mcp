@@ -1,6 +1,6 @@
 ---
 name: character-protected-edit
-description: Use Character MCP to preview and verify masked PNG edits, align references by landmarks, generate solid-color PNGs with local ComfyUI, or compare PNGs and collect review evidence.
+description: Use Character MCP to build edit masks, preview and verify masked PNG edits, align references by landmarks, generate solid-color or reference-guided PNGs with local ComfyUI, or compare PNGs and collect review evidence.
 ---
 
 # Character MCP image workflows
@@ -9,15 +9,16 @@ Read the reference for the requested outcome. Add a tool call only when the job 
 
 | Outcome | Tool and procedure |
 | --- | --- |
+| Build a permission mask from owner-supplied native geometry | [`build_edit_mask`](references/build-edit-mask.md) |
 | Change a masked region to an exact color or transfer pixels from a compatible aligned donor | [`protected_edit`](references/protected-edit.md) |
 | Fit a reference to a target canvas using corresponding landmarks | [`align_reference`](references/align-reference.md) |
 | Transfer a detail from a reference that is not yet aligned | [Align the reference](references/align-reference.md), check donor compatibility, then [preview and apply the edit](references/protected-edit.md) |
-| Generate a standalone solid-color PNG using local ComfyUI | [`comfy_generate`](references/comfy-generate.md) |
+| Generate a solid-color PNG or a reference-guided candidate using local ComfyUI | [`comfy_generate`](references/comfy-generate.md) |
 | Compare existing PNGs or collect requested visual evidence | [`review_images`](references/review-images.md) |
 
 Use PNG paths relative to the operator-configured edit root. Supply readable, single-frame 8-bit PNGs in the required mode, up to 32 MiB and 8,000,000 pixels per input. Use forward slashes and avoid absolute paths, traversal, and symlinks. Reuse root-relative artifact paths in subsequent calls under the same root.
 
-Confirm the required tool is exposed by the configured server. The operator enables image tools with an edit root and enables generation with a local ComfyUI URL. Use that configuration and the owner's supplied job inputs. Protected edits require explicit owner approval of the exact preview before apply. Visual approval stays with the owner.
+Confirm the required tool is exposed by the configured server. The operator enables image tools with an edit root and enables generation with a local ComfyUI URL. The reference-guided workflow also requires `--enable-qwen-reference`. Use that configuration and the owner's supplied job inputs. Protected edits require explicit owner approval of the exact preview before apply. Visual approval stays with the owner.
 
 Report the outcome, root-relative artifacts and relevant hashes, technical verification, and any visual findings separately. When a call times out or the connection drops, retry preview once the connection is healthy. Before repeating a call that may have written artifacts, check the outcome. For protected apply, check with the operator and stop if the outcome stays uncertain. For generation, recover by submission key as described in its reference.
 

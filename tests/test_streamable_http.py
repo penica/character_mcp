@@ -18,13 +18,17 @@ from mcp.client.streamable_http import streamable_http_client
 from PIL import Image
 
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
-ROOT_TOOLS = {"protected_edit", "align_reference", "review_images"}
+ROOT_TOOLS = {"protected_edit", "align_reference", "review_images", "build_edit_mask"}
 
 
 class CommandLineTest(unittest.TestCase):
     def test_invalid_configuration(self):
         with TemporaryDirectory() as directory:
+            qwen_error = "--enable-qwen-reference requires --edit-root and --comfy-url"
             for arguments, expected in (
+                (["--enable-qwen-reference"], qwen_error),
+                (["--enable-qwen-reference", "--comfy-url", "http://127.0.0.1:1"], qwen_error),
+                (["--enable-qwen-reference", "--edit-root", directory], qwen_error),
                 (["--comfy-url", "http://127.0.0.1:1"], "--comfy-url requires --edit-root"),
                 (["--edit-root", str(Path(directory) / "missing")], "--edit-root must be"),
                 (["--edit-root", directory, "--comfy-url", "http://example.com:1"], "--comfy-url:"),
@@ -182,6 +186,97 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(image.getpixel((2, 0)), base.getpixel((2, 0)))
             for name, raw in initial.items():
                 self.assertEqual((root / name).read_bytes(), raw)
+
+    async def test_thin_donor_workflow(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            donor = Image.new("RGBA", (8, 5))
+            for x in range(6):
+                donor.putpixel((x, 2), (220, 220, 220, 128))
+            donor.save(root / "strand.png")
+
+            async with self.session("--edit-root", directory) as session:
+                for mode in ("RGB", "RGBA"):
+                    with self.subTest(mode=mode):
+                        await self.check_thin_donor(session, root, donor.size, mode)
+
+    async def check_thin_donor(self, session, root, size, mode):
+        async def call(name, arguments):
+            result = await session.call_tool(name, arguments)
+            self.assertFalse(result.is_error, result)
+            return result
+
+        base_path = f"base-{mode}.png"
+        base = Image.new(mode, size, (20, 20, 20) if mode == "RGB" else (20, 20, 20, 37))
+        if mode == "RGBA":
+            base.putpixel((3, 2), (20, 20, 20, 191))
+        base.save(root / base_path)
+        editable = [{"polygon": [[2, 1], [5, 1], [5, 3], [2, 3]]}]
+        mask_result = await call("build_edit_mask", {
+            "source_path": base_path,
+            "editable": editable,
+            "exclusions": [{"stroke": [[4, 1], [4, 3]], "width_px": 1}],
+            "opacity_marks": [{**editable[0], "opacity": 128}],
+        })
+        mask = mask_result.structured_content
+        self.assertEqual(mask["status"], "built")
+        self.assertEqual(mask["source_dimensions"], list(size))
+        self.assertEqual(mask_result.content[1].type, "image")
+
+        alignment = await call("align_reference", {
+            "source_path": "strand.png",
+            "target_width": size[0],
+            "target_height": size[1],
+            "landmarks": [
+                {"source": [0, 0], "target": [1, 0]},
+                {"source": [6, 0], "target": [7, 0]},
+            ],
+        })
+        aligned = alignment.structured_content
+        self.assertEqual(aligned["transform"], [[1, 0, 1], [0, 1, 0]])
+        edit = {
+            "base_path": base_path,
+            "mask_path": mask["mask_path"],
+            "exclusions_path": mask["exclusions_path"],
+            "donor_path": aligned["output_path"],
+            "coverage_threshold": 64,
+        }
+        if mode == "RGBA":
+            edit.update(donor_blend="alpha", opacity_path=mask["opacity_path"])
+        preview = await call("protected_edit", {**edit, "stage": "preview"})
+        data = preview.structured_content
+        self.assertEqual(data["status"], "awaiting_review")
+        self.assertEqual(preview.content[1].type, "image")
+        self.assertEqual(data["overlay"]["clipped_donor"], "orange")
+        self.assertEqual(data["donor_coverage"], {
+            "threshold": 64, "available": True, "meaningful_pixels": 6,
+            "outside_permission": {"pixels": 3, "bbox": [1, 2, 7, 3]},
+            "over_exclusions": {"pixels": 1, "bbox": [4, 2, 5, 3]},
+        })
+
+        applied = await call("protected_edit", {
+            **edit, "stage": "apply", "confirmed": True, "review_id": data["review_id"],
+        })
+        output = applied.structured_content
+        self.assertEqual(output["status"], "verified")
+        self.assertEqual(output["changed_pixels_outside"], 0)
+        expected = base.copy()
+        for x in (2, 3, 5):
+            pixel = (120, 120, 120) if mode == "RGB" else (70, 70, 70, base.getpixel((x, 2))[3])
+            expected.putpixel((x, 2), pixel)
+        with Image.open(root / output["output_path"]) as saved:
+            self.assertEqual(saved.mode, mode)
+            self.assertEqual(saved.tobytes(), expected.tobytes())
+
+        reviewed = await call("review_images", {
+            "base_path": base_path, "result_path": output["output_path"], "mask_path": mask["mask_path"],
+        })
+        review = reviewed.structured_content
+        self.assertEqual(review["status"], "complete")
+        self.assertEqual(review["verification"]["changed_pixels_inside"], 3)
+        self.assertEqual(review["verification"]["changed_alpha_pixels"], 0)
+        self.assertEqual(review["verification"]["changed_pixels_outside"], 0)
+        self.assertEqual(json.loads((root / review["artifacts"]["evidence_path"]).read_text()), review)
 
     async def wait_for_listener(self, process, port):
         deadline = time.monotonic() + 10

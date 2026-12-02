@@ -8,4 +8,4 @@ Choose visible landmarks spread across the region. Use an extra correspondence w
 
 On `status: "aligned"`, report `output_path`, `input_sha256`, and `output_sha256`. The output is RGBA on the requested canvas with transparent fill and the source ICC profile, if present. `transform` is the forward 2×3 source-to-target matrix. `landmark_residuals` gives the Euclidean errors in target pixels in input order.
 
-For donor transfer, pass `output_path` as `donor_path` only if the result matches the base dimensions, mode, and ICC profile. An RGB base or a profile mismatch requires a compatible donor from the owner or a separately authorized preparation workflow. Then follow the [protected edit procedure](protected-edit.md).
+For donor transfer, pass `output_path` as `donor_path` when the result matches the base dimensions and ICC profile. The RGBA output blends automatically onto an RGB base. On an RGBA base, use `donor_blend: "alpha"` to preserve the base alpha. Resolve profile mismatches with a compatible donor from the owner or a separately authorized preparation workflow. Follow the [protected edit procedure](protected-edit.md).

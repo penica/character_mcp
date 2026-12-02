@@ -12,10 +12,22 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
-- `[o]` Build native hand-picked edit masks. [Issue #12](https://github.com/penica/character_mcp/issues/12) · [Contract](docs/handoffs/protected-image-workflow.md#mask-builder)
-- `[o]` Blend transparent protected donors and preview clipped coverage. [Contract](docs/handoffs/protected-image-workflow.md#protected-editing)
-- `[o]` Add the named local reference-guided Qwen workflow. [Contract](docs/handoffs/protected-image-workflow.md#reference-guided-generation)
-- `[]` Integrate and verify the protected image workflow. [Acceptance](docs/handoffs/protected-image-workflow.md#integration-and-handback)
+- `[x]` Build native hand-picked edit masks. [Issue #12](https://github.com/penica/character_mcp/issues/12) · [Contract](docs/handoffs/protected-image-workflow.md#mask-builder)
+  - Finishing notes: Verified all five focused tests and HTTP interoperability with the aligned donor flow.
+  - Lesson learned: Permission and opacity are separate artifacts.
+- `[x]` Blend transparent protected donors and preview clipped coverage. [Contract](docs/handoffs/protected-image-workflow.md#protected-editing)
+  - Finishing notes: Verified three clipped donor pixels, one over an exclusion, zero saved changes outside permission and unchanged RGBA base alpha.
+  - Lesson learned: Coverage must be measured before clipping; successful saved containment can hide lost donor detail.
+- `[x]` Add the named local reference-guided Qwen workflow. [Contract](docs/handoffs/protected-image-workflow.md#reference-guided-generation)
+  - Finishing notes: Ran a disposable 256×256 reference job through native HTTP on HP Z4. The retained PNG SHA-256 matched the job record and repeated status/submit returned the original prompt ID.
+  - Lesson learned: Persist prompt intent before submission and keep raw output separate from the candidate.
+- `[x]` Integrate and verify the protected image workflow. [Acceptance](docs/handoffs/protected-image-workflow.md#integration-and-handback)
+  - Independently reviewed mask building and transparent donor changes. Five focused tests passed for each module.
+  - Wire the mask tool and opt-in Qwen flag, verify synthetic RGB and RGBA workflows through native HTTP, and publish copy-paste examples using actual fields.
+  - Finishing notes: Ruff and all 42 tests passed in the integrated snapshot, including the native HTTP RGB and RGBA workflow. README, skill and changelog contain real tool examples.
+  - Lesson learned: Use the returned root-relative mask, opacity, alignment and evidence paths directly.
+- `[o]` Deploy the verified milestone to the existing LAN service.
+  - After acceptance and GitHub verification, use a dedicated release checkout and a dedicated job root containing only operator-staged inputs. Keep the existing hostname, loopback listener, LAN proxy rules and journal logging. Verify the advertised tools and synthetic workflow over HTTPS, and retain a rollback to the current unit.
 - `[]` Design candidate preparation and multi-image review extensions. [Follow-up context](docs/handoffs/protected-image-workflow.md#integration-and-handback)
 - `[x]` Expand the canonical Character MCP skill to all four tools. [Issue #10](https://github.com/penica/character_mcp/issues/10) · [Reviewed plan](docs/handoffs/four-tool-skill.md)
   - Reviewed the supplied handoff against the implementation. Preserve the existing invocation, add a routing table and per-tool references, and verify contracts, links, and skill discovery.
