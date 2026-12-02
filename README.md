@@ -16,7 +16,7 @@ Add `http://127.0.0.1:8765/mcp` to an MCP client using Streamable HTTP. Use `--p
 
 ## Tools
 
-Start with `--edit-root /path/to/job-root` to enable the image tools. Use a dedicated directory containing the inputs intended for this server. Paths are relative to that directory.
+Start with `--edit-root /path/to/job-root` to enable the image and artifact tools. Use a dedicated directory containing the inputs intended for this server. Paths are relative to that directory.
 
 | Tool | What to provide | What it returns |
 | --- | --- | --- |
@@ -25,6 +25,9 @@ Start with `--edit-root /path/to/job-root` to enable the image tools. Use a dedi
 | `align_reference` | Source, target canvas dimensions, and corresponding landmarks. | Aligned transparent PNG path, transform, landmark residuals, and hashes. |
 | `review_images` | Base and result, with optional crop boxes and mask. | Comparison preview, comparison and crop paths, and JSON evidence. |
 | `comfy_generate` | A submission UUID and settings for the selected workflow. | A job record and status, with the executed graph and raw output hash when the job completes. |
+| `artifact_source_packet` | Pinned originals, piece IDs, and observations. | Source inventory, native crops, a contact sheet, and provenance. |
+| `artifact_stage_packet` | Ordered pinned images, a UTF-8 prompt, an API graph, and graph bindings. | Byte-exact staged inputs and a bound graph for later use. |
+| `artifact_verify_replay` | Pinned masked-edit fixtures or a completed ComfyUI receipt. | File and pixel comparisons for replay, or receipt reconciliation evidence. |
 
 Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default workflow generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow.
 
@@ -33,6 +36,15 @@ Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI 
 ```
 
 The tool references include JSON arguments and response fields for [building a mask](skills/character-protected-edit/references/build-edit-mask.md), [previewing and applying a donor with coverage evidence](skills/character-protected-edit/references/protected-edit.md#transparent-donor-example), and [submitting and polling qwen_reference](skills/character-protected-edit/references/comfy-generate.md#reference-guided-generation). Keep job artifacts until the operator removes them.
+
+### Plan and write artifact packets
+
+Give each call a portable `task_id` of 1–64 characters, such as `rear-check`. Each pinned file reference is an object with `path` (relative to the job root) and `sha256` (64 lowercase hex characters from hashing the file bytes). Use `schema_version: "1.0"` and `execution: "plan"` or omit both to use those defaults. Review `blockers`, `metrics`, and `artifacts` from the read-only plan. To publish a successful plan, repeat the same inputs with `execution: "write"` and set `expected_plan_sha256` to the returned `plan_sha256`.
+
+- **Source packet** accepts `originals` (pinned PNG, JPEG, or WebP), `piece_ids`, `observations`, and optional pinned `vendor_evidence`. Supply `feature_id`, `piece_id`, `view`, `purpose`, `certainty`, and `limitations` in each observation. For a supported observation, add `source_path` matching an original and a native `box` of `[left, top, right, bottom]` with the right and bottom edges excluded. Only observations with `certainty: "unknown"` may omit source support.
+- **Stage packet** accepts `slots` with `slot` (consecutive integers from 1), `role`, `ref`, `expected_format` (`PNG`, `JPEG`, or `WEBP`), `node_id`, and `input_key`. Pass `expected_roles` in slot order, pinned `prompt_ref` and `workflow_ref`, and `prompt_binding` with `node_id` and `input_key`. Bind each slot and the prompt to a distinct existing string field under a graph node's `inputs`. Staging seals the files for later use.
+- **Offline replay** uses `check_kind: "offline_fixture"` and `recipe_id: "masked_rgb_commit_v1"`. Pass equal-sized pinned PNGs as `base_ref` (RGB), `patch_ref` (RGBA), `mask_ref` (binary L), and `expected_ref` (RGB). Set `srgb_intent` if the expected PNG uses an sRGB intent. Optional guards include `frozen_from_row`, `expected_permission_pixels`, and `expected_changed_pixels`. A successful replay matches both the encoded PNG and decoded pixels.
+- **Receipt verification** uses `check_kind: "live_receipt"`, a pinned completed `comfy_generate` job record as `receipt_ref`, and `expected_prompt_id`. It verifies retained local files by hash. With `--comfy-url` configured, `check_history: true` also reads the existing prompt's history using GET.
 
 ## Use the cross-agent bundle
 
@@ -141,7 +153,7 @@ Before setting up a deployed endpoint, confirm the HTTPS URL and the operator's 
 
 Client configuration and skill discovery can be checked separately from model login. The interactive tool-call check requires a signed-in Claude or Codex session, or a configured Pi model provider. A deployed endpoint can also require MCP sign-in.
 
-Confirm the server exposes `build_edit_mask`, `protected_edit`, `align_reference`, and `review_images` with the local command above. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
+Confirm the server exposes the seven tools listed above that use only `--edit-root`. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
 
 ## Production tool plans
 

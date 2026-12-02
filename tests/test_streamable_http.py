@@ -3,6 +3,7 @@
 import asyncio
 from base64 import b64decode
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -18,7 +19,10 @@ from mcp.client.streamable_http import streamable_http_client
 from PIL import Image
 
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
-ROOT_TOOLS = {"protected_edit", "align_reference", "review_images", "build_edit_mask"}
+ROOT_TOOLS = {
+    "protected_edit", "align_reference", "review_images", "build_edit_mask",
+    "artifact_source_packet", "artifact_stage_packet", "artifact_verify_replay",
+}
 
 
 class CommandLineTest(unittest.TestCase):
@@ -186,6 +190,81 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(image.getpixel((2, 0)), base.getpixel((2, 0)))
             for name, raw in initial.items():
                 self.assertEqual((root / name).read_bytes(), raw)
+
+    async def test_artifact_packets(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = Image.new("RGB", (2, 1), "navy")
+            patch = Image.new("RGBA", base.size, (255, 0, 0, 128))
+            mask = Image.new("L", base.size)
+            mask.putpixel((0, 0), 255)
+            expected = base.copy()
+            expected.putpixel((0, 0), (255, 0, 0))
+            for name, image in (("base", base), ("patch", patch), ("mask", mask), ("expected", expected)):
+                image.save(root / f"{name}.png")
+            (root / "prompt.txt").write_bytes(b"synthetic prompt\n")
+            (root / "graph.json").write_text(json.dumps({
+                "1": {"class_type": "LoadImage", "inputs": {"image": "placeholder.png"}},
+                "2": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            }), encoding="utf-8")
+            initial = {file.name: file.read_bytes() for file in root.iterdir()}
+
+            def ref(name):
+                return {"path": name, "sha256": sha256(initial[name]).hexdigest()}
+
+            async with self.session("--edit-root", directory) as session:
+                async def call(tool, **arguments):
+                    result = await session.call_tool(tool, {"task_id": "http-smoke", **arguments})
+                    self.assertFalse(result.is_error, result)
+                    data = result.structured_content
+                    self.assertEqual(data["blockers"], [])
+                    self.assertRegex(data["plan_sha256"], r"^[0-9a-f]{64}$")
+                    return data
+
+                source = await call(
+                    "artifact_source_packet", originals=[ref("base.png")], piece_ids=["piece"],
+                    observations=[{
+                        "feature_id": "edge", "piece_id": "piece", "view": "front",
+                        "source_path": "base.png", "box": [0, 0, 1, 1],
+                        "purpose": "Inspect crop", "certainty": "observed", "limitations": [],
+                    }],
+                )
+                self.assertEqual(source["status"], "planned")
+                self.assertEqual(source["metrics"]["crop_count"], 1)
+
+                stage = await call(
+                    "artifact_stage_packet", expected_roles=["target"],
+                    slots=[{
+                        "slot": 1, "role": "target", "ref": ref("base.png"), "expected_format": "PNG",
+                        "node_id": "1", "input_key": "image",
+                    }],
+                    prompt_ref=ref("prompt.txt"), workflow_ref=ref("graph.json"),
+                    prompt_binding={"node_id": "2", "input_key": "text"},
+                )
+                self.assertEqual(stage["status"], "planned")
+                self.assertEqual(stage["artifacts"]["slots"][0]["sha256"], ref("base.png")["sha256"])
+
+                replay_args = {
+                    "check_kind": "offline_fixture", "recipe_id": "masked_rgb_commit_v1",
+                    **{f"{name}_ref": ref(f"{name}.png") for name in ("base", "patch", "mask", "expected")},
+                    "expected_permission_pixels": 1, "expected_changed_pixels": 1,
+                }
+                plan = await call("artifact_verify_replay", **replay_args)
+                self.assertEqual(plan["status"], "verified")
+                self.assertTrue(plan["metrics"]["file_match"])
+                self.assertTrue(plan["metrics"]["pixel_match"])
+                self.assertEqual(plan["metrics"]["changed_pixels_outside"], 0)
+                self.assertEqual({file.name for file in root.iterdir()}, set(initial))
+                for name, raw in initial.items():
+                    self.assertEqual((root / name).read_bytes(), raw)
+
+                written = await call(
+                    "artifact_verify_replay", **replay_args, execution="write",
+                    expected_plan_sha256=plan["plan_sha256"],
+                )
+                self.assertEqual(written["status"], "written")
+                self.assertEqual((root / written["artifacts"]["replay.png"]).read_bytes(), initial["expected.png"])
+                self.assertTrue((root / written["artifacts"]["evidence.json"]).is_file())
 
     async def test_thin_donor_workflow(self):
         with TemporaryDirectory() as directory:

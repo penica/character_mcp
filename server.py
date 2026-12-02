@@ -5,6 +5,9 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
+from artifact_replay import register_verify_replay
+from artifact_source import register_source_packet
+from artifact_stage import register_stage_packet
 from comfy_generation import register_comfy
 from edit_mask import register_mask_builder
 from protected_edit import register_protected_edit
@@ -46,4 +49,7 @@ if __name__ == "__main__":
                 register_comfy(mcp, root, args.comfy_url, **options)
             except ValueError as exc:
                 parser.error(f"--comfy-url: {exc}")
+        register_source_packet(mcp, root)
+        register_stage_packet(mcp, root)
+        register_verify_replay(mcp, root, comfy_url=args.comfy_url)
     mcp.run(transport="streamable-http", host="127.0.0.1", port=args.port)

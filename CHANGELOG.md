@@ -15,6 +15,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Native polygon and stroke mask building with exclusions, opacity maps, and geometry evidence.
 - Protected donor alpha blending, optional opacity maps, and preview evidence for clipped donor coverage.
 - Opt-in `qwen_reference` workflow with an ordered target and two references, submission recovery, and raw candidate provenance.
+- Opt-in artifact tools for source inventories and native crops, byte-exact ordered staging, and deterministic replay or receipt verification. Plans are read-only and writes require the matching plan digest.
 - Shared image workflow skill with local Claude Code and Codex plugins, a Pi package, and native Streamable HTTP setup.
 
 The default server configuration advertises zero tools.

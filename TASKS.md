@@ -12,10 +12,21 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
-- `[o]` Implement source packet and common artifact I/O. [Issue #13](https://github.com/penica/character_mcp/issues/13) · [Approved contract](docs/handoffs/daisy-artifact-packets.md#source-inventory-native-crops-and-observations)
-- `[o]` Implement byte-exact ordered packet staging. [Approved contract](docs/handoffs/daisy-artifact-packets.md#byte-exact-staging)
-- `[o]` Implement deterministic replay and existing receipt verification. [Approved contract](docs/handoffs/daisy-artifact-packets.md#offline-replay-and-receipt-reconciliation)
-- `[]` Integrate the P0 artifact tools and verify the pinned rear fixture through MCP.
+- `[x]` Implement source packet and common artifact I/O. [Issue #13](https://github.com/penica/character_mcp/issues/13) · [Approved contract](docs/handoffs/daisy-artifact-packets.md#source-inventory-native-crops-and-observations)
+  - Finishing notes: Verified ten focused tests, including exact decoded crops and sealed packet publication.
+  - Lesson learned: Record encoded and decoded identity separately for indexed sources.
+- `[x]` Implement byte-exact ordered packet staging. [Approved contract](docs/handoffs/daisy-artifact-packets.md#byte-exact-staging)
+  - Finishing notes: Verified eight focused tests, including byte-exact prompt/image read-back and rejection of reversed roles.
+  - Lesson learned: A staged graph is inert and can be verified without a ComfyUI submission.
+- `[x]` Implement deterministic replay and existing receipt verification. [Approved contract](docs/handoffs/daisy-artifact-packets.md#offline-replay-and-receipt-reconciliation)
+  - Finishing notes: Verified six focused tests and archived Elegant r03 plan and write over Streamable HTTP. PNG SHA-256 matched exactly with 1,043 changed inside permission and no protected or frozen-row changes.
+  - Lesson learned: Treat deterministic commit replay and GET-only job reconciliation as separate checks.
+- `[x]` Integrate the P0 artifact tools and verify the pinned rear fixture through MCP.
+  - Register all three tools only under --edit-root and give receipt verification the optional --comfy-url. Preserve empty default discovery and the prior five tools. Add a synthetic Streamable HTTP smoke test and document plan/write calls. Coordinator verifies the archived rear fixture and live deployment.
+  - Finishing notes: All 67 tests and Ruff passed, including HTTP discovery, three synthetic packet plans, write, and the independent pinned fixture probe.
+  - Lesson learned: Preserve an isolated fixture job root for private historical inputs.
+- `[o]` Deploy the verified P0 artifact tools to the LAN endpoint.
+  - Use the reviewed published release and dedicated job root. Verify all eight tools over HTTPS and exercise synthetic plan/write for the three new tools. Restore the verified five-tool release if the check fails.
 - `[]` Specify construction, material, turnaround, candidate and skill follow-ups. [Handoff](docs/handoffs/daisy-artifact-packets.md)
 - `[x]` Build native hand-picked edit masks. [Issue #12](https://github.com/penica/character_mcp/issues/12) · [Contract](docs/handoffs/protected-image-workflow.md#mask-builder)
   - Finishing notes: Verified all five focused tests and HTTP interoperability with the aligned donor flow.
@@ -31,7 +42,9 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Wire the mask tool and opt-in Qwen flag, verify synthetic RGB and RGBA workflows through native HTTP, and publish copy-paste examples using actual fields.
   - Finishing notes: Ruff and all 42 tests passed in the integrated snapshot, including the native HTTP RGB and RGBA workflow. README, skill and changelog contain real tool examples.
   - Lesson learned: Use the returned root-relative mask, opacity, alignment and evidence paths directly.
-- `[o]` Deploy the verified milestone to the existing LAN service.
+- `[x]` Deploy the verified milestone to the existing LAN service.
+  - Finishing notes: Deployed GitHub-verified revision d809f1e and exercised all five tools over the LAN HTTPS endpoint, including RGB and RGBA preservation.
+  - Lesson learned: A pinned release directory and separate systemd drop-in preserve the original service unit for rollback.
   - After acceptance and GitHub verification, use a dedicated release checkout and a dedicated job root containing only operator-staged inputs. Keep the existing hostname, loopback listener, LAN proxy rules and journal logging. Verify the advertised tools and synthetic workflow over HTTPS, and retain a rollback to the current unit.
 - `[]` Design candidate preparation and multi-image review extensions. [Follow-up context](docs/handoffs/protected-image-workflow.md#integration-and-handback)
 - `[x]` Expand the canonical Character MCP skill to all four tools. [Issue #10](https://github.com/penica/character_mcp/issues/10) · [Reviewed plan](docs/handoffs/four-tool-skill.md)
