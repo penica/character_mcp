@@ -9,6 +9,7 @@ Follow the [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities through
 3. Make focused commits with imperative subjects. Keep credentials, deployment-specific configuration, and private artwork out of commits. Use synthetic fixtures for public reports and tests.
 4. Open a pull request against `main`. Link the issue, summarize the behavior change, and list the checks you ran. Use `Closes #12` when the PR fulfills the issue. Keep user-facing changes under `Unreleased` in the changelog.
 5. Review the diff, run `git diff --check`, and verify MCP initialization and tool discovery if the server changes. Add targeted checks for new behavior. Merge after applicable checks and review, then remove the topic branch.
+6. Confirm the linked issue's acceptance criteria are met and record the outcome and verification in the issue or linked PR. Verify that a closing PR closed the issue after merge. Close completed issues without a closing PR directly. Keep unfinished issues open and record what remains. Review open issues before each release.
 
 ## Version and release
 

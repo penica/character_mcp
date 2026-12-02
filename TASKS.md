@@ -26,3 +26,7 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 - `[o]` Validate pull requests with GitHub Actions. [Issue #3](https://github.com/penica/character_mcp/issues/3)
   - Added Ruff and a Streamable HTTP smoke test to the pull request workflow.
   - Documented when to review CI coverage. Verify the hosted check before requiring it for merges into `main`.
+- `[x]` Document GitHub issue review and closeout.
+  - Updated `AGENTS.md` and `CONTRIBUTING.md` with handoff and pre-release review instructions.
+  - Finishing notes: Verified that both guides tie closure to acceptance criteria and a recorded outcome.
+  - Lesson learned: Verify the issue state after merging a PR with a closing keyword.

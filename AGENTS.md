@@ -30,6 +30,8 @@ Publish all in-scope repository changes to GitHub before handing off. Commit the
 
 ## Task Tracking and Handoff
 
+Review the linked GitHub issue at task handoff and review open issues before each release. Close a completed issue after confirming its acceptance criteria and recording the outcome, verification, and relevant PR or commit. Use `Closes #<number>` for a PR that completes the issue, then verify GitHub closed it after merge. If there is no closing PR, close the issue directly after recording the outcome. Keep unfinished issues open with the remaining work or blocker.
+
 Keep `TASKS.md` current and link the GitHub issue when there is one. Use the exact status markers below.
 
 - `[]` means work has not started.
