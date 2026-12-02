@@ -29,6 +29,8 @@ Review GitHub Actions checks before each release and when adding an MCP tool, ch
 
 The coordinator plans and specifies work, delegates implementation, and reviews code and test results. Delegate coding to an AI coder in a new Zellij pane. Give each coder a dedicated topic branch and checkout or Git worktree. Provide the task specification and acceptance criteria, then independently review the diff and test results before integration.
 
+Collect the coder's handoff and verify that the process has exited. Close its Zellij pane once the work or troubleshooting is complete. Preserve the branch, worktree, and verification notes for review.
+
 When multiple coding tasks are ready and independent, ask the maintainer whether to run them in parallel and how many coding tasks may run at once. Wait for that decision before starting concurrent work and keep the number of active coding tasks within the approved limit.
 
 ## Git and Releases
