@@ -12,6 +12,11 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
+- `[o]` Build native hand-picked edit masks. [Issue #12](https://github.com/penica/character_mcp/issues/12) · [Contract](docs/handoffs/protected-image-workflow.md#mask-builder)
+- `[o]` Blend transparent protected donors and preview clipped coverage. [Contract](docs/handoffs/protected-image-workflow.md#protected-editing)
+- `[o]` Add the named local reference-guided Qwen workflow. [Contract](docs/handoffs/protected-image-workflow.md#reference-guided-generation)
+- `[]` Integrate and verify the protected image workflow. [Acceptance](docs/handoffs/protected-image-workflow.md#integration-and-handback)
+- `[]` Design candidate preparation and multi-image review extensions. [Follow-up context](docs/handoffs/protected-image-workflow.md#integration-and-handback)
 - `[x]` Expand the canonical Character MCP skill to all four tools. [Issue #10](https://github.com/penica/character_mcp/issues/10) · [Reviewed plan](docs/handoffs/four-tool-skill.md)
   - Reviewed the supplied handoff against the implementation. Preserve the existing invocation, add a routing table and per-tool references, and verify contracts, links, and skill discovery.
   - Delegated on `docs/10-four-tool-skill-coder` and independently reviewed the tool routes, status handling, and owner-approval guidance.
