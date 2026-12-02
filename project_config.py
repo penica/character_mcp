@@ -17,6 +17,18 @@ CONFIG_LIMIT = 1024 * 1024
 PORTABLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
+def validate_asset_id(asset_id):
+    """Accept portable IDs and exact relative PNG IDs used by Asset MCP."""
+    if PORTABLE_ID.fullmatch(asset_id):
+        return
+    if len(asset_id) <= 240 and asset_id.endswith(".png") and all(
+        part not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9_.-]+", part)
+        for part in asset_id.split("/")
+    ):
+        return
+    raise ValueError("Supply a portable short ID or an exact Asset MCP relative PNG ID.")
+
+
 class AssetMapping(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -163,8 +175,7 @@ def load_project_config(config_path, edit_root):
         if len({_name_key(asset_id) for asset_id in assets}) != len(assets):
             raise ValueError("Use distinct asset IDs, including after case normalization.")
         for asset_id, asset in assets.items():
-            if not PORTABLE_ID.fullmatch(asset_id):
-                raise ValueError("Use portable asset IDs of 1–64 characters.")
+            validate_asset_id(asset_id)
             _path_parts(asset.project_path)
             _validate_sha256(asset.sha256)
             for metadata in (asset.authority, asset.authority_scope, asset.authority_status):

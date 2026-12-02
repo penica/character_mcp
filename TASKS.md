@@ -19,8 +19,10 @@ Project-file workflow tracking: [Issue #24](https://github.com/penica/character_
   - Native HTTP staging of copies of the three exact Daisy inputs produced three native crops and a contact sheet. Harden completed retry to verify the sealed packet after original inputs move and accept path-shaped Asset MCP IDs when mapped by the operator.
 - `[o]` Implement `export_job_results` and chat preview. [Contract](docs/handoffs/project-job-files.md#export-job-results)
   - The base stage tool passed focused public MCP tests and real HTTP fixture interoperation. Implement export on this integrated base and address the two recorded stage review fixes.
-- `[]` Add exact crop placement and public workflow regression. [Contract](docs/handoffs/project-job-files.md#exact-crop-placement)
+  - Final review requires role-scoped destinations, server-configured Markdown enablement, explicit verified destination hashes in receipts, and actual chat thumbnail geometry alongside the full-resolution project path.
+- `[o]` Add exact crop placement and public workflow regression. [Contract](docs/handoffs/project-job-files.md#exact-crop-placement)
   - The baseline TCP fixture reproduced RGB rounding at partial alpha under exact landmark translation.
+  - Build on integrated staging and export. Verify the three-file stage fixture and a protected edit round trip on the prop layout. Close the brief export review requirements before exercising that round trip.
 - `[]` Adapt the existing revision preparation tool and verify the full workflow. [Contract](docs/handoffs/project-job-files.md#revision-and-integration)
 - `[x]` Implement manifest-backed `prepare_candidates` for MCP and CLI. [Issue #18](https://github.com/penica/character_mcp/issues/18) · [Implementation plan](docs/handoffs/prepare-candidates.md)
   - Reuse the Daisy core in a standalone module. Preserve archived and approved data, bind apply and resume to the reviewed timestamp and digest, verify disposable fixtures, and document the workflow.

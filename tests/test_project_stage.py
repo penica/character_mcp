@@ -105,7 +105,7 @@ class ProjectConfigTest(ProjectFixture, unittest.TestCase):
             load_project_config(self.config, self.job)
 
 
-class ProjectStageTest(ProjectFixture, unittest.IsolatedAsyncioTestCase):
+class ProjectSession(ProjectFixture):
     @staticmethod
     async def poll_thread_callbacks():
         # Wake the loop on runners that restrict cross-thread wakeups.
@@ -132,6 +132,8 @@ class ProjectStageTest(ProjectFixture, unittest.IsolatedAsyncioTestCase):
             with suppress(asyncio.CancelledError):
                 await callbacks
 
+
+class ProjectStageTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
     async def call(self, session, args=None, *, tool="stage_project_inputs"):
         response = await session.call_tool(tool, args if args is not None else self.args)
         self.assertFalse(response.is_error, response)
@@ -197,6 +199,28 @@ class ProjectStageTest(ProjectFixture, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(crop.size, (2, 2))
                 self.assertEqual(crop.getpixel((0, 0)), (10, 20, 30, 128))
         self.assertEqual(self.source.read_bytes(), self.original)
+
+    async def test_path_shaped_asset_and_sealed_retry_with_project_unavailable(self):
+        asset_id = "characters/body/reference/side.png"
+        self.write_config(assets={asset_id: {"project_path": "Source.png", "sha256": self.pin}})
+        mapped = {"role": "original", "asset_id": asset_id, "expected_sha256": self.pin}
+        async with self.session() as session:
+            plan = await self.call(session, {**self.args, "inputs": [mapped]})
+            write = plan["write_arguments"]
+            completed = await self.call(session, write)
+            self.assertEqual(completed["status"], "verified")
+            self.assertEqual(completed["inputs"][0]["asset_id"], asset_id)
+            self.project.rename(self.root / "moved-project")
+            self.assertEqual(await self.call(session, write), completed)
+            for changed in (
+                self.args["inputs"], [{**mapped, "role": "changed"}], [{**mapped, "expected_sha256": "0" * 64}],
+            ):
+                retry = await self.call(session, {**write, "inputs": changed})
+                self.assertEqual(retry["blockers"][0]["code"], "plan_mismatch")
+            evidence = self.job / completed["evidence"]["path"]
+            evidence.write_bytes(evidence.read_bytes() + b" ")
+            corrupted = await self.call(session, write)
+            self.assertEqual(corrupted["blockers"][0]["code"], "packet_unverified")
 
     async def test_binding_validation_precedes_resolution_and_legacy_opt_out(self):
         async with self.session() as session:

@@ -10,6 +10,7 @@ Read the reference for the requested outcome. Add a tool call only when the job 
 | Outcome | Tool and procedure |
 | --- | --- |
 | Stage pinned project images for use in a configured job | [`stage_project_inputs`](../../README.md#stage-files-from-a-configured-project) |
+| Export pinned job results and show a verified comparison or overlay | [`export_job_results`](../../README.md#export-results-to-a-configured-project) |
 | Build a permission mask from owner-supplied native geometry | [`build_edit_mask`](references/build-edit-mask.md) |
 | Change a masked region to an exact color or transfer pixels from a compatible aligned donor | [`protected_edit`](references/protected-edit.md) |
 | Fit a reference to a target canvas using corresponding landmarks | [`align_reference`](references/align-reference.md) |

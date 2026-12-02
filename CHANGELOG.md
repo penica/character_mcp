@@ -21,5 +21,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Opt-in immutable owner-review packets with pinned selections, optional PNG overviews, and version 1 review manifests.
 - Opt-in approved-set publication with caller-attested approval, an atomic active manifest switch, verified supersession archives, and retryable writes.
 - Opt-in project and job binding with byte-exact project image staging into sealed job packets.
+- Pinned project export for candidate PNGs and QC evidence, with resumable batch writes and an optional inline preview.
+- Completed staging retries verify sealed job packets after source files move. Operator mappings accept path-shaped Asset MCP IDs.
 
 The default server configuration advertises zero tools.

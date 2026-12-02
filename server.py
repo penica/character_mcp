@@ -13,6 +13,7 @@ from comfy_generation import register_comfy
 from edit_mask import register_mask_builder
 from prepare_candidates import register_prepare_candidates
 from project_config import load_project_config
+from project_export import register_export_job_results
 from project_stage import register_stage_project_inputs
 from protected_edit import register_protected_edit
 from publish_approved_set import register_publish_approved_set
@@ -38,6 +39,7 @@ def create_server(edit_root=None, *, project_config=None, comfy_url=None, enable
             raise ValueError(f"--project-config: {exc}") from exc
         root = config.job_root.path
         register_stage_project_inputs(mcp, config)
+        register_export_job_results(mcp, config)
     else:
         try:
             root = Path(edit_root).resolve(strict=True)

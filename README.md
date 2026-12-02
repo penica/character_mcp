@@ -20,6 +20,8 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 
 | Tool | What to provide | What it returns |
 | --- | --- | --- |
+| `stage_project_inputs` | Bound project and job IDs, ordered pinned project paths or mapped Asset MCP IDs. | A sealed job packet and verified job-relative input references. |
+| `export_job_results` | Bound IDs, job-relative outputs, and exact project-relative destinations. | A pinned export plan or verified batch receipt with an optional inline PNG preview. |
 | `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
 | `protected_edit` | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. |
 | `align_reference` | Source, target canvas dimensions, and corresponding landmarks. | Aligned transparent PNG path, transform, landmark residuals, and hashes. |
@@ -42,7 +44,7 @@ The tool references include JSON arguments and response fields for [building a m
 
 ### Stage files from a configured project
 
-Start the server with `--edit-root /path/to/isolated-job --project-config /path/to/project-job.json` to enable `stage_project_inputs`. Give the endpoint exclusive access to that job through the operator's access policy. Keep the edit root and project root disjoint and keep the configuration in an operator-controlled location outside the job root.
+Start the server with `--edit-root /path/to/isolated-job --project-config /path/to/project-job.json` to enable `stage_project_inputs` and `export_job_results`. Give the endpoint exclusive access to that job through the operator's access policy. Keep the edit root and project root disjoint and keep the configuration in an operator-controlled location outside the job root.
 
 ```json
 {
@@ -55,7 +57,7 @@ Start the server with `--edit-root /path/to/isolated-job --project-config /path/
 }
 ```
 
-The three directory lists are explicit and can be empty for a staging-only job. Entries are project-relative directories. The optional `assets` object maps exact asset IDs to `project_path` and `sha256` pairs. An entry can also supply `authority`, `authority_scope`, and `authority_status`. If an asset ID has no configured mapping, use its exact project-relative path and hash.
+The three directory lists are explicit and can be empty for a staging-only job. Entries are project-relative directories. The optional `assets` object maps exact asset IDs to `project_path` and `sha256` pairs. An entry can also supply `authority`, `authority_scope`, and `authority_status`. Use short IDs or exact path-shaped Asset MCP PNG IDs such as `characters/body/side.png`. If an asset ID has no configured mapping, use its exact project-relative path and hash.
 
 ```json
 {
@@ -74,6 +76,39 @@ The three directory lists are explicit and can be empty for a staging-only job. 
 Submit up to 128 single-frame PNG, JPEG, or WebP images in role order. Limits are 32 MiB per file, 128 MiB of file bytes per call, and 33,554,432 decoded pixels per call.
 
 The default call plans the packet. Send the returned `write_arguments` to the same tool to seal the packet in the job root. A successful write returns `status: "verified"`, `byte_exact: true`, and an `evidence` path and hash for the readable JSON manifest. Copy each returned `inputs[].ref` directly into `artifact_source_packet.originals`. For an observation, use the matching `inputs[].job_path` as `source_path`. The stage result records the exact source path and role, byte count and hash, native image format, mode and dimensions, alpha, and ICC profile evidence. If a source has changed, use the role and path in the blocker to restore the pinned bytes or review a fresh plan.
+
+After a successful stage, replaying the exact original write arguments verifies the sealed job packet even if the project source has moved.
+
+### Export results to a configured project
+
+List candidate directories in `candidate_dirs` and evidence directories in `qc_dirs`. PNG is supported in both, JSON in QC directories, and UTF-8 Markdown (`.md`) in QC directories with `allow_markdown: true`. Paths use the exact configured directory spelling. Protected manifest, approval and archive paths are excluded throughout the project.
+
+This plan exports a comparison and its report to a configured `QC` directory. Replace the illustrative paths with the tool's returned job-relative paths and supply any known hashes.
+
+```json
+{
+  "project_id": "sample-project",
+  "job_id": "rear-check",
+  "outputs": [
+    {
+      "role": "comparison",
+      "job_path": "review/comparison.png",
+      "expected_sha256": "<64 lowercase hex characters from hashing comparison.png>",
+      "destination": "QC/Rear view/comparison.png"
+    },
+    {
+      "role": "report",
+      "job_path": "review/evidence.json",
+      "destination": "QC/Rear view/evidence.json"
+    }
+  ],
+  "preview_role": "comparison"
+}
+```
+
+The plan does not create directories or files. It discovers missing pins and returns all pins in `write_arguments`. Send that exact object after reviewing the plan. Export preflights the entire batch before installing any bytes and returns the actual hash of a differing destination within the read limit. On `complete`, each output has `state: "verified"`. With `preview_role`, the result includes a native PNG image block up to 512 pixels on its longest side plus `preview.project_path` and `preview.sha256` for the full-resolution copy.
+
+Keep the job files and original `write_arguments` through recovery. For interruption or brief lock contention, retry those arguments. Already identical outputs verify in place and the complete receipt and selected preview are stable on retry. Inspect per-output `state` and `blockers` on a failed call. If you change a source pin or destination, review a new plan. Each call accepts up to 128 outputs and reads up to 32 MiB per file and 128 MiB of source bytes total. Use a project filesystem that supports directory advisory locking, atomic no-replace rename and file and directory sync.
 
 ### Plan and write artifact packets
 

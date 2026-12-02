@@ -1,6 +1,7 @@
 """Plan and stage exact project image snapshots in the bound job directory."""
 
 import json
+import os
 from hashlib import sha256
 from io import BytesIO
 from typing import Literal
@@ -9,8 +10,10 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict
 
 from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
-from artifact_io import _read_file, _validate_sha256, plan_sha256, publish_packet
-from project_config import PORTABLE_ID, ProjectConfig
+from artifact_io import (
+    _SEAL, _read_file, _validate_sha256, _verify_packet, canonical_json, plan_sha256, publish_packet,
+)
+from project_config import CONFIG_LIMIT, PORTABLE_ID, ProjectConfig, validate_asset_id
 
 FAMILY = "project_inputs"
 PACKET_PARENT = "artifact-packets"
@@ -68,8 +71,10 @@ def _resolve_input(config, row):
     path = row.project_path
     authority = {}
     if row.asset_id is not None:
-        if not PORTABLE_ID.fullmatch(row.asset_id):
-            raise StageBlocker("invalid_asset_id", "Use a portable asset ID of 1–64 characters.", role=row.role)
+        try:
+            validate_asset_id(row.asset_id)
+        except ValueError as exc:
+            raise StageBlocker("invalid_asset_id", str(exc), role=row.role) from exc
         source["asset_id"] = row.asset_id
         asset = config.assets.get(row.asset_id)
         if asset is None:
@@ -144,49 +149,132 @@ def _stage_snapshots(root_fd, config, inputs, execution):
     return files, records
 
 
+def _metadata_bytes(manifest, digest):
+    return (json.dumps({**manifest, "plan_sha256": digest}, ensure_ascii=False, sort_keys=True, indent=2)
+            + "\n").encode("utf-8")
+
+
+def _completed_stage(job_fd, config, arguments, digest):
+    packet = f"{PACKET_PARENT}/{FAMILY}/{digest}"
+    try:
+        with _checked_directory(job_fd, [PACKET_PARENT, FAMILY]) as parent:
+            _check_alias(parent, digest)
+            try:
+                os.stat(digest, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                return None
+            try:
+                with _checked_directory(parent, [digest]) as fd:
+                    return _verify_completed_stage(parent, fd, config, arguments, digest)
+            except FileNotFoundError as exc:
+                raise ValueError("Incomplete packet.") from exc
+    except FileNotFoundError:
+        return None
+    except StageBlocker:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+        message = "The packet conflicts with existing files. Inspect the packet before retrying."
+        raise StageBlocker("packet_unverified", message, packet_path=packet) from exc
+
+
+def _verify_completed_stage(parent, fd, config, arguments, digest):
+    # One mapped authority record may appear in every input.
+    raw = _read_file(fd, ["evidence.json"], MAX_INPUTS * (CONFIG_LIMIT + 64 * 1024))
+    manifest = json.loads(raw)
+    if not isinstance(manifest, dict) or manifest.pop("plan_sha256", None) != digest or plan_sha256(manifest) != digest:
+        raise ValueError("Packet digest differs.")
+    records = manifest["inputs"]
+    if (
+        manifest.get("schema_version") != "1.0"
+        or raw != _metadata_bytes(manifest, digest)
+        or not isinstance(records, list)
+        or not 1 <= len(records) <= MAX_INPUTS
+    ):
+        raise ValueError("Packet metadata differs.")
+    recorded_arguments = [
+        {"role": row["role"], "expected_sha256": row["sha256"],
+         **({"asset_id": row["asset_id"]} if "asset_id" in row else {"project_path": row["project_path"]})}
+        for row in records
+    ]
+    if (
+        manifest["project_id"] != config.project_id or manifest["job_id"] != config.job_id
+        or recorded_arguments != arguments
+    ):
+        raise StageBlocker("plan_mismatch", "Pass the exact reviewed write_arguments for this staged packet.")
+
+    files = {"evidence.json": raw}
+    remaining = MAX_TOTAL_BYTES
+    for index, row in enumerate(records, 1):
+        path = f"inputs/{index:03d}.{EXTENSIONS[row['format']]}"
+        if path != row["path"]:
+            raise ValueError("Packet member path differs.")
+        data = _read_file(fd, path.split("/"), min(MAX_MEMBER_BYTES, remaining))
+        if len(data) != row["bytes"] or sha256(data).hexdigest() != row["sha256"]:
+            raise ValueError("Packet member bytes differ.")
+        remaining -= len(data)
+        files[path] = data
+    files[_SEAL] = canonical_json({
+        "plan_sha256": digest,
+        "files": {path: sha256(data).hexdigest() for path, data in files.items()},
+    })
+    _verify_packet(parent, digest, files, set(files) | {"inputs/"})
+    return _stage_result(config, arguments, records, digest, raw)
+
+
 def _stage(config, inputs, execution, expected_plan_sha256):
-    with config.project_root.open() as project_fd, config.job_root.open() as job_fd:
-        files, records = _stage_snapshots(project_fd, config, inputs, execution)
+    arguments = [row.model_dump(exclude_none=True) for row in inputs]
+    with config.job_root.open() as job_fd:
+        if execution == "write":
+            try:
+                _validate_sha256(expected_plan_sha256)
+            except ValueError as exc:
+                raise StageBlocker("plan_mismatch", "Plan again and pass the matching expected_plan_sha256.") from exc
+            completed = _completed_stage(job_fd, config, arguments, expected_plan_sha256)
+            if completed is not None:
+                return completed
+        with config.project_root.open() as project_fd:
+            files, records = _stage_snapshots(project_fd, config, inputs, execution)
         manifest = {
             "schema_version": "1.0", "project_id": config.project_id, "job_id": config.job_id, "inputs": records,
         }
         digest = plan_sha256(manifest)
-        packet = f"{PACKET_PARENT}/{FAMILY}/{digest}"
-        result = {
-            "status": "planned", "project_id": config.project_id, "job_id": config.job_id,
-            "plan_sha256": digest, "packet_path": packet, "inputs": [], "blockers": [],
-            "write_arguments": {
-                "project_id": config.project_id, "job_id": config.job_id,
-                "inputs": [row.model_dump(exclude_none=True) for row in inputs], "execution": "write",
-                "expected_plan_sha256": digest,
-            },
-        }
-        for record in records:
-            job_path = f"{packet}/{record['path']}"
-            ref = {field: record[field] for field in REF_FIELDS if field in record}
-            result["inputs"].append({
-                **{field: value for field, value in record.items() if field != "path"},
-                "job_path": job_path, "ref": {**ref, "path": job_path},
-            })
         if execution == "plan":
-            return result
+            return _stage_result(config, arguments, records, digest)
         if expected_plan_sha256 != digest:
             raise StageBlocker("plan_mismatch", "Plan again and pass the matching expected_plan_sha256.")
-        metadata_bytes = (json.dumps({**manifest, "plan_sha256": digest}, ensure_ascii=False, sort_keys=True, indent=2)
-                          + "\n").encode("utf-8")
+        metadata_bytes = _metadata_bytes(manifest, digest)
         files["evidence.json"] = metadata_bytes
+        packet = f"{PACKET_PARENT}/{FAMILY}/{digest}"
         try:
-            try:
-                with _checked_directory(job_fd, [PACKET_PARENT, FAMILY]) as parent:
-                    _check_alias(parent, digest)
-            except FileNotFoundError:
-                pass
             publish_packet(job_fd, FAMILY, digest, files, verify_published=True)
         except (OSError, ValueError) as exc:
             message = str(exc) if isinstance(exc, ValueError) else "Check the packet directories and job storage access."
             raise StageBlocker("packet_unverified", message, packet_path=packet) from exc
-        return {**result, "status": "verified", "byte_exact": True,
-                "evidence": {"path": f"{packet}/evidence.json", "sha256": sha256(metadata_bytes).hexdigest()}}
+        return _stage_result(config, arguments, records, digest, metadata_bytes)
+
+
+def _stage_result(config, arguments, records, digest, metadata_bytes=None):
+    packet = f"{PACKET_PARENT}/{FAMILY}/{digest}"
+    result = {
+        "status": "planned", "project_id": config.project_id, "job_id": config.job_id,
+        "plan_sha256": digest, "packet_path": packet, "inputs": [], "blockers": [],
+        "write_arguments": {
+            "project_id": config.project_id, "job_id": config.job_id,
+            "inputs": arguments, "execution": "write",
+            "expected_plan_sha256": digest,
+        },
+    }
+    for record in records:
+        job_path = f"{packet}/{record['path']}"
+        ref = {field: record[field] for field in REF_FIELDS if field in record}
+        result["inputs"].append({
+            **{field: value for field, value in record.items() if field != "path"},
+            "job_path": job_path, "ref": {**ref, "path": job_path},
+        })
+    if metadata_bytes is None:
+        return result
+    return {**result, "status": "verified", "byte_exact": True,
+            "evidence": {"path": f"{packet}/evidence.json", "sha256": sha256(metadata_bytes).hexdigest()}}
 
 
 def register_stage_project_inputs(mcp, config: ProjectConfig):
