@@ -23,3 +23,6 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Added the publication rule to `AGENTS.md` and included both guides in the documentation pull request.
   - Finishing notes: The rule calls for checking that the local branch matches the published branch and reporting any publication blocker.
   - Lesson learned: Publishing a topic branch makes changes available for review while keeping the main-branch review workflow.
+- `[o]` Validate pull requests with GitHub Actions. [Issue #3](https://github.com/penica/character_mcp/issues/3)
+  - Added Ruff and a Streamable HTTP smoke test to the pull request workflow.
+  - Documented when to review CI coverage. Verify the hosted check before requiring it for merges into `main`.

@@ -16,9 +16,11 @@ Require only inputs the server cannot infer safely. Use documented defaults for 
 
 `server.py` is the Python entry point and `requirements.txt` lists dependencies. Create a local environment with `python3 -m venv .venv` and install dependencies with `.venv/bin/python -m pip install -r requirements.txt`.
 
-Use four-space indentation, `snake_case` for functions and variables, and `UPPER_CASE` for constants. Keep changes focused. There is currently no configured linter or test suite.
+Use four-space indentation, `snake_case` for functions and variables, and `UPPER_CASE` for constants. Keep changes focused. Run `ruff check .` and `python -m unittest discover -s tests -v` after installing `requirements-dev.txt`.
 
 Review your diff and run `git diff --check` and `git diff --cached --check`. For server changes, run `.venv/bin/python server.py --port 8876` and use a Streamable HTTP client at `http://127.0.0.1:8876/mcp` to initialize and call `tools/list`. Compare the result with the intended tool list. Add targeted regression checks where needed and use synthetic fixtures. Keep private assets, credentials, and host configuration out of this public repository. See `SECURITY.md` for reporting.
+
+Review GitHub Actions checks before each release and when adding an MCP tool, changing a supported Python version, or fixing a regression. Update checks when they leave new behavior or a known failure untested. Record any follow-up in the tracking issue.
 
 ## Git and Releases
 
