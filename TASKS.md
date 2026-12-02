@@ -153,11 +153,12 @@ Project-file workflow tracking: [Issue #24](https://github.com/penica/character_
   - Added the publication rule to `AGENTS.md` and included both guides in the documentation pull request.
   - Finishing notes: The rule calls for checking that the local branch matches the published branch and reporting any publication blocker.
   - Lesson learned: Publishing a topic branch makes changes available for review while keeping the main-branch review workflow.
-- `[o]` Validate pull requests with GitHub Actions. [Issue #3](https://github.com/penica/character_mcp/issues/3)
+- `[x]` Validate pull requests with GitHub Actions. [Issue #3](https://github.com/penica/character_mcp/issues/3)
   - Added Ruff and a Streamable HTTP smoke test to the pull request workflow.
   - Documented when to review CI coverage. Verify the hosted check before requiring it for merges into `main`.
   - [Hosted CI](https://github.com/penica/character_mcp/actions/runs/46908645956) passed lint and the smoke suite. PR #7 landed the workflow on main and included PR #4. The [post-merge run on main](https://github.com/penica/character_mcp/actions/runs/46995939251) also passed.
-  - Remaining: Require the `Validate Character MCP` status check for main and verify enforcement. The GitHub connector cannot write branch protection or rulesets, and the host has no authenticated administrative client. [Recorded blocker](https://github.com/penica/character_mcp/issues/3#issuecomment-7362192264).
+  - Finishing notes: Verified that [ruleset 28615328](https://github.com/penica/character_mcp/rules/28615328) is active on `main` and requires the `Validate Character MCP` check from GitHub Actions.
+  - Lesson learned: Verify the rules applied to the branch separately from the workflow run result.
 - `[x]` Document GitHub issue review and closeout.
   - Updated `AGENTS.md` and `CONTRIBUTING.md` with handoff and pre-release review instructions.
   - Finishing notes: Verified that both guides tie closure to acceptance criteria and a recorded outcome.
