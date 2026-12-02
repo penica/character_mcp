@@ -12,5 +12,6 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Opt-in protected PNG editing with a review overlay, exact-input review ID, and protected-pixel verification.
 - Opt-in landmark-based reference alignment and same-scale comparison with alpha-aware pixel evidence.
 - Opt-in local ComfyUI generation with a bundled solid-color workflow, idempotent submission, and retained provenance.
+- Shared protected-edit skill with local Claude Code and Codex plugins, a Pi package, and native Streamable HTTP setup.
 
 The default server configuration advertises zero tools.

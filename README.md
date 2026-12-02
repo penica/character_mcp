@@ -27,6 +27,115 @@ Start with `--edit-root /path/to/job-root` to enable the image tools. Use a dedi
 
 Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The bundled workflow generates a solid-color PNG. Poll status with the same UUID. Keep job artifacts until the operator removes them.
 
+## Use the cross-agent bundle
+
+The bundle contains one [protected-edit skill](skills/character-protected-edit/SKILL.md), Claude and Codex plugin manifests, and a private Pi package. All three clients use native Streamable HTTP. The skill is installed on the client. Claude also supports a separate Skills over MCP extension for server-hosted skills. [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers)
+
+After installing the Python dependencies above, run these commands from the checkout root to start a local test server with synthetic PNGs:
+
+```bash
+bundle_root="$(pwd)"
+bundle_demo="$(mktemp -d)"
+mkdir -p "$bundle_demo"/{job,client,claude,codex,pi}
+export CLAUDE_CONFIG_DIR="$bundle_demo/claude"
+export CODEX_HOME="$bundle_demo/codex"
+export PI_CODING_AGENT_DIR="$bundle_demo/pi"
+
+"$bundle_root/.venv/bin/python" - "$bundle_demo/job" <<'PY'
+from pathlib import Path
+import sys
+from PIL import Image
+
+root = Path(sys.argv[1])
+Image.new("RGB", (8, 8), "navy").save(root / "base.png")
+mask = Image.new("L", (8, 8))
+mask.paste(255, (2, 2, 6, 6))
+mask.save(root / "mask.png")
+PY
+
+"$bundle_root/.venv/bin/python" "$bundle_root/server.py" --edit-root "$bundle_demo/job" &
+bundle_server_pid=$!
+cd "$bundle_demo/client"
+```
+
+The example uses port 8765. Choose a free port with `--port` and update the client URL if 8765 is already in use. For this alternate port, use the direct configuration paths below. Stop the test server afterward with `kill "$bundle_server_pid"`.
+
+### Claude Code 2.1.334
+
+Launch the local plugin with `claude --plugin-dir "$bundle_root"`. Look for `/character-mcp:character-protected-edit` in the slash menu and check the plugin server with `/mcp`.
+
+Claude Code 2.1.334 requires a transport `type` on remote MCP entries. The [Claude manifest](.claude-plugin/plugin.json) supplies a minimal `type: "http"` entry and discovers the canonical skill in the default `skills/` directory. The runtime plugin connects through that typed entry. The repository-wide Claude validator still reports a schema error for the URL-only `.mcp.json` that Codex uses. Validate the skill separately with `claude plugin validate "$bundle_root/skills"` and verify the plugin connection with `claude --plugin-dir "$bundle_root" mcp list`. [Claude plugin manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference)
+
+For direct setup, use the following commands from the temporary client directory, then run `claude` and select `/character-protected-edit`:
+
+```bash
+mkdir -p .claude/skills
+cp -R "$bundle_root/skills/character-protected-edit" .claude/skills/
+claude mcp add --scope local --transport http character-mcp http://127.0.0.1:8765/mcp
+claude mcp get character-mcp
+```
+
+### Codex CLI 0.172.0
+
+For direct setup from the temporary client directory:
+
+```bash
+mkdir -p .agents/skills
+cp -R "$bundle_root/skills/character-protected-edit" .agents/skills/
+codex mcp add character-mcp --url http://127.0.0.1:8765/mcp
+codex mcp get character-mcp
+codex
+```
+
+Use `$character-protected-edit` and check `/mcp` in the session. Restart Codex after installing the plugin or changing MCP configuration. For a slow endpoint, add `startup_timeout_sec = 30` to `[mcp_servers.character-mcp]` in the isolated `$CODEX_HOME/config.toml`. [Codex MCP configuration](https://developers.openai.com/codex/mcp)
+
+For plugin distribution, the [Codex manifest](.codex-plugin/plugin.json) points to the canonical `skills/` directory and the shared URL-only `.mcp.json`. A local marketplace can install this plugin with `codex plugin add character-mcp@<marketplace>`. Invoke the installed plugin skill as `$character-mcp:character-protected-edit`. Use one configuration path per session. [Codex plugin packaging](https://developers.openai.com/plugins/build/plugins)
+
+### Pi 1.7.0
+
+Install the local skill package and register the URL separately in Pi's native MCP settings:
+
+```bash
+pi install "$bundle_root"
+pi mcp add character-mcp --url http://127.0.0.1:8765/mcp
+pi mcp list
+pi
+```
+
+Use `/skill:character-protected-edit` and inspect the server and tools under `/mcp`. The built-in MCP integration exposes tools through codemode by default. To expose them directly, add `--exposure direct` to the `pi mcp add` command. [Pi packages](https://docs.pi.dev/latest/packages) · [Pi MCP](https://docs.pi.dev/latest/mcp)
+
+To configure Pi manually, add the entry to `~/.pi/agent/mcp.json` or to `.pi/mcp.json` in a trusted project. Use `$PI_CODING_AGENT_DIR/mcp.json` for the isolated profile above.
+
+```json
+{
+  "mcpServers": {
+    "character-mcp": {
+      "url": "https://your-mcp-host.example/mcp",
+      "headers": {
+        "Authorization": "Bearer ${CHARACTER_MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Omit `headers` for the loopback example and for deployments that authenticate through OAuth. Run `/reload` in an open Pi session after editing the config.
+
+### Deployed endpoints and authentication
+
+Use the direct client setup with the operator's HTTPS MCP URL in place of `http://127.0.0.1:8765/mcp`. The deployed service needs the image tools enabled and a configured edit root. The checkout uses unauthenticated loopback for development. Keep credentials in the client environment, client credential store, or a private client config.
+
+- For bearer authentication in Claude, use a private HTTP MCP JSON entry with `"type": "http"`, the HTTPS `url`, and `"headers": {"Authorization": "Bearer ${CHARACTER_MCP_TOKEN}"}`. Launch with `claude --mcp-config /path/to/private-mcp.json` and load the skill via the direct setup. For OAuth, use `claude mcp login character-mcp` with the direct server entry or sign in from `/mcp`. [Claude MCP authentication](https://code.claude.com/docs/en/mcp)
+- For Codex and Pi, append `--bearer-token-env-var CHARACTER_MCP_TOKEN` to the corresponding HTTPS `mcp add` command for bearer auth. For OAuth deployments use `codex mcp login character-mcp` or `pi mcp login character-mcp`. OAuth sign-in requires browser authorization. [Codex MCP authentication](https://developers.openai.com/codex/mcp) · [Pi MCP authentication](https://docs.pi.dev/latest/mcp#authenticate-with-oauth)
+
+Before setting up a deployed endpoint, confirm the HTTPS URL and the operator's auth method. Keep the server name `character-mcp` unless it conflicts with an existing entry. Set `CHARACTER_MCP_TOKEN` only for bearer authentication, or use the environment variable name your operator specifies.
+
+### Verify the workflow
+
+Client configuration and skill discovery can be checked separately from model login. The interactive tool-call check requires a signed-in Claude or Codex session, or a configured Pi model provider. A deployed endpoint can also require MCP sign-in.
+
+Confirm the server exposes `protected_edit`, `align_reference`, and `review_images` with the local command above. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
+
 ## Production tool plans
 
 The initial tools support jobs across character masters, wardrobe, props, and cards. The plan records their supported inputs, acceptance checks, and follow-up scope.

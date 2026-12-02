@@ -12,6 +12,10 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
+- `[x]` Package cross-agent skills and Streamable HTTP MCP. [Issue #8](https://github.com/penica/character_mcp/issues/8) · [Implementation contract](docs/cross-agent-bundle.md)
+  - Delegated on `feat/8-bundle-coder` and reviewed the canonical skill, plugin and Pi manifests, and setup.
+  - Finishing notes: Independently validated JSON and YAML, passed all 25 tests, and verified native HTTP with Claude Code, Codex, and Pi in isolated profiles. The bundle is ready for PR review.
+  - Lesson learned: Claude Code needs a typed HTTP declaration. Keep that declaration in its manifest and preserve the URL-only config for Codex.
 
 - `[x]` Plan the first four tools. [Issue #1](https://github.com/penica/character_mcp/issues/1)
   - Added an indexed Daisy handoff and a [draft plan](docs/first-four-tools.md) with scope, call behavior, acceptance checks, and open decisions.
