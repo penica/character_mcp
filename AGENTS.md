@@ -9,6 +9,8 @@
 
 ## Design Tools Around the Agent's Job
 
+When using logic from another project, adapt the needed behavior into Character MCP's own modules, tool interfaces, and tests. At runtime, call the implementation in this repository. A fresh checkout must be able to run the tool with its declared dependencies and job inputs, independently of other projects' scripts, checkouts, or mounts. Record source references in the relevant handoff.
+
 Design each tool around an outcome the calling agent needs. When steps always go together, perform them in one call. For example, a protected edit can save and reopen the output, verify unchanged pixels outside the mask, and return the evidence in the same response.
 
 Require only inputs the server cannot infer safely. Use documented defaults for routine options and reuse context already supplied. Ask for explicit choices when they affect protected regions or approval. Return a clear outcome, artifact references, and verification results. On failure, identify the input or action needed to recover.

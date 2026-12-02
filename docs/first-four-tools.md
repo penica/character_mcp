@@ -4,11 +4,13 @@
 
 ## Common contract
 
+Use the Daisy scripts as implementation references. Adapt the relevant logic into Character MCP modules and verify it from a fresh checkout with declared dependencies and synthetic job inputs. Daisy assets can be supplied as job inputs.
+
 Each tool should complete a job step in one call where runtime and review allow. The calling agent supplies the assets and decisions the server cannot infer safely. Use documented defaults for routine options. Scope file access to configured project roots, write outputs under a job directory, and preserve the original inputs. Return a machine-readable status, artifact references, provenance, verification, and a specific recovery action when something fails. Share artifact references between tools so the agent can reuse results without reconstructing paths or metadata. Technical verification supports human review. Artistic and release approvals remain owner decisions.
 
 ## 1. Protected editing and verification
 
-- **Scope.** Reuse the shared masking toolkit for a background replacement or aligned interior edit on an immutable PNG. Take a base, an edit definition, and the hand-picked mask with explicit exclusions.
+- **Scope.** Adapt the Daisy masking toolkit's relevant logic into Character MCP for background replacement or aligned interior editing on an immutable PNG. Take a base, an edit definition, and the hand-picked mask with explicit exclusions.
 - **Call and result.** A preview request returns an overlay and a reference to the exact inputs reviewed. An apply request consumes that reference and the review decision, writes a new image, reopens it, and returns the output, hashes, and outside-mask change count. Any outside-mask change fails verification. Byte-level input changes invalidate prior review.
 - **Acceptance.** Synthetic tests cover an inside-only edit, a changed protected pixel including alpha, mask exclusion, mismatched dimensions, and stale review. Verify source hashes remain unchanged and failure produces no verified output.
 - **Decide.** Who may confirm the overlay review and how confirmation is conveyed.
