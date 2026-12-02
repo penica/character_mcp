@@ -25,8 +25,13 @@ Review your diff and run `git diff --check` and `git diff --cached --check`. For
 
 Review GitHub Actions checks before each release and when adding an MCP tool, changing a supported Python version, or fixing a regression. Update checks when they leave new behavior or a known failure untested. Record any follow-up in the tracking issue.
 
+## Coordinator and Coding Agents
+
+The coordinator plans and specifies work, delegates implementation, and reviews code and test results. Delegate coding to an AI coder in a new Zellij pane. Give each coder a dedicated topic branch and checkout or Git worktree. Provide the task specification and acceptance criteria, then independently review the diff and test results before integration.
+
+When multiple coding tasks are ready and independent, ask the maintainer whether to run them in parallel and how many coding tasks may run at once. Wait for that decision before starting concurrent work and keep the number of active coding tasks within the approved limit.
+
 ## Git and Releases
-Give each coding agent launched in Zellij its own named topic branch and checkout or Git worktree. Review its diff and test results before integrating its changes.
 
 Track work in GitHub issues. Branch from `main` for changes intended to merge and use short-lived branches such as `fix/18-session-timeout`. Write focused commits with imperative subjects, such as `Add SECURITY.md`. Link the issue in the pull request and use `Closes #18` when appropriate. Record user-facing changes under `Unreleased` in `CHANGELOG.md` and follow `CONTRIBUTING.md` for versioning, tags, and release notes.
 
