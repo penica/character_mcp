@@ -13,6 +13,7 @@ from comfy_generation import register_comfy
 from edit_mask import register_mask_builder
 from prepare_candidates import register_prepare_candidates
 from protected_edit import register_protected_edit
+from publish_approved_set import register_publish_approved_set
 from reference_alignment import register_alignment
 from review_images import register_review
 
@@ -56,4 +57,5 @@ if __name__ == "__main__":
         register_verify_replay(mcp, root, comfy_url=args.comfy_url)
         register_prepare_candidates(mcp, root)
         register_prepare_approval_set(mcp, root)
+        register_publish_approved_set(mcp, root)
     mcp.run(transport="streamable-http", host="127.0.0.1", port=args.port)

@@ -1,6 +1,6 @@
 ---
 name: character-protected-edit
-description: Use Character MCP to edit, align, generate, and compare character images, prepare manifest-backed candidate batches, or seal exact asset selections for owner review.
+description: Use Character MCP to edit, align, generate, and compare character images, prepare manifest-backed candidate batches, seal exact asset selections for owner review, and publish approved sets.
 ---
 
 # Character MCP workflows
@@ -17,11 +17,12 @@ Read the reference for the requested outcome. Add a tool call only when the job 
 | Compare existing PNGs or collect requested visual evidence | [`review_images`](references/review-images.md) |
 | Archive working files and seed the next minor candidate batch | [`prepare_candidates`](references/asset-lifecycle.md#prepare-the-next-working-batch) |
 | Seal the owner's exact selection for review | [`prepare_approval_set`](references/asset-lifecycle.md#seal-the-exact-selection) |
+| Publish a pinned set after the owner approves its exact version and review digest | [`publish_approved_set`](references/asset-lifecycle.md#publish-the-approved-set) |
 
 Use PNG paths relative to the operator-configured edit root. Supply readable, single-frame 8-bit PNGs in the required mode, up to 32 MiB and 8,000,000 pixels per input. Use forward slashes and avoid absolute paths, traversal, and symlinks. Reuse root-relative artifact paths in subsequent calls under the same root.
 
-Confirm the required tool is exposed by the configured server. The operator enables image tools with an edit root and enables generation with a local ComfyUI URL. The reference-guided workflow also requires `--enable-qwen-reference`. Use that configuration and the owner's supplied job inputs. Protected edits require explicit owner approval of the exact preview before apply. Visual approval stays with the owner.
+Confirm the required tool is exposed by the configured server. The operator enables image tools with an edit root and enables generation with a local ComfyUI URL. The reference-guided workflow also requires `--enable-qwen-reference`. Use that configuration and the owner's supplied job inputs. Protected edits require explicit owner approval of the exact preview before apply. Visual approval stays with the owner. For publication, record the owner's explicit decision for the sealed review digest and version as caller-attested evidence.
 
-Report the outcome, root-relative artifacts and relevant hashes, technical verification, and any visual findings separately. When a call times out or the connection drops, retry preview once the connection is healthy. Before repeating a call that may have written artifacts, check the outcome. For protected apply, check with the operator and stop if the outcome stays uncertain. For generation, recover by submission key as described in its reference. For lifecycle writes, keep and retry the exact reviewed arguments. If candidate preparation returns `resume_required`, use the returned resume arguments. [Asset lifecycle recovery](references/asset-lifecycle.md#prepare-the-next-working-batch)
+Report the outcome, root-relative artifacts and relevant hashes, technical verification, and any visual findings separately. When a call times out or the connection drops, retry preview once the connection is healthy. Before repeating a call that may have written artifacts, check the outcome. For protected apply, check with the operator and stop if the outcome stays uncertain. For generation, recover by submission key as described in its reference. For lifecycle writes, keep and retry the exact reviewed arguments. If candidate preparation returns `resume_required`, use the returned resume arguments. For publication, retry the same saved write with the original prior manifest pin even if the manifest has already switched. [Asset lifecycle recovery](references/asset-lifecycle.md#prepare-the-next-working-batch)
 
 For HTTP 401, check the endpoint and refresh the bearer credential or complete the client's OAuth sign-in. For HTTP 403, ask the operator to confirm your access and scope. For HTTP 429, respect `Retry-After` when provided and back off before another request.

@@ -25,7 +25,7 @@ SERVER = Path(__file__).resolve().parents[1] / "server.py"
 ROOT_TOOLS = {
     "protected_edit", "align_reference", "review_images", "build_edit_mask",
     "artifact_source_packet", "artifact_stage_packet", "artifact_verify_replay",
-    "prepare_candidates", "prepare_approval_set",
+    "prepare_candidates", "prepare_approval_set", "publish_approved_set",
 }
 
 
@@ -407,6 +407,118 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot(), after_write)
         self.assertEqual(approved.read_bytes(), approved_bytes)
         self.assertEqual(active_manifest.read_bytes(), active_bytes)
+
+    async def test_publish_first_release_and_supersession(self):
+        async def call(session, tool, arguments):
+            response = await session.call_tool(tool, arguments)
+            self.assertFalse(response.is_error, response)
+            return response.structured_content
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            release = root / "Release"
+            work = release / "Candidates"
+            work.mkdir(parents=True)
+            active = release / "SET_MANIFEST.json"
+            tool = "publish_approved_set"
+            previous_digest = None
+            previous_bytes = None
+            previous_member = None
+
+            for minor, color in ((1, "navy"), (2, "orange")):
+                version = f"v1.{minor}"
+                name = f"front_v.1.{minor}.png"
+                candidate = work / name
+                Image.new("RGB", (4, 3), color).save(candidate)
+                data = candidate.read_bytes()
+                digest = sha256(data).hexdigest()
+
+                async with self.session("--edit-root", directory) as session:
+                    self.assertCountEqual([row.name for row in (await session.list_tools()).tools], ROOT_TOOLS)
+                    review_plan = await call(session, "prepare_approval_set", {
+                        "release_root": "Release",
+                        "release_version": version,
+                        "expected_current_manifest_sha256": previous_digest,
+                        "expected_member_ids": ["front"],
+                        "selection": [{
+                            "member_id": "front",
+                            "source_path": candidate.relative_to(root).as_posix(),
+                            "source_revision": "fixture",
+                            "sha256": digest,
+                            "published_filename": f"front-final_v.1.{minor}.png",
+                        }],
+                    })
+                    review = await call(session, "prepare_approval_set", review_plan["write_arguments"])
+                    review_manifest = root / review["review_manifest_path"]
+                    review_bytes = review_manifest.read_bytes()
+                    review_digest = sha256(review_bytes).hexdigest()
+                    self.assertEqual(review_digest, review["review_manifest_sha256"])
+                    before_plan = sorted(root.rglob("*"))
+                    plan = await call(session, tool, {
+                        "release_root": "Release",
+                        "review_manifest_path": review["review_manifest_path"],
+                        "review_manifest_sha256": review_digest,
+                        "release_version": version,
+                        "publication_kind": "first" if minor == 1 else "supersession",
+                        "expected_current_manifest_sha256": previous_digest,
+                        "owner_approval": {
+                            "mode": "caller_attested",
+                            "review_manifest_sha256": review_digest,
+                            "release_version": version,
+                            "date": "2026-12-03",
+                            "scope": "Front fixture",
+                            "intended_use": "Disposable test release",
+                            "limitations": ["Fixture only"],
+                            "evidence_reference": f"synthetic-owner-decision/{version}",
+                        },
+                    })
+                    self.assertEqual(plan["state"], "planned")
+                    self.assertEqual(plan["previous_manifest_sha256"], previous_digest)
+                    self.assertEqual(sorted(root.rglob("*")), before_plan)
+                    self.assertEqual(active.read_bytes() if active.exists() else None, previous_bytes)
+                    write = plan["write_arguments"]
+                    self.assertEqual(write["expected_plan_sha256"], plan["plan_sha256"])
+                    result = await call(session, tool, write)
+
+                async with self.session("--edit-root", directory) as session:
+                    self.assertEqual(await call(session, tool, write), result)
+
+                self.assertEqual(result["state"], "completed")
+                self.assertEqual(result["manifest_path"], "Release/SET_MANIFEST.json")
+                self.assertEqual(result["previous_manifest_sha256"], previous_digest)
+                self.assertEqual(result["new_manifest_sha256"], plan["new_manifest_sha256"])
+                self.assertTrue(result["verification"]["active_files"])
+                self.assertTrue(result["verification"]["retirement"])
+                self.assertTrue((root / result["receipt_path"]).is_file())
+                current_bytes = active.read_bytes()
+                current_digest = sha256(current_bytes).hexdigest()
+                self.assertEqual(current_digest, result["new_manifest_sha256"])
+                manifest = json.loads(current_bytes)
+                self.assertEqual(manifest["release_version"], version)
+                self.assertEqual(manifest["review_packet"]["sha256"], review_digest)
+                self.assertEqual(manifest["approval"], write["owner_approval"])
+                self.assertEqual(review_manifest.read_bytes(), review_bytes)
+                member, = manifest["members"]
+                published = release / f"front-final_v.1.{minor}.png"
+                self.assertEqual(member["published_filename"], published.name)
+                self.assertEqual(sha256(published.read_bytes()).hexdigest(), member["sha256"])
+                self.assertEqual(published.read_bytes(), data)
+                if previous_member is None:
+                    self.assertIsNone(result["archive"])
+                else:
+                    archive = result["archive"]
+                    self.assertTrue(result["verification"]["prior_archive"])
+                    self.assertEqual(archive["archived_manifest_sha256"], previous_digest)
+                    self.assertEqual((root / archive["archived_manifest_path"]).read_bytes(), previous_bytes)
+                    old_entry = archive["archived_files"][previous_member.relative_to(root).as_posix()]
+                    old_member, = json.loads(previous_bytes)["members"]
+                    self.assertEqual(old_entry["sha256"], old_member["sha256"])
+                    archived_bytes = (root / old_entry["archived_path"]).read_bytes()
+                    self.assertEqual(sha256(archived_bytes).hexdigest(), old_member["sha256"])
+                    self.assertFalse(previous_member.exists())
+                previous_bytes = current_bytes
+                previous_digest = current_digest
+                previous_member = published
 
     async def test_thin_donor_workflow(self):
         with TemporaryDirectory() as directory:

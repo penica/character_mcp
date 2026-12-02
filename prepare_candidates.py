@@ -27,6 +27,8 @@ from typing import Any, Literal
 from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
+from artifact_io import plan_sha256 as reviewed_digest
+
 
 MANIFEST = "SET_MANIFEST.json"
 INDEX = "ARCHIVE_INDEX.json"
@@ -829,13 +831,6 @@ def project_path(root, value):
 
 def project_relative(root, path):
     return path.relative_to(root).as_posix()
-
-
-def reviewed_digest(plan):
-    canonical = json.dumps(
-        plan, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-    )
-    return sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def check_receipt_paths(plan, candidates, folder):

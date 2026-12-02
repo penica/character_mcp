@@ -178,6 +178,55 @@ class ApprovalSetTests(unittest.TestCase):
             **options, "expected_current_manifest_sha256": sha256(manifest.read_bytes()).hexdigest(),
         })
 
+    def test_completed_retry_after_candidate_archive_and_active_manifest_change(self):
+        release = self.working.parent
+        active = release / "side_v1.9.png"
+        Image.new("RGB", (3, 4), "blue").save(active)
+        carried = self.member("side", "published v1.9", active, "png", carry_forward=True)
+        current = release / "SET_MANIFEST.json"
+        current.write_text(json.dumps({
+            "release_version": "v1.9",
+            "status": "approved_active",
+            "members": [{
+                "member_id": "side", "published_filename": active.name, "sha256": carried["sha256"],
+            }],
+        }))
+        plan = self.success(
+            selection=[self.selection[0], carried],
+            expected_current_manifest_sha256=sha256(current.read_bytes()).hexdigest(),
+            overview=[{"member_id": "front", "label": "Front"}],
+        )
+        arguments = plan["write_arguments"]
+        result = self.success(**arguments)
+
+        archive = self.working / "Archive"
+        archive.mkdir()
+        source = self.root / self.selection[0]["source_path"]
+        source.rename(archive / source.name)
+        active.unlink()
+        current.write_text(json.dumps({"release_version": "v2.0"}))
+        self.assertEqual(self.success(**arguments), result)
+        self.failure("packet conflicts", **{**arguments, "expected_plan_sha256": "0" * 64})
+
+        packet = self.root / result["packet_path"]
+        member = packet / result["manifest"]["members"][0]["review_copy_path"]
+        manifest = self.root / result["review_manifest_path"]
+        extra = packet / "extra"
+        for path, content in (
+            (member, b"x" * member.stat().st_size),
+            (manifest, manifest.read_bytes() + b"\n"),
+            (extra, b"unexpected entry"),
+        ):
+            with self.subTest(path=path.name):
+                original = path.read_bytes() if path.exists() else None
+                path.write_bytes(content)
+                self.failure("packet conflicts", **arguments)
+                self.assertEqual(path.read_bytes(), content)
+                if original is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(original)
+
     def test_invalid_names_ids_and_sources(self):
         invalid = (
             ({"published_filename": "front_v2.0.png"}, "canonical"),
@@ -215,15 +264,29 @@ class ApprovalSetTests(unittest.TestCase):
             {**self.selection[0], "source_path": link.relative_to(self.root).as_posix()},
             self.selection[1],
         ])
-        self.failure("unique review and published", selection=[
+        self.failure("unique published basenames", selection=[
             {**self.selection[0], "published_filename": "Café_v.2.0.png"},
             {**self.selection[1], "published_filename": "CAFE\u0301_v.2.0.PNG"},
         ])
-        original.rename(self.working / "FRONT_v.2.0.PNG")
-        self.failure("unique review and published", selection=[
-            {**self.selection[0], "source_path": "release/Candidates/FRONT_v.2.0.PNG"},
+        duplicate = self.working / "other" / original.name.upper()
+        duplicate.parent.mkdir()
+        duplicate.write_bytes(original.read_bytes())
+        self.failure("unique review-copy basenames", selection=[
+            self.selection[0],
+            {**self.selection[1], "source_path": duplicate.relative_to(self.root).as_posix()},
+        ])
+
+    def test_same_basename_in_separate_namespaces(self):
+        item = self.selection[0]
+        source = self.root / item["source_path"]
+        renamed = source.with_name(item["published_filename"])
+        source.rename(renamed)
+        plan = self.success(selection=[
+            {**item, "source_path": renamed.relative_to(self.root).as_posix()},
             self.selection[1],
         ])
+        member = self.success(**plan["write_arguments"])["manifest"]["members"][0]
+        self.assertEqual(member["review_copy_path"], f"members/{member['published_filename']}")
 
     def test_failed_publication_is_retryable_and_exclusive(self):
         plan = self.success()

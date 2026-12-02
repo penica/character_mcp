@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 from artifact_io import (
     _DIRECTORY,
     _directory,
+    _packet_entries,
     _parts,
     _read_file,
     _rename_new,
@@ -232,7 +233,8 @@ def _normalize(release_root, candidates_path, release_version, expected_member_i
     if set(expected_member_ids) != set(ids):
         raise ValueError("Selection member IDs must exactly match expected_member_ids.")
 
-    names = []
+    review_names = []
+    published_names = []
     target_version = "v." + release_version[1:]
     for row in selection:
         _validate_text(row.source_revision, "source_revision", 160)
@@ -247,8 +249,10 @@ def _normalize(release_root, candidates_path, release_version, expected_member_i
             or PROTECTED.intersection(map(_name_key, source[len(working):]))
         ):
             raise ValueError(f"Select candidate {row.source_path!r} from the working area outside archives and reviews.")
-        names.extend((source[-1], published))
-    _unique(names, "review and published basenames")
+        review_names.append(source[-1])
+        published_names.append(published)
+    _unique(review_names, "review-copy basenames")
+    _unique(published_names, "published basenames")
     if expected_current_manifest_sha256 is not None:
         _validate_sha256(expected_current_manifest_sha256)
     if any(row.carry_forward for row in selection) and expected_current_manifest_sha256 is None:
@@ -369,6 +373,71 @@ def _operation_lock(fd):
         fcntl.flock(fd, fcntl.LOCK_UN)
 
 
+def _verify_completed(parent, selection_id, spec, digest):
+    # Carry-forward proof repeats source path components. Bound the rest of the
+    # manifest overhead per member, while allowing every supported source path.
+    manifest_limit = 2 * len(canonical_json(spec)) + 2048 * len(spec["selection"])
+    try:
+        with _directory(parent, [selection_id]) as packet:
+            data = _snapshot(packet, [REVIEW_MANIFEST], digest, manifest_limit)
+            manifest = json.loads(data)
+            if (
+                canonical_json(manifest) != data
+                or manifest["selection_id"] != selection_id
+                or manifest["schema_version"] != 1
+                or manifest["state"] != "pending_owner_review"
+                or any(manifest[key] != spec[key] for key in (
+                    "release_root", "candidates_path", "release_version",
+                    "expected_member_ids", "expected_current_manifest_sha256",
+                ))
+            ):
+                raise ValueError("The stored manifest does not match the reviewed selection.")
+
+            entries = {REVIEW_MANIFEST, "members/"}
+            remaining = MAX_PACKET_BYTES
+            for item, member in zip(spec["selection"], manifest["members"], strict=True):
+                basename = item["source_path"].rsplit("/", 1)[-1]
+                path = f"members/{basename}"
+                if member["review_copy_path"] != path or any(
+                    member[key] != value for key, value in item.items()
+                ):
+                    raise ValueError("A stored member does not match the reviewed selection.")
+                copy = _snapshot(packet, ["members", basename], item["sha256"],
+                                 min(remaining, MAX_MEMBER_BYTES))
+                if len(copy) != member["size_bytes"]:
+                    raise ValueError("A stored member has a different byte count.")
+                remaining -= len(copy)
+                entries.add(path)
+
+            if spec["overview"]:
+                overview = manifest["overview"]
+                if overview["panels"] != spec["overview"] or overview["path"] != OVERVIEW_NAME:
+                    raise ValueError("The stored overview does not match the reviewed selection.")
+                _snapshot(packet, [OVERVIEW_NAME], overview["sha256"], MAX_MEMBER_BYTES)
+                entries.add(OVERVIEW_NAME)
+            elif "overview" in manifest:
+                raise ValueError("The reviewed selection has no overview.")
+
+            if _packet_entries(packet) != entries:
+                raise ValueError("The packet entries differ.")
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise ValueError("The packet conflicts with the reviewed plan. Inspect it before retrying.") from exc
+    return manifest
+
+
+def _completed_retry(work_fd, destination, selection_id, spec, digest):
+    try:
+        with _checked_directory(work_fd, destination) as parent:
+            _check_alias(parent, selection_id)
+            if selection_id in os.listdir(parent):
+                manifest = _verify_completed(parent, selection_id, spec, digest)
+                os.fsync(parent)
+                return manifest
+    except FileNotFoundError:
+        pass
+    return None
+
+
 def _publish(parent, selection_id, files):
     entries = {*files, "members/"}
     _check_alias(parent, selection_id)
@@ -431,27 +500,36 @@ def register_prepare_approval_set(mcp, root: Path):
                 release_root, candidates_path, release_version, expected_member_ids, selection,
                 expected_current_manifest_sha256, overview,
             )
+            selection_id = plan_sha256(spec)
+            destination = ["_For_Approval", release_version]
             root_fd = os.open(root, _DIRECTORY)
             try:
-                with _checked_directory(root_fd, release), _checked_directory(root_fd, working) as work_fd:
+                with _checked_directory(root_fd, working) as work_fd:
                     with _operation_lock(work_fd) if execution == "write" else nullcontext():
-                        manifest, files = _build_packet(root_fd, spec, release)
-                        selection_id = manifest["selection_id"]
-                        digest = plan_sha256(manifest)
-                        destination = ["_For_Approval", release_version]
+                        manifest = None
                         if execution == "write":
-                            if expected_plan_sha256 != digest:
-                                raise ValueError("The plan changed. Run a fresh plan before writing.")
-                            with _checked_directory(work_fd, destination, create=True) as parent:
-                                _publish(parent, selection_id, files)
+                            manifest = _completed_retry(
+                                work_fd, destination, selection_id, spec, expected_plan_sha256,
+                            )
+                        if manifest is None:
+                            with _checked_directory(root_fd, release):
+                                manifest, files = _build_packet(root_fd, spec, release)
+                            digest = sha256(files[REVIEW_MANIFEST]).hexdigest()
+                            if execution == "write":
+                                if expected_plan_sha256 != digest:
+                                    raise ValueError("The plan changed. Run a fresh plan before writing.")
+                                with _checked_directory(work_fd, destination, create=True) as parent:
+                                    _publish(parent, selection_id, files)
+                            else:
+                                try:
+                                    with _checked_directory(work_fd, destination) as parent:
+                                        _check_alias(parent, selection_id)
+                                        if selection_id in os.listdir(parent):
+                                            _verify_packet(parent, selection_id, files, {*files, "members/"})
+                                except FileNotFoundError:
+                                    pass
                         else:
-                            try:
-                                with _checked_directory(work_fd, destination) as parent:
-                                    _check_alias(parent, selection_id)
-                                    if selection_id in os.listdir(parent):
-                                        _verify_packet(parent, selection_id, files, {*files, "members/"})
-                            except FileNotFoundError:
-                                pass
+                            digest = expected_plan_sha256
             finally:
                 os.close(root_fd)
             packet_path = "/".join([*working, *destination, selection_id])
@@ -461,7 +539,7 @@ def register_prepare_approval_set(mcp, root: Path):
                 "plan_sha256": digest,
                 "packet_path": packet_path,
                 "review_manifest_path": f"{packet_path}/{REVIEW_MANIFEST}",
-                "review_manifest_sha256": sha256(files[REVIEW_MANIFEST]).hexdigest(),
+                "review_manifest_sha256": digest,
                 "manifest": manifest,
                 "write_arguments": {**spec, "execution": "write", "expected_plan_sha256": digest},
             }
