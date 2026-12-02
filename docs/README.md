@@ -10,8 +10,7 @@
 | [Daisy artifact packets](handoffs/daisy-artifact-packets.md) | Overlap review, P0 contracts, and exact historical acceptance fixture | Implementation verified |
 | [Prepare candidates](handoffs/prepare-candidates.md) | CLI parity, reviewed batch identity, lock, and interrupted-run recovery | Planned |
 | [Asset lifecycle](handoffs/asset-lifecycle.md) | Milestone 1 packet contract and milestone 2 manifest transaction | In progress |
+| [Project files and protected image jobs](handoffs/project-job-files.md) | Operator job binding, project input staging, and follow-up contracts | In progress |
 | [Task log](../TASKS.md) | Current status, progress, and finishing notes | Maintained at handoff |
 
 Add future handoffs under `docs/handoffs/`. Record the source, evidence status, relevant reusable components, and a link to the tracking issue. Add each document to this index. Use repository-relative links for tracked artifacts. For external material, include only references suitable for the public repository. Keep source artwork and private workflow files in their project storage.
-
-- [Project files and protected image jobs](handoffs/project-job-files.md)

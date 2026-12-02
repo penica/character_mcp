@@ -147,8 +147,8 @@ def _rename_new(parent, temporary, name):
         raise OSError(error, os.strerror(error))
 
 
-def publish_packet(root, family, digest, files) -> str:
-    """Publish a verified packet atomically or verify and reuse an existing packet."""
+def publish_packet(root, family, digest, files, *, verify_published=False) -> str:
+    """Publish or reuse a verified packet under a root path or an open root fd."""
     _validate_sha256(digest)
     if len(_parts(family)) != 1 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", family):
         raise ValueError("Supply a portable packet family identifier.")
@@ -168,10 +168,10 @@ def publish_packet(root, family, digest, files) -> str:
     entries = set(files) | {f"{path}/" for path in directories}
     parent_parts = ["artifact-packets", family]
     try:
-        root_fd = os.open(Path(root), _DIRECTORY)
+        root_fd = os.dup(root) if isinstance(root, int) else os.open(Path(root), _DIRECTORY)
         try:
             with _directory(root_fd, parent_parts, create=True) as parent:
-                _publish(parent, digest, files, entries)
+                _publish(parent, digest, files, entries, verify_published=verify_published)
         finally:
             os.close(root_fd)
     except OSError as exc:
@@ -181,7 +181,7 @@ def publish_packet(root, family, digest, files) -> str:
     return "/".join([*parent_parts, digest])
 
 
-def _publish(parent, digest, files, entries):
+def _publish(parent, digest, files, entries, *, verify_published):
     try:
         os.stat(digest, dir_fd=parent, follow_symlinks=False)
     except FileNotFoundError:
@@ -209,7 +209,8 @@ def _publish(parent, digest, files, entries):
         except FileExistsError:
             _verify_packet(parent, digest, files, entries)
         else:
-            return
+            if verify_published:
+                _verify_packet(parent, digest, files, entries)
     finally:
         try:
             shutil.rmtree(temporary, dir_fd=parent)

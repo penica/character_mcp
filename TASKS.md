@@ -12,9 +12,13 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
+
+Project-file workflow tracking: [Issue #24](https://github.com/penica/character_mcp/issues/24).
 - `[o]` Implement project configuration and `stage_project_inputs`. [Contract](docs/handoffs/project-job-files.md#stage-project-inputs)
   - Inspected deployed discovery and verified all three Daisy back-trial input pins read-only. Add isolated fixture staging and prove source-packet interoperation before export.
-- `[]` Implement `export_job_results` and chat preview. [Contract](docs/handoffs/project-job-files.md#export-job-results)
+  - Native HTTP staging of copies of the three exact Daisy inputs produced three native crops and a contact sheet. Harden completed retry to verify the sealed packet after original inputs move and accept path-shaped Asset MCP IDs when mapped by the operator.
+- `[o]` Implement `export_job_results` and chat preview. [Contract](docs/handoffs/project-job-files.md#export-job-results)
+  - The base stage tool passed focused public MCP tests and real HTTP fixture interoperation. Implement export on this integrated base and address the two recorded stage review fixes.
 - `[]` Add exact crop placement and public workflow regression. [Contract](docs/handoffs/project-job-files.md#exact-crop-placement)
   - The baseline TCP fixture reproduced RGB rounding at partial alpha under exact landmark translation.
 - `[]` Adapt the existing revision preparation tool and verify the full workflow. [Contract](docs/handoffs/project-job-files.md#revision-and-integration)

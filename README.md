@@ -40,6 +40,41 @@ Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI 
 
 The tool references include JSON arguments and response fields for [building a mask](skills/character-protected-edit/references/build-edit-mask.md), [previewing and applying a donor with coverage evidence](skills/character-protected-edit/references/protected-edit.md#transparent-donor-example), and [submitting and polling qwen_reference](skills/character-protected-edit/references/comfy-generate.md#reference-guided-generation). Keep job artifacts until the operator removes them.
 
+### Stage files from a configured project
+
+Start the server with `--edit-root /path/to/isolated-job --project-config /path/to/project-job.json` to enable `stage_project_inputs`. Give the endpoint exclusive access to that job through the operator's access policy. Keep the edit root and project root disjoint and keep the configuration in an operator-controlled location outside the job root.
+
+```json
+{
+  "project_id": "sample-project",
+  "job_id": "rear-check",
+  "project_root": "/path/to/project",
+  "candidate_dirs": [],
+  "qc_dirs": [],
+  "revision_roots": []
+}
+```
+
+The three directory lists are explicit and can be empty for a staging-only job. Entries are project-relative directories. The optional `assets` object maps exact asset IDs to `project_path` and `sha256` pairs. An entry can also supply `authority`, `authority_scope`, and `authority_status`. If an asset ID has no configured mapping, use its exact project-relative path and hash.
+
+```json
+{
+  "project_id": "sample-project",
+  "job_id": "rear-check",
+  "inputs": [
+    {
+      "role": "rear-original",
+      "project_path": "originals/rear.png",
+      "expected_sha256": "<64 lowercase hex characters from hashing rear.png>"
+    }
+  ]
+}
+```
+
+Submit up to 128 single-frame PNG, JPEG, or WebP images in role order. Limits are 32 MiB per file, 128 MiB of file bytes per call, and 33,554,432 decoded pixels per call.
+
+The default call plans the packet. Send the returned `write_arguments` to the same tool to seal the packet in the job root. A successful write returns `status: "verified"`, `byte_exact: true`, and an `evidence` path and hash for the readable JSON manifest. Copy each returned `inputs[].ref` directly into `artifact_source_packet.originals`. For an observation, use the matching `inputs[].job_path` as `source_path`. The stage result records the exact source path and role, byte count and hash, native image format, mode and dimensions, alpha, and ICC profile evidence. If a source has changed, use the role and path in the blocker to restore the pinned bytes or review a fresh plan.
+
 ### Plan and write artifact packets
 
 Give each call a portable `task_id` of 1–64 characters, such as `rear-check`. Each pinned file reference is an object with `path` (relative to the job root) and `sha256` (64 lowercase hex characters from hashing the file bytes). Use `schema_version: "1.0"` and `execution: "plan"` or omit both to use those defaults. Review `blockers`, `metrics`, and `artifacts` from the read-only plan. To publish a successful plan, repeat the same inputs with `execution: "write"` and set `expected_plan_sha256` to the returned `plan_sha256`.
