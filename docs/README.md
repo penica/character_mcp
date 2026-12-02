@@ -13,3 +13,5 @@
 | [Task log](../TASKS.md) | Current status, progress, and finishing notes | Maintained at handoff |
 
 Add future handoffs under `docs/handoffs/`. Record the source, evidence status, relevant reusable components, and a link to the tracking issue. Add each document to this index. Use repository-relative links for tracked artifacts. For external material, include only references suitable for the public repository. Keep source artwork and private workflow files in their project storage.
+
+- [Project files and protected image jobs](handoffs/project-job-files.md)

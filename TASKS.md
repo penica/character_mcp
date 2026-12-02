@@ -12,6 +12,12 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
+- `[o]` Implement project configuration and `stage_project_inputs`. [Contract](docs/handoffs/project-job-files.md#stage-project-inputs)
+  - Inspected deployed discovery and verified all three Daisy back-trial input pins read-only. Add isolated fixture staging and prove source-packet interoperation before export.
+- `[]` Implement `export_job_results` and chat preview. [Contract](docs/handoffs/project-job-files.md#export-job-results)
+- `[]` Add exact crop placement and public workflow regression. [Contract](docs/handoffs/project-job-files.md#exact-crop-placement)
+  - The baseline TCP fixture reproduced RGB rounding at partial alpha under exact landmark translation.
+- `[]` Adapt the existing revision preparation tool and verify the full workflow. [Contract](docs/handoffs/project-job-files.md#revision-and-integration)
 - `[x]` Implement manifest-backed `prepare_candidates` for MCP and CLI. [Issue #18](https://github.com/penica/character_mcp/issues/18) · [Implementation plan](docs/handoffs/prepare-candidates.md)
   - Reuse the Daisy core in a standalone module. Preserve archived and approved data, bind apply and resume to the reviewed timestamp and digest, verify disposable fixtures, and document the workflow.
   - Milestone 1 adopts the common plan/write interface while retaining a distinct resume action. All four source CLI fixtures passed. Read-only previews of private copies of Body, Face, and Wardrobe produced batches of eight, eight, and five members.
