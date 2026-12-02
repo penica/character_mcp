@@ -1,6 +1,6 @@
 ---
 name: character-protected-edit
-description: Use Character MCP to edit, align, generate, and compare character images, prepare manifest-backed candidate batches, seal exact asset selections for owner review, and publish approved sets.
+description: Use Character MCP to stage project inputs, export reviewed job results, edit, align, generate, and compare character images, prepare manifest-backed candidate batches, seal exact asset selections for owner review, and publish approved sets.
 ---
 
 # Character MCP workflows
@@ -9,15 +9,14 @@ Read the reference for the requested outcome. Add a tool call only when the job 
 
 | Outcome | Tool and procedure |
 | --- | --- |
-| Stage pinned project images for use in a configured job | [`stage_project_inputs`](../../README.md#stage-files-from-a-configured-project) |
-| Export pinned job results and show a verified comparison or overlay | [`export_job_results`](../../README.md#export-results-to-a-configured-project) |
+| Stage pinned project images, place and edit a crop, then export a candidate and QC evidence | [Project job workflow](references/project-job.md) |
 | Build a permission mask from owner-supplied native geometry | [`build_edit_mask`](references/build-edit-mask.md) |
 | Change a masked region to an exact color or transfer pixels from a compatible aligned donor | [`protected_edit`](references/protected-edit.md) |
-| Fit a reference to a target canvas using corresponding landmarks | [`align_reference`](references/align-reference.md) |
+| Place a native crop or align a reference using landmarks | [`align_reference`](references/align-reference.md) |
 | Transfer a detail from a reference that is not yet aligned | [Align the reference](references/align-reference.md), check donor compatibility, then [preview and apply the edit](references/protected-edit.md) |
 | Generate a solid-color PNG or a reference-guided candidate using local ComfyUI | [`comfy_generate`](references/comfy-generate.md) |
 | Compare existing PNGs or collect requested visual evidence | [`review_images`](references/review-images.md) |
-| Archive working files and seed the next minor candidate batch | [`prepare_candidates`](references/asset-lifecycle.md#prepare-the-next-working-batch) |
+| Archive working files and seed the next minor candidate batch | [Configured project](references/asset-lifecycle.md#prepare-a-configured-project-batch) or [standalone edit root](references/asset-lifecycle.md#prepare-the-next-working-batch) with `prepare_candidates` |
 | Seal the owner's exact selection for review | [`prepare_approval_set`](references/asset-lifecycle.md#seal-the-exact-selection) |
 | Publish a pinned set after the owner approves its exact version and review digest | [`publish_approved_set`](references/asset-lifecycle.md#publish-the-approved-set) |
 

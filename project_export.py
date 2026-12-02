@@ -63,18 +63,20 @@ def _bounded_parts(path):
     return parts
 
 
-def _destination_parts(config, path, allow_markdown):
+def _destination_parts(config, path, role, allow_markdown):
     parts = _bounded_parts(path)
     keys = list(map(_name_key, parts))
     if any(key in PROTECTED_NAMES or PROTECTED_TOKEN.search(key) or ARCHIVE_TIMESTAMP.fullmatch(key) for key in keys):
         raise ValueError("Choose a destination outside protected manifests, approvals and archives.")
     suffix = PurePosixPath(path).suffix.lower()
-    if suffix == ".png":
-        directories = (*config.candidate_dirs, *config.qc_dirs)
-    elif suffix == ".json" or (allow_markdown and suffix == ".md"):
+    if _name_key(role) == "candidate":
+        if suffix != ".png":
+            raise ValueError("Export the candidate as a PNG.")
+        directories = config.candidate_dirs
+    elif suffix in {".png", ".json"} or (suffix == ".md" and config.allow_markdown and allow_markdown):
         directories = config.qc_dirs
     else:
-        raise ValueError("Export PNG or JSON, or explicitly enable Markdown (.md).")
+        raise ValueError("Export PNG or JSON evidence, or enable Markdown (.md) in both the server configuration and request.")
     if not any(path.startswith(directory + "/") for directory in directories):
         raise ValueError("Choose a configured candidate directory for a candidate PNG or a QC directory for evidence.")
     return parts
@@ -108,7 +110,10 @@ def _decode(data, suffix, preview):
                 thumbnail.thumbnail((PREVIEW_LIMIT, PREVIEW_LIMIT), Image.Resampling.LANCZOS)
                 with BytesIO() as buffer:
                     thumbnail.save(buffer, format="PNG")
-                    return buffer.getvalue()
+                    return buffer.getvalue(), {
+                        "width": thumbnail.width, "height": thumbnail.height,
+                        "reduced": thumbnail.size != image.size,
+                    }
     else:
         decoded = data.decode("utf-8")
         if suffix == ".json":
@@ -137,7 +142,7 @@ def _prepare_request(config, outputs, execution, preview_role, allow_markdown):
         if execution == "write" or row.expected_sha256 is not None:
             _validate_sha256(row.expected_sha256)
         source = _bounded_parts(row.job_path)
-        destination = _destination_parts(config, row.destination, allow_markdown)
+        destination = _destination_parts(config, row.destination, row.role, allow_markdown)
         if PurePosixPath(row.job_path).suffix.lower() != PurePosixPath(row.destination).suffix.lower():
             raise ValueError(f"Use matching file extensions for role {row.role!r}.")
         paths.append((source, destination))
@@ -210,13 +215,15 @@ def _install_verified(project_fd, destination, item, data):
         else:
             # A prior call may have stopped after rename and before syncing its parent.
             os.fsync(folder)
-        if _destination_hash(folder, [name]) != item["expected_sha256"]:
+        actual = _destination_hash(folder, [name])
+        if actual != item["expected_sha256"]:
             raise ValueError("Destination did not verify.")
+        return actual
 
 
 def _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_sha256, result):
     snapshots = []
-    preview_bytes = None
+    preview = None
     remaining = MAX_TOTAL_BYTES
     items = result["outputs"]
     blockers = result["blockers"]
@@ -230,7 +237,7 @@ def _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_
             remaining -= len(data)
         snapshots.append(data)
         if thumbnail is not None:
-            preview_bytes = thumbnail
+            preview = thumbnail
         destination_blocker = _inspect_destination(project_fd, destination, item)
         if destination_blocker:
             blockers.append(destination_blocker)
@@ -257,7 +264,7 @@ def _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_
 
     for (_, destination), item, data in zip(paths, items, snapshots):
         try:
-            _install_verified(project_fd, destination, item, data)
+            item["destination_sha256"] = _install_verified(project_fd, destination, item, data)
         except (OSError, ValueError):
             failure = _inspect_destination(project_fd, destination, item)
             if item["state"] == "verified":
@@ -274,12 +281,15 @@ def _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_
         item["state"] = "verified"
 
     result["status"] = "complete"
-    if preview_bytes is not None:
+    if preview is not None:
+        preview_bytes, geometry = preview
         selected = next(item for item in items if item["role"] == request["preview_role"])
         result["preview"] = {
-            "role": selected["role"], "project_path": selected["destination"], "sha256": selected["expected_sha256"],
+            "role": selected["role"], "project_path": selected["destination"], "sha256": selected["destination_sha256"],
+            **geometry,
         }
-    return preview_bytes
+        return preview_bytes
+    return None
 
 
 def register_export_job_results(mcp, config: ProjectConfig):

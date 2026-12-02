@@ -12,7 +12,7 @@ Accept vX.Y or v.X.Y source filenames; new seed filenames always use v.X.Y.
 """
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -938,9 +938,11 @@ def batch_result(root, plan, release, candidates, folder, status):
         "archive_count": len(plan["files"]),
         "seed_count": len(plan["seeds"]),
     }
+    if "project_id" in plan["request"]:
+        result["project_id"] = plan["request"]["project_id"]
     if status != "completed":
         result["write_arguments"] = {
-            **plan["request"],
+            **{key: value for key, value in plan["request"].items() if key != "project_scope"},
             "execution": "write",
             "action": "resume" if status == "resume_required" else "prepare",
             "archive_timestamp": plan["timestamp_local"],
@@ -1164,7 +1166,24 @@ def run_preparation(
         return process(True)
 
 
-def register_prepare_candidates(mcp, root):
+def run_project_preparation(config, request, execution, action, archive_timestamp, expected_plan_sha256):
+    from project_export import ProjectLockBusy, project_directory_lock
+
+    with ExitStack() as stack:
+        try:
+            project_fd = stack.enter_context(config.project_root.open())
+            if execution == "write":
+                stack.enter_context(project_directory_lock(project_fd))
+        except ProjectLockBusy as exc:
+            raise Invalid(str(exc)) from exc
+        except (OSError, ValueError) as exc:
+            raise Invalid("Ask the operator to restore the bound project directory and check locking support.") from exc
+        return run_preparation(
+            config.project_root.path, request, execution, action, archive_timestamp, expected_plan_sha256
+        )
+
+
+def register_prepare_candidates(mcp, root, *, config=None):
     """Register manifest-backed candidate preparation under the configured job root."""
     # The CLI does not need the MCP SDK.
     from anyio.to_thread import run_sync
@@ -1187,13 +1206,29 @@ def register_prepare_candidates(mcp, root):
         no_sidecars: bool = False,
         archive_timestamp: str | None = None,
         expected_plan_sha256: str | None = None,
+        project_id: str | None = None,
+        candidates_root: str | None = None,
     ) -> dict[str, Any]:
         """Plan or write the next minor candidate batch from an active release manifest.
 
         Use the plan's write_arguments after review. If the batch is interrupted,
         retry the same write and use the returned resume arguments.
+        For project-relative paths, supply the operator-assigned project_id.
+        Use either candidates_root or candidates_path to override the working folder.
         """
+        active_root = root
         try:
+            if project_id is not None:
+                require(config is not None, "Project preparation requires an operator project configuration.")
+                require(project_id == config.project_id, "Supply the project_id assigned to this server.")
+                active_root = config.project_root.path
+            require(
+                candidates_path is None or candidates_root is None,
+                "Supply only one of candidates_path and candidates_root.",
+            )
+            require(candidates_root is None or project_id is not None, "Supply project_id with candidates_root.")
+            if candidates_root is not None:
+                candidates_path = candidates_root
             options = select_options(
                 mappings,
                 archive_extensions,
@@ -1207,6 +1242,20 @@ def register_prepare_candidates(mcp, root):
                 "candidates_path": candidates_path,
                 **options,
             }
+            if project_id is not None:
+                require(release_root in config.revision_roots, "Use an exact authorized revision_roots entry.")
+                if candidates_path is None:
+                    candidates_path = f"{release_root}/Candidates"
+                require(candidates_path in config.candidate_dirs, "Use an exact authorized candidate_dirs entry.")
+                # Bind the reviewed request to this directory without recording a host path.
+                request.update(
+                    project_id=project_id,
+                    project_scope=reviewed_digest({"directory_identity": config.project_root.identity}),
+                    candidates_path=candidates_path,
+                )
+                return await run_sync(
+                    run_project_preparation, config, request, execution, action, archive_timestamp, expected_plan_sha256,
+                )
             return await run_sync(
                 run_preparation,
                 root,
@@ -1217,7 +1266,7 @@ def register_prepare_candidates(mcp, root):
                 expected_plan_sha256,
             )
         except Invalid as exc:
-            message = str(exc).replace(f"{root}{os.sep}", "").replace(str(root), ".")
+            message = str(exc).replace(f"{active_root}{os.sep}", "").replace(str(active_root), ".")
             raise ActionableToolError(message) from exc
         except (UnicodeError, ValueError, RecursionError) as exc:
             raise ActionableToolError(
@@ -1225,9 +1274,9 @@ def register_prepare_candidates(mcp, root):
             ) from exc
         except OSError as exc:
             paths = [
-                project_relative(root, Path(path))
+                project_relative(active_root, Path(path))
                 for path in (exc.filename, exc.filename2)
-                if path and Path(path).is_relative_to(root)
+                if path and Path(path).is_relative_to(active_root)
             ]
             location = f" ({', '.join(paths)})" if paths else ""
             raise ActionableToolError(

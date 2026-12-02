@@ -23,3 +23,5 @@ Keep `solid_color` and add opt-in `qwen_reference` to `comfy_generate`. Implemen
 ## Integration and handback
 
 The coordinator reviews separate implementations and delegates server wiring, end-to-end tests, and copy-paste examples. Verify native HTTP mask → alignment → protected preview/apply → review on RGB and alpha preservation on RGBA, then real HP Z4 reference generation with disposable images and idempotent status. Run Ruff and existing tests. Update README, canonical skill and references, changelog, and repository records. Report source files, exact evidence paths and verification result, and distinguish candidates from owner approvals. Candidate preparation and multiple-candidate review remain follow-up tasks.
+
+See the [image workflow follow-up design](image-workflow-followups.md#multi-image-review) for the proposed next milestone.

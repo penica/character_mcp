@@ -32,6 +32,7 @@ def create_server(edit_root=None, *, project_config=None, comfy_url=None, enable
     if edit_root is None:
         return mcp
 
+    config = None
     if project_config is not None:
         try:
             config = load_project_config(project_config, edit_root)
@@ -61,7 +62,7 @@ def create_server(edit_root=None, *, project_config=None, comfy_url=None, enable
     register_source_packet(mcp, root)
     register_stage_packet(mcp, root)
     register_verify_replay(mcp, root, comfy_url=comfy_url)
-    register_prepare_candidates(mcp, root)
+    register_prepare_candidates(mcp, root, config=config)
     register_prepare_approval_set(mcp, root)
     register_publish_approved_set(mcp, root)
     return mcp

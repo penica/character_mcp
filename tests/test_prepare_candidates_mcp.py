@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 from itertools import count
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
@@ -17,6 +18,9 @@ from mcp.server.mcpserver import MCPServer
 import httpx2
 
 import prepare_candidates as tool
+from project_config import load_project_config
+from project_export import project_directory_lock
+from server import create_server
 
 
 class CandidateMCPTest(unittest.IsolatedAsyncioTestCase):
@@ -61,9 +65,10 @@ class CandidateMCPTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
 
     @asynccontextmanager
-    async def session(self):
-        server = MCPServer("Candidate fixture")
-        tool.register_prepare_candidates(server, self.root)
+    async def session(self, server=None):
+        if server is None:
+            server = MCPServer("Candidate fixture")
+            tool.register_prepare_candidates(server, self.root)
         app = server.streamable_http_app(json_response=True, stateless_http=False)
         async with (
             asyncio.timeout(10),
@@ -146,6 +151,177 @@ class CandidateMCPTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.manifest.read_bytes(), self.manifest_bytes)
         for name, data in self.sources.items():
             self.assertEqual((self.release / name).read_bytes(), data)
+
+    def project_fixture(self):
+        project = self.root / "project"
+        job = self.root / "job"
+        job.mkdir()
+        release_name = "Prop Sets/Travel Kit"
+        work_name = "Working Sets/Travel Kit"
+        release, work = project / release_name, project / work_name
+        release.mkdir(parents=True)
+        work.mkdir(parents=True)
+        self.release, self.work = release, work
+        self.sources = {
+            "Case v1.1.glb": b"approved case",
+            "Strap v.1.1.obj": b"approved strap",
+            "Latch master.glb": b"approved latch",
+        }
+        for name, data in self.sources.items():
+            (release / name).write_bytes(data)
+        self.manifest = release / tool.MANIFEST
+        self.manifest_bytes = tool.json_bytes({
+            "release_version": "v1.1", "status": "approved_active",
+            "members": [
+                {"published_filename": name, "sha256": sha256(data).hexdigest()}
+                for name, data in self.sources.items()
+            ],
+        })
+        self.manifest.write_bytes(self.manifest_bytes)
+        for name in ("Old Case.glb", "Old Case.glb.json", "._Old Case.glb", "notes.md"):
+            (work / name).write_bytes(name.encode())
+        config_path = self.root / "project.json"
+        fields = {
+            "project_id": "sample-project", "job_id": "revision",
+            "project_root": str(project),
+            "revision_roots": [release_name], "qc_dirs": [],
+            "candidate_dirs": [work_name],
+        }
+        config_path.write_text(json.dumps(fields))
+        request = {
+            "project_id": fields["project_id"], "release_root": release_name,
+            "candidates_root": work_name,
+            "mappings": {"Latch master.glb": "Latch v.1.2.glb"},
+            "archive_names": ["Old Case.glb"],
+        }
+        return project, job, config_path, fields, request
+
+    async def test_project_rollover_collisions_and_interrupted_recovery(self):
+        project, job, config_path, _, request = self.project_fixture()
+        config = load_project_config(config_path, job)
+        server = create_server(job, project_config=config_path)
+        copy_verified = tool.copy_verified
+        zone = ZoneInfo(tool.ZONE)
+
+        def interrupt(src, dst, digest, size):
+            if dst.name == "Old Case.glb.json":
+                raise OSError("fixture interruption")
+            copy_verified(src, dst, digest, size)
+
+        with patch.object(tool, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 12, 3, 12, 59, tzinfo=zone)
+            async with self.session(server) as session:
+                tools = (await self.rpc(session, "tools/list"))["tools"]
+                self.assertEqual(sum(row["name"] == "prepare_candidates" for row in tools), 1)
+                self.assertIn("export_job_results", {row["name"] for row in tools})
+                before = set(project.rglob("*"))
+                plan = await self.call(session, request)
+                self.assertEqual(set(project.rglob("*")), before)
+                self.assertEqual(plan["archive_timestamp"], "2026-12-03-12-59")
+                self.assertEqual(plan["project_id"], request["project_id"])
+                self.assertEqual((plan["archive_count"], plan["seed_count"]), (3, 3))
+                write = plan["write_arguments"]
+                self.assertEqual(write["project_id"], request["project_id"])
+                self.assertEqual(write["candidates_path"], request["candidates_root"])
+                self.assertNotIn(str(project), json.dumps(plan))
+                self.assertNotIn("project_scope", write)
+                clock.now.return_value = datetime(2026, 12, 3, 13, 0, tzinfo=zone)
+                reviewed_folder = project / plan["archive_path"]
+                reviewed_folder.mkdir(parents=True)
+                await self.call(session, write, "archive timestamp already exists")
+                reviewed_folder.rmdir()
+                seed = self.work / "Case v.1.2.glb"
+                seed.write_bytes(b"later operator edit")
+                await self.call(session, write, "seed destination already exists")
+                self.assertEqual(seed.read_bytes(), b"later operator edit")
+                seed.unlink()
+                with config.project_root.open() as fd, project_directory_lock(fd):
+                    await self.call(session, write, "holds the project lock")
+                with tool.apply_lock(self.work):
+                    await self.call(session, write, "cannot acquire candidate apply lock")
+                with patch.object(tool, "copy_verified", side_effect=interrupt):
+                    await self.call(session, write, "Retry the same reviewed write")
+                self.assertTrue((reviewed_folder / "Old Case.glb").exists())
+                retry = await self.call(session, write)
+                self.assertEqual(retry["status"], "resume_required")
+        resume = retry["write_arguments"]
+        self.assertEqual(resume, {**write, "action": "resume"})
+        async with self.session(create_server(job, project_config=config_path)) as session:
+            completed = await self.call(session, resume)
+            self.assertEqual(await self.call(session, write), completed)
+        self.assertEqual(completed["project_id"], request["project_id"])
+        self.assertEqual(completed["archive_timestamp"], "2026-12-03-12-59")
+        self.assertEqual(completed["verification"], "verified")
+        self.assertEqual(completed["release_manifest_sha256"], sha256(self.manifest_bytes).hexdigest())
+        self.assertEqual(
+            {Path(row["seed_path"]).name for row in completed["seeds"]},
+            {"Case v.1.2.glb", "Strap v.1.2.obj", "Latch v.1.2.glb"},
+        )
+        for row in completed["seeds"]:
+            self.assertEqual(sha256((project / row["seed_path"]).read_bytes()).hexdigest(), row["sha256"])
+        for row in completed["files"]:
+            self.assertEqual(sha256((project / row["archived_path"]).read_bytes()).hexdigest(), row["source_sha256"])
+            self.assertFalse((project / row["source_path"]).exists())
+        self.assertEqual((self.work / "notes.md").read_bytes(), b"notes.md")
+        self.assertEqual(list(job.iterdir()), [])
+        self.assert_sources_preserved()
+
+    async def test_project_policy_and_plan_scope(self):
+        project, job, config_path, fields, request = self.project_fixture()
+        default = f"{request['release_root']}/Candidates"
+        implicit = {key: value for key, value in request.items() if key != "candidates_root"}
+        implicit.pop("archive_names")
+        before = set(project.rglob("*"))
+        async with self.session(create_server()) as session:
+            self.assertEqual((await self.rpc(session, "tools/list"))["tools"], [])
+        async with self.session(create_server(job)) as session:
+            await self.call(session, request, "requires an operator project configuration")
+        async with self.session(create_server(job, project_config=config_path)) as session:
+            for overrides, error in (
+                ({"project_id": "another", "release_root": "../escape"}, "project_id assigned"),
+                ({"release_root": "prop Sets/Travel Kit"}, "revision_roots"),
+                ({"release_root": "../escape"}, "revision_roots"),
+                ({"candidates_root": "Working Sets/travel kit"}, "candidate_dirs"),
+                ({"candidates_root": "/tmp"}, "candidate_dirs"),
+                ({"candidates_path": default}, "only one"),
+                ({"project_id": None}, "Supply project_id"),
+            ):
+                await self.call(session, {**request, **overrides}, error)
+            await self.call(session, implicit, "candidate_dirs")
+            plan = await self.call(session, request)
+        self.assertEqual(set(project.rglob("*")), before)
+
+        fields["candidate_dirs"].append(default)
+        config_path.write_text(json.dumps(fields))
+        copytree(project, job, dirs_exist_ok=True)
+        write = plan["write_arguments"]
+        async with self.session(create_server(job, project_config=config_path)) as session:
+            default_plan = await self.call(session, implicit)
+            self.assertEqual(default_plan["candidates_path"], default)
+            await self.call(session, {**write, "project_id": None}, "reviewed plan is stale")
+            self.assertEqual((await self.call(session, default_plan["write_arguments"]))["verification"], "verified")
+            legacy = await self.call(session, {**implicit, "project_id": None})
+            self.assertNotIn("project_id", legacy)
+        self.assertFalse((job / request["candidates_root"] / "Archive").exists())
+
+        alternate = self.root / "alternate"
+        copytree(project, alternate)
+        config_path.write_text(json.dumps({**fields, "project_root": str(alternate)}))
+        async with self.session(create_server(job, project_config=config_path)) as session:
+            await self.call(session, write, "reviewed plan is stale")
+        config_path.write_text(json.dumps({**fields, "project_id": "another"}))
+        async with self.session(create_server(job, project_config=config_path)) as session:
+            await self.call(session, {**write, "project_id": "another"}, "reviewed plan is stale")
+        self.assertFalse((self.work / "Archive").exists())
+        self.assertFalse((alternate / request["candidates_root"] / "Archive").exists())
+
+        config_path.write_text(json.dumps(fields))
+        server = create_server(job, project_config=config_path)
+        self.work.rename(self.work.with_name("Moved"))
+        self.work.symlink_to(job, target_is_directory=True)
+        async with self.session(server) as session:
+            await self.call(session, write, "non-symlink directory")
+        self.assert_sources_preserved()
 
     async def test_plan_write_rollover_and_restart_with_later_drift(self):
         self.previous()

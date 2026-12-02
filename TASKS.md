@@ -19,13 +19,20 @@ Project-file workflow tracking: [Issue #24](https://github.com/penica/character_
   - Native HTTP staging of copies of the three exact Daisy inputs produced three native crops and a contact sheet. The integrated review verified completed retries after originals moved and supported path-shaped Asset MCP IDs in the operator map.
   - Finishing notes: Native HTTP returned three native crops and a contact sheet from exact staged paths. All 113 stage milestone tests passed on the host.
   - Lesson learned: A sealed retry should verify the persisted packet and source provenance independently of mutable project inputs.
-- `[o]` Implement `export_job_results` and chat preview. [Contract](docs/handoffs/project-job-files.md#export-job-results)
+- `[x]` Implement `export_job_results` and chat preview. [Contract](docs/handoffs/project-job-files.md#export-job-results)
   - The base stage tool passed focused public MCP tests and real HTTP fixture interoperation. Implement export on this integrated base and address the two recorded stage review fixes.
   - Final review requires role-scoped destinations, server-configured Markdown enablement, explicit verified destination hashes in receipts, and actual chat thumbnail geometry alongside the full-resolution project path.
-- `[o]` Add exact crop placement and public workflow regression. [Contract](docs/handoffs/project-job-files.md#exact-crop-placement)
+  - Finishing notes: Verified four exported artifacts, native preview geometry, full-resolution paths and byte read-back in a configured synthetic prop project. Late conflict, interrupted batch, competing writes and role-specific destinations passed.
+  - Lesson learned: Plan identity excludes destination occupancy so identical partial writes converge without overwriting conflicting bytes.
+- `[x]` Add exact crop placement and public workflow regression. [Contract](docs/handoffs/project-job-files.md#exact-crop-placement)
   - The baseline TCP fixture reproduced RGB rounding at partial alpha under exact landmark translation.
   - Build on integrated staging and export. Verify the three-file stage fixture and a protected edit round trip on the prop layout. Close the brief export review requirements before exercising that round trip.
-- `[]` Adapt the existing revision preparation tool and verify the full workflow. [Contract](docs/handoffs/project-job-files.md#revision-and-integration)
+  - Finishing notes: Exact six-pixel RGBA placement, edge, opacity, padding and invalid geometry passed. The native HTTP round trip changed four intended RGB pixels, zero outside permission or inside exclusions, and preserved base alpha, seed, approved file and active manifest.
+  - Lesson learned: At native scale, copy RGBA pixels directly. Reserve premultiplied filtering for actual resizing.
+- `[x]` Adapt the existing revision preparation tool and verify the full workflow. [Contract](docs/handoffs/project-job-files.md#revision-and-integration)
+  - Implements the operator-bound adapter and exact 12:59 to 13:00 fixture in a dedicated branch. Candidate preparation shares export’s project lock and retains its own candidate lock. Integration follows the protected-edit round trip.
+  - Finishing notes: Passed all 129 tests and Ruff. Native HTTP seeded one non-image member, archived the prior file and its sidecar, and returned the same completion receipt on retry. Project adapter tests covered 12:59 to 13:00, authorization, conflicts and recovery.
+  - Lesson learned: Keep export and project revision writes under the same advisory project lock. Preserve the reusable preparation engine and candidate-folder locking.
 - `[x]` Implement manifest-backed `prepare_candidates` for MCP and CLI. [Issue #18](https://github.com/penica/character_mcp/issues/18) · [Implementation plan](docs/handoffs/prepare-candidates.md)
   - Reuse the Daisy core in a standalone module. Preserve archived and approved data, bind apply and resume to the reviewed timestamp and digest, verify disposable fixtures, and document the workflow.
   - Milestone 1 adopts the common plan/write interface while retaining a distinct resume action. All four source CLI fixtures passed. Read-only previews of private copies of Body, Face, and Wardrobe produced batches of eight, eight, and five members.
@@ -68,7 +75,10 @@ Project-file workflow tracking: [Issue #24](https://github.com/penica/character_
   - Use the reviewed published release and dedicated job root. Verify all eight tools over HTTPS and exercise synthetic plan/write for the three new tools. Restore the verified five-tool release if the check fails.
   - Finishing notes: Deployed revision `8e24d00` after GitHub CI passed. The LAN HTTPS client discovered all eight tools and successfully ran source, staging, and replay plan/write with synthetic inputs.
   - Lesson learned: Keep historical fixture inputs in a private scratch root and use disposable fixtures for live deployment checks.
-- `[]` Specify construction, material, turnaround and skill follow-ups. [Handoff](docs/handoffs/daisy-artifact-packets.md)
+- `[x]` Specify construction, material, turnaround and skill follow-ups. [Handoff](docs/handoffs/daisy-artifact-packets.md)
+  - Produce a source-grounded design covering layer construction, protected material patches, turnaround routing and skill requirements. Reuse shared artifact I/O, align, mask, protected edit and review contracts. Record schemas, write boundaries, ordering and fixture acceptance in the handoff index. This entry ends at a reviewed design.
+  - Finishing notes: Reviewed the typed designs, synthetic gates, Daisy source map and four progressive skill routes. [Design](docs/handoffs/image-workflow-followups.md#construction)
+  - Lesson learned: Verify source attribution and permission before committing any constructed or material donor. Require per-view authority and exact panel read-back for turnaround assembly.
 - `[x]` Build native hand-picked edit masks. [Issue #12](https://github.com/penica/character_mcp/issues/12) · [Contract](docs/handoffs/protected-image-workflow.md#mask-builder)
   - Finishing notes: Verified all five focused tests and HTTP interoperability with the aligned donor flow.
   - Lesson learned: Permission and opacity are separate artifacts.
@@ -87,7 +97,10 @@ Project-file workflow tracking: [Issue #24](https://github.com/penica/character_
   - Finishing notes: Deployed GitHub-verified revision d809f1e and exercised all five tools over the LAN HTTPS endpoint, including RGB and RGBA preservation.
   - Lesson learned: A pinned release directory and separate systemd drop-in preserve the original service unit for rollback.
   - After acceptance and GitHub verification, use a dedicated release checkout and a dedicated job root containing only operator-staged inputs. Keep the existing hostname, loopback listener, LAN proxy rules and journal logging. Verify the advertised tools and synthetic workflow over HTTPS, and retain a rollback to the current unit.
-- `[]` Design multi-image review extensions. [Follow-up context](docs/handoffs/protected-image-workflow.md#integration-and-handback)
+- `[x]` Design multi-image review extensions. [Follow-up context](docs/handoffs/protected-image-workflow.md#integration-and-handback)
+  - Design additive approved-reference and named-candidate comparison, same-scale panels, native crops, reference overlay and original-based pixel metrics. Define backward compatibility, bounded payloads and synthetic fixture gates. This entry ends at a reviewed design.
+  - Finishing notes: Reviewed the additive request, bounded artifacts and synthetic exact-pixel checks. [Design](docs/handoffs/image-workflow-followups.md#multi-image-review)
+  - Lesson learned: Measure pixel preservation against the original. Keep each approved-reference comparison descriptive and independent.
 - `[x]` Expand the canonical Character MCP skill to all four tools. [Issue #10](https://github.com/penica/character_mcp/issues/10) · [Reviewed plan](docs/handoffs/four-tool-skill.md)
   - Reviewed the supplied handoff against the implementation. Preserve the existing invocation, add a routing table and per-tool references, and verify contracts, links, and skill discovery.
   - Delegated on `docs/10-four-tool-skill-coder` and independently reviewed the tool routes, status handling, and owner-approval guidance.
@@ -128,9 +141,10 @@ Project-file workflow tracking: [Issue #24](https://github.com/penica/character_
   - Reviewed the dedicated coder's changes and independently verified stale review, invalid landmarks, malformed UUID, and redaction of unexpected details.
   - Finishing notes: The combined suite passed 25 tests and Ruff.
   - Lesson learned: The MCP SDK masks ordinary exceptions. Expose only authored recovery messages at the tool boundary.
-- `[o]` Review and integrate the four-tool release branch. [Issue #1](https://github.com/penica/character_mcp/issues/1)
+- `[x]` Review and integrate the four-tool release branch. [Issue #1](https://github.com/penica/character_mcp/issues/1)
   - Reviewed and integrated coding-agent changes. Local Ruff, 25 tests, and synthetic live ComfyUI acceptance passed.
-  - Next step: verify GitHub CI and obtain merge review. Live service rollout is separate.
+  - Finishing notes: Independently checked the exact branch head and the successful [hosted lint and smoke tests](https://github.com/penica/character_mcp/actions/runs/46916131112). [PR #7](https://github.com/penica/character_mcp/pull/7) merged into main at `e333106` and GitHub closed issue #1.
+  - Lesson learned: Merging the integrated release also included the earlier CI branch and closed its separate PR.
 - `[x]` Establish repository task tracking.
   - Added the task log and documented status transitions and required notes in `AGENTS.md`.
   - Finishing notes: Verified that both files use the exact same four markers.
@@ -142,6 +156,8 @@ Project-file workflow tracking: [Issue #24](https://github.com/penica/character_
 - `[o]` Validate pull requests with GitHub Actions. [Issue #3](https://github.com/penica/character_mcp/issues/3)
   - Added Ruff and a Streamable HTTP smoke test to the pull request workflow.
   - Documented when to review CI coverage. Verify the hosted check before requiring it for merges into `main`.
+  - [Hosted CI](https://github.com/penica/character_mcp/actions/runs/46908645956) passed lint and the smoke suite. PR #7 landed the workflow on main and included PR #4. The [post-merge run on main](https://github.com/penica/character_mcp/actions/runs/46995939251) also passed.
+  - Remaining: Require the `Validate Character MCP` status check for main and verify enforcement. The GitHub connector cannot write branch protection or rulesets, and the host has no authenticated administrative client. [Recorded blocker](https://github.com/penica/character_mcp/issues/3#issuecomment-7362192264).
 - `[x]` Document GitHub issue review and closeout.
   - Updated `AGENTS.md` and `CONTRIBUTING.md` with handoff and pre-release review instructions.
   - Finishing notes: Verified that both guides tie closure to acceptance criteria and a recorded outcome.

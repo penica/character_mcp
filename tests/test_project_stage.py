@@ -69,6 +69,13 @@ class ProjectConfigTest(ProjectFixture, unittest.TestCase):
             with self.subTest(job=job), self.assertRaisesRegex(ValueError, "disjoint"):
                 load_project_config(self.config, job)
 
+    def test_rejects_configuration_inside_either_bound_root(self):
+        for root in (self.project, self.job):
+            config = root / self.config.name
+            config.write_bytes(self.config.read_bytes())
+            with self.subTest(root=root), self.assertRaisesRegex(ValueError, "outside both"):
+                load_project_config(config, self.job)
+
     def test_rejects_aliases_and_symlinks_in_operator_paths(self):
         (self.root / "ProjectAlias").symlink_to(self.project, target_is_directory=True)
         (self.root / "BindingAlias.json").symlink_to(self.config)
@@ -94,7 +101,7 @@ class ProjectConfigTest(ProjectFixture, unittest.TestCase):
         for overrides in (
             {"revision_roots": None}, {"unknown_field": "oops"}, {"project_root": "relative"},
             {"qc_dirs": ["../escape"]}, {"candidate_dirs": ["Release/COM1"]},
-            {"job_id": "bad/job"},
+            {"job_id": "bad/job"}, {"allow_markdown": "true"},
         ):
             with self.subTest(overrides=overrides):
                 self.write_config(**overrides)

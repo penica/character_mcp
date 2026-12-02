@@ -30,12 +30,12 @@ class ProjectExportTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
         self.destination = "Release/Candidates/A č.png"
         self.report_destination = "QC/Rear view/report.json"
         self.image_row = {
-            "role": "overlay", "job_path": self.image.name, "expected_sha256": self.image_pin,
+            "role": "candidate", "job_path": self.image.name, "expected_sha256": self.image_pin,
             "destination": self.destination,
         }
         self.report_row = {"role": "report", "job_path": self.report.name, "destination": self.report_destination}
         self.export = {
-            "project_id": "character", "job_id": "test-edit", "preview_role": "overlay",
+            "project_id": "character", "job_id": "test-edit", "preview_role": "candidate",
             "outputs": [self.image_row, self.report_row],
         }
 
@@ -65,8 +65,10 @@ class ProjectExportTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
             receipt = response.structured_content
             self.assertEqual(receipt["status"], "complete")
             self.assertEqual([row["state"] for row in receipt["outputs"]], ["verified", "verified"])
+            self.assertEqual([row["destination_sha256"] for row in receipt["outputs"]], [self.image_pin, self.report_pin])
             self.assertEqual(receipt["preview"], {
-                "role": "overlay", "project_path": self.destination, "sha256": self.image_pin,
+                "role": "candidate", "project_path": self.destination, "sha256": self.image_pin,
+                "width": 512, "height": 341, "reduced": True,
             })
             images = [item for item in response.content if isinstance(item, ImageContent)]
             self.assertEqual(len(images), 1)
@@ -212,9 +214,37 @@ class ProjectExportTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
         }
         async with self.session() as session:
             self.assertEqual((await self.call(session, args)).structured_content["status"], "blocked")
-            plan = await self.plan(session, {**args, "allow_markdown": True})
+            opted_in = {**args, "allow_markdown": True}
+            self.assertEqual((await self.call(session, opted_in)).structured_content["status"], "blocked")
+        self.write_config(allow_markdown=True)
+        async with self.session() as session:
+            self.assertEqual((await self.call(session, args)).structured_content["status"], "blocked")
+            plan = await self.plan(session, opted_in)
             self.assertEqual((await self.call(session, plan["write_arguments"])).structured_content["status"], "complete")
             self.report.write_bytes(b"not JSON")
             invalid = (await self.call(session)).structured_content
             self.assertEqual(invalid["blockers"][0]["code"], "invalid_format")
             self.assertFalse((self.project / self.destination).exists())
+
+    async def test_roles_are_scoped_to_candidate_or_qc(self):
+        async with self.session() as session:
+            for role, destination in (
+                ("candidate", "QC/candidate.png"),
+                ("comparison", self.destination),
+                ("Candidate", "QC/candidate.png"),
+            ):
+                with self.subTest(role=role, destination=destination):
+                    response = await self.call(session, {
+                        **self.export, "preview_role": None,
+                        "outputs": [{**self.image_row, "role": role, "destination": destination}],
+                    })
+                    self.assertEqual(response.structured_content["status"], "blocked")
+            response = await self.call(session, {
+                **self.export, "preview_role": None,
+                "outputs": [{**self.report_row, "role": "candidate"}],
+            })
+            self.assertEqual(response.structured_content["status"], "blocked")
+            await self.plan(session, {
+                **self.export, "preview_role": None,
+                "outputs": [{**self.image_row, "role": "overlay", "destination": "QC/overlay.png"}],
+            })

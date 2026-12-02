@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _DIRECTORY, _parts, _read_file, _validate_sha256
@@ -49,6 +49,7 @@ class ConfigFields(BaseModel):
     qc_dirs: list[str]
     revision_roots: list[str]
     assets: dict[str, AssetMapping] | None = None
+    allow_markdown: StrictBool = False
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ class ProjectConfig:
     qc_dirs: tuple[str, ...]
     revision_roots: tuple[str, ...]
     assets: dict[str, AssetMapping]
+    allow_markdown: bool = False
 
 
 def _directory_identity(fd):
@@ -165,8 +167,9 @@ def load_project_config(config_path, edit_root):
         job_root, job_ancestors = _bind_directory(_control_path(edit_root))
         if project_root.identity in job_ancestors or job_root.identity in project_ancestors:
             raise ValueError("Choose disjoint project and job root directories.")
-        if config_path.is_relative_to(job_root.path):
-            raise ValueError("Keep the operator configuration outside the job root.")
+        _, config_ancestors = _bind_directory(config_path.parent)
+        if {project_root.identity, job_root.identity} & config_ancestors:
+            raise ValueError("Keep the operator configuration outside both the project and job roots.")
 
         directory_groups = (fields.candidate_dirs, fields.qc_dirs, fields.revision_roots)
         with project_root.open() as fd:
@@ -189,6 +192,7 @@ def load_project_config(config_path, edit_root):
             qc_dirs=tuple(fields.qc_dirs),
             revision_roots=tuple(fields.revision_roots),
             assets=assets,
+            allow_markdown=fields.allow_markdown,
         )
     except (OSError, UnicodeError) as exc:
         raise ValueError("Choose readable operator directories without aliases or symlinks.") from exc

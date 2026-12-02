@@ -8,9 +8,10 @@
 | [Four-tool skill handoff](handoffs/four-tool-skill.md) | Source handoff, reviewed decisions, and acceptance criteria for the unified workflow | Implemented and verified locally |
 | [Protected image workflow milestone](handoffs/protected-image-workflow.md) | Daisy source inventory and reviewed contracts for mask building, donor coverage and local reference generation | Implementation verified |
 | [Daisy artifact packets](handoffs/daisy-artifact-packets.md) | Overlap review, P0 contracts, and exact historical acceptance fixture | Implementation verified |
+| [Image workflow follow-ups](handoffs/image-workflow-followups.md) | Construction, protected material, turnaround, skills and multi-image review contracts | Proposed design |
 | [Prepare candidates](handoffs/prepare-candidates.md) | CLI parity, reviewed batch identity, lock, and interrupted-run recovery | Planned |
 | [Asset lifecycle](handoffs/asset-lifecycle.md) | Milestone 1 packet contract and milestone 2 manifest transaction | In progress |
-| [Project files and protected image jobs](handoffs/project-job-files.md) | Operator job binding, project input staging, and follow-up contracts | In progress |
+| [Project files and protected image jobs](handoffs/project-job-files.md) | Operator job binding, staging, export, crop placement and revision preparation | Implementation verified |
 | [Task log](../TASKS.md) | Current status, progress, and finishing notes | Maintained at handoff |
 
 Add future handoffs under `docs/handoffs/`. Record the source, evidence status, relevant reusable components, and a link to the tracking issue. Add each document to this index. Use repository-relative links for tracked artifacts. For external material, include only references suitable for the public repository. Keep source artwork and private workflow files in their project storage.

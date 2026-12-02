@@ -1,6 +1,6 @@
 # Prepare, review, and publish asset releases
 
-All three tools require a server started with `--edit-root`. Use forward-slash paths relative to that root, including when a working folder is supplied separately. All three tools default to read-only `execution: "plan"`. Review the planned inputs and outputs, then call the same tool with the entire returned `write_arguments` object. Save that object before writing so you can retry after a disconnect.
+All three tools require a server started with `--edit-root`. Use forward-slash paths relative to that root for standalone calls. Configured-project candidate preparation uses project-relative paths. All three tools default to read-only `execution: "plan"`. Review the planned inputs and outputs, then call the same tool with the entire returned `write_arguments` object. Save that object before writing so you can retry after a disconnect.
 
 ## Prepare the next working batch
 
@@ -20,6 +20,45 @@ By default, archive selection uses eligible extensions inferred from published m
 - Call `prepare_candidates` with the returned `write_arguments` after review. It includes `execution: "write"`, `action: "prepare"`, the normalized inputs, the exact `archive_timestamp`, and `expected_plan_sha256` copied from `plan_sha256`.
 - After a write error or lost response, repeat the same reviewed write. If the response is `status: "resume_required"`, call `prepare_candidates` with its returned `write_arguments`. Those arguments use `execution: "write"` and `action: "resume"` with the original timestamp, digest, and normalized inputs. Retry those resume arguments if the resume response is lost. For a stale plan before a batch starts, run and review a fresh plan.
 - `status: "completed"` returns `archive_index_sha256`, `verified_archive_count`, `verified_seed_count`, `verified_source_count`, `verified_manifest`, `verification`, and `drift_paths` alongside the batch identity and artifact paths. `verification: "verified"` means the archive, seeds, and approved inputs matched. A completed retry can return `completed_with_drift` when files have since changed. Report the listed paths and preserve later edits.
+
+## Prepare a configured project batch
+
+The operator creates a dedicated edit root for the job, disjoint from the project root, and stores the project config outside the edit root. The operator assigns the IDs, chooses the authorized paths, and grants the job endpoint only to callers authorized to prepare revisions in those directories. The project ID selects the binding. Endpoint access policy assigns caller roles.
+
+For a disposable fixture, use this project config with an existing absolute project root and start the server with `--edit-root /path/to/isolated-job --project-config /path/to/project-job.json`.
+
+```json
+{
+  "project_id": "sample-project",
+  "job_id": "revision",
+  "project_root": "/path/to/project",
+  "revision_roots": ["Prop Sets/Travel Kit"],
+  "candidate_dirs": ["Working Sets/Travel Kit"],
+  "qc_dirs": []
+}
+```
+
+In this fixture the active `Prop Sets/Travel Kit/SET_MANIFEST.json` pins v1.1 members `Case v1.1.glb`, `Strap v.1.1.obj`, and `Latch master.glb`. The working directory contains `Old Case.glb` and its sidecar `Old Case.glb.json`. Call `prepare_candidates` with this plan:
+
+```json
+{
+  "project_id": "sample-project",
+  "release_root": "Prop Sets/Travel Kit",
+  "candidates_root": "Working Sets/Travel Kit",
+  "mappings": {"Latch master.glb": "Latch v.1.2.glb"},
+  "archive_names": ["Old Case.glb"]
+}
+```
+
+Inspect the `planned` response, including the archive and seed hashes and project-relative paths such as `Working Sets/Travel Kit/Case v.1.2.glb`. Save the MCP tool result as `plan-result.json`. This command produces the exact JSON arguments for the write call after review:
+
+```bash
+jq -e '.structuredContent.write_arguments' plan-result.json > write-arguments.json
+```
+
+Call `prepare_candidates` with the contents of `write-arguments.json` as its arguments. The object contains `project_id`, the normalized `candidates_path`, `execution: "write"`, `action: "prepare"`, and the reviewed `archive_timestamp` and `expected_plan_sha256`. Use either `candidates_root` or `candidates_path` on input. To omit both, explicitly list `Prop Sets/Travel Kit/Candidates` in `candidate_dirs`. The release and effective candidate paths must match their configured entries exactly.
+
+Expect `status: "completed"` and `verification: "verified"`, with the same project ID and timestamp, project-relative paths, and verified archive, seed, manifest, and source evidence. On interruption, repeat the saved write arguments. If the tool returns `resume_required`, send that response's entire `write_arguments`, which retains the project ID and reviewed timestamp. Project writes share export's project-directory lock and also hold the preparation lock in the candidate directory.
 
 ## Seal the exact selection
 

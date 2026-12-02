@@ -22,6 +22,9 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Opt-in approved-set publication with caller-attested approval, an atomic active manifest switch, verified supersession archives, and retryable writes.
 - Opt-in project and job binding with byte-exact project image staging into sealed job packets.
 - Pinned project export for candidate PNGs and QC evidence, with resumable batch writes and an optional inline preview.
+- Exact native crop placement preserves RGBA pixels at 1:1, with explicit padding and resize geometry and optional source opacity.
+- Project exports enforce role-scoped destinations and operator-enabled Markdown. Receipts include read-back hashes and emitted preview dimensions.
 - Completed staging retries verify sealed job packets after source files move. Operator mappings accept path-shaped Asset MCP IDs.
+- Candidate preparation accepts an operator-bound project ID and exact authorized project-relative release and working directories. Reviewed project writes share export's lock and retain the existing candidate recovery flow.
 
 The default server configuration advertises zero tools.

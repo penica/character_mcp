@@ -24,13 +24,13 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | `export_job_results` | Bound IDs, job-relative outputs, and exact project-relative destinations. | A pinned export plan or verified batch receipt with an optional inline PNG preview. |
 | `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
 | `protected_edit` | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. |
-| `align_reference` | Source, target canvas dimensions, and corresponding landmarks. | Aligned transparent PNG path, transform, landmark residuals, and hashes. |
+| `align_reference` | Source, target canvas dimensions, and either a crop placement or corresponding landmarks. | Aligned transparent PNG path, transform, residuals, hashes, and placement geometry when used. |
 | `review_images` | Base and result, with optional crop boxes and mask. | Comparison preview, comparison and crop paths, and JSON evidence. |
 | `comfy_generate` | A submission UUID and settings for the selected workflow. | A job record and status, with the executed graph and raw output hash when the job completes. |
 | `artifact_source_packet` | Pinned originals, piece IDs, and observations. | Source inventory, native crops, a contact sheet, and provenance. |
 | `artifact_stage_packet` | Ordered pinned images, a UTF-8 prompt, an API graph, and graph bindings. | Byte-exact staged inputs and a bound graph for later use. |
 | `artifact_verify_replay` | Pinned masked-edit fixtures or a completed ComfyUI receipt. | File and pixel comparisons for replay, or receipt reconciliation evidence. |
-| `prepare_candidates` | An active release root and optional working folder, filename mappings, or archive selectors. | Next-minor seed and archive plan, exact write or resume arguments, and a verified archive receipt. |
+| `prepare_candidates` | An active release root, optional working folder, filename mappings or archive selectors, and `project_id` for a configured project. | Next-minor seed and archive plan, exact write or resume arguments, and a verified archive receipt. |
 | `prepare_approval_set` | An intended release version, exact owner-selected members and hashes, and an optional PNG overview. | An immutable review packet with a selection ID and version 1 review manifest pending owner review. |
 | `publish_approved_set` | A pinned review manifest, intended version, caller-attested owner decision, and the prior manifest pin for supersession. | A publication plan or verified active manifest, archive evidence, and receipt. |
 
@@ -44,7 +44,7 @@ The tool references include JSON arguments and response fields for [building a m
 
 ### Stage files from a configured project
 
-Start the server with `--edit-root /path/to/isolated-job --project-config /path/to/project-job.json` to enable `stage_project_inputs` and `export_job_results`. Give the endpoint exclusive access to that job through the operator's access policy. Keep the edit root and project root disjoint and keep the configuration in an operator-controlled location outside the job root.
+Start the server with `--edit-root /path/to/isolated-job --project-config /path/to/project-job.json` to enable `stage_project_inputs` and `export_job_results`. Give the endpoint exclusive access to that job through the operator's access policy. Keep the edit root and project root disjoint and keep the configuration in an operator-controlled location outside both bound roots.
 
 ```json
 {
@@ -53,7 +53,8 @@ Start the server with `--edit-root /path/to/isolated-job --project-config /path/
   "project_root": "/path/to/project",
   "candidate_dirs": [],
   "qc_dirs": [],
-  "revision_roots": []
+  "revision_roots": [],
+  "allow_markdown": false
 }
 ```
 
@@ -81,7 +82,7 @@ After a successful stage, replaying the exact original write arguments verifies 
 
 ### Export results to a configured project
 
-List candidate directories in `candidate_dirs` and evidence directories in `qc_dirs`. PNG is supported in both, JSON in QC directories, and UTF-8 Markdown (`.md`) in QC directories with `allow_markdown: true`. Paths use the exact configured directory spelling. Protected manifest, approval and archive paths are excluded throughout the project.
+List candidate directories in `candidate_dirs` and evidence directories in `qc_dirs`. Use the `candidate` role for PNGs destined for candidate directories. Other roles accept PNG or JSON evidence in QC directories. UTF-8 Markdown (`.md`) in QC directories requires `allow_markdown: true` in both the server configuration and the request. Paths use the exact configured directory spelling. Protected manifest, approval and archive paths are excluded throughout the project.
 
 This plan exports a comparison and its report to a configured `QC` directory. Replace the illustrative paths with the tool's returned job-relative paths and supply any known hashes.
 
@@ -106,9 +107,11 @@ This plan exports a comparison and its report to a configured `QC` directory. Re
 }
 ```
 
-The plan does not create directories or files. It discovers missing pins and returns all pins in `write_arguments`. Send that exact object after reviewing the plan. Export preflights the entire batch before installing any bytes and returns the actual hash of a differing destination within the read limit. On `complete`, each output has `state: "verified"`. With `preview_role`, the result includes a native PNG image block up to 512 pixels on its longest side plus `preview.project_path` and `preview.sha256` for the full-resolution copy.
+The plan does not create directories or files. It discovers missing pins and returns all pins in `write_arguments`. Send that exact object after reviewing the plan. Export preflights the entire batch before installing any bytes and returns the actual hash of a differing destination within the read limit. On `complete`, each output has `state: "verified"` and the read-back `destination_sha256`. With `preview_role`, the result includes a native PNG image block up to 512 pixels on its longest side. The `preview` object records its `width`, `height`, and `reduced` flag along with the full-resolution `project_path` and `sha256`.
 
 Keep the job files and original `write_arguments` through recovery. For interruption or brief lock contention, retry those arguments. Already identical outputs verify in place and the complete receipt and selected preview are stable on retry. Inspect per-output `state` and `blockers` on a failed call. If you change a source pin or destination, review a new plan. Each call accepts up to 128 outputs and reads up to 32 MiB per file and 128 MiB of source bytes total. Use a project filesystem that supports directory advisory locking, atomic no-replace rename and file and directory sync.
+
+For the complete stage, place, edit, review, and export sequence, use the [project job workflow](skills/character-protected-edit/references/project-job.md).
 
 ### Plan and write artifact packets
 
@@ -122,6 +125,8 @@ Give each call a portable `task_id` of 1–64 characters, such as `rear-check`. 
 ### Prepare candidates, review, and publish
 
 Run `prepare_candidates` to plan the archive and next-minor seeds from the active release manifest. Run `prepare_approval_set` to plan an exact, pinned selection for owner review. For either tool, review the plan and call the tool again with its returned `write_arguments`. Keep those arguments for retries. The lifecycle reference contains runnable fixture calls, candidate recovery, receipt fields, and the version 1 review manifest contract. [Asset lifecycle tool reference](skills/character-protected-edit/references/asset-lifecycle.md)
+
+For a configured project, pass the bound `project_id`, an exact configured `revision_roots` entry, and optionally `candidates_root`. List the effective working directory in `candidate_dirs`, including `<release>/Candidates` when using the default. Give only operators and callers authorized to prepare revisions access to that job endpoint. [Project-scoped plan and write example](skills/character-protected-edit/references/asset-lifecycle.md#prepare-a-configured-project-batch)
 
 For `publish_approved_set`, obtain an explicit owner decision tied to the exact sealed review manifest and release version. Record it as caller-attested evidence and verify the instruction with the owner. Plan the publication, then send the entire returned `write_arguments`. If interrupted, retry that exact object with the original prior manifest pin. The manifest switch commits the release. A reader that started on an older manifest can finish with verified open handles, resolve the exact pinned archive, or restart the whole read. Use a local filesystem that supports advisory locking, exclusive creation, atomic same-directory replacement, and file and directory sync. [Publication JSON and interrupted write recovery](skills/character-protected-edit/references/asset-lifecycle.md#publish-the-approved-set)
 

@@ -31,3 +31,5 @@ For `check_kind="live_receipt"`, accept pinned JSON `receipt_ref` using the exis
 ## Historical acceptance
 
 The accepted Elegant Essence rear r03, not the similarly named review board, pins r02 `ffb707f5646f97c30b319539d98a5fb02447a3abb2b2251ab141175bca6fb9d0` and r03 `88f46259698fe93ccd0f4cb3342fdbd77b3b944e25582e4c9da06f3fca45081f`. Replay the archived effective permission and registered RGBA patch against the immutable RGB base with sRGB intent 0. Expect 1024×1536 RGB, 1,157 permitted pixels, 1,043 changed, zero off-mask and zero at or below row 730, bbox [494,685,530,729). The rejected Qwen raw is comparator evidence only. Verify historical inputs from a scratch job root after synthetic regression; do not check private images into the public repo. This replay covers deterministic commit from the archived patch, not regeneration of its material model.
+
+See the [image workflow follow-up design](image-workflow-followups.md#construction) for the proposed next milestone.
