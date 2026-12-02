@@ -2,7 +2,7 @@
 
 Source: maintainer-supplied candidate-preparation handover. [Issue #18](https://github.com/penica/character_mcp/issues/18) · [Daisy artifact plan](daisy-artifact-packets.md).
 
-Daisy references are `09_Utilities/Asset_Management/prepare_candidates.py`, its operator README and tests, and `06_Production_Rules/{ASSET_NAMING_CONVENTION,VERSIONING_RULES}.md`. The current Character MCP server registers eight tools. Packet staging seals generation inputs and has no working-revision logic. This contract replaces the earlier optional `artifact_prepare_candidate` proposal with one tool named `prepare_candidates`.
+Daisy references are `09_Utilities/Asset_Management/prepare_candidates.py`, the operator guide `09_Utilities/Asset_Management/README.md`, the existing tests, and `06_Production_Rules/{ASSET_NAMING_CONVENTION,VERSIONING_RULES}.md`. The current Character MCP server registers eight tools. Packet staging seals generation inputs and has no working-revision logic. This contract replaces the earlier optional `artifact_prepare_candidate` proposal with one tool named `prepare_candidates`.
 
 ## Implementation scope
 
@@ -19,6 +19,12 @@ Resolve `release_root` and optional `candidates_path` relative to the configured
 - Return structured states `planned`, `completed`, `resume_required`, or an actionable conflict. Include the same batch identifiers across responses. Completed responses include per-file hashes, verified counts, and the archive index path and hash. A historic completion with later drift reports that distinction and does not claim that current bytes still match. Use root-relative paths in structured results and error messages.
 
 Preserve the CLI's timestamped archive layout, index and journal names, completion marker, exclusive publishes, and nonblocking lock semantics. Write the journal before the batch mutates working files. Verify the archive index and every selected archival copy before unlinking any loose original. Recheck each original and copy immediately before unlinking. Create the whole batch at the same next minor version and verify each seed from published source bytes before completion. Preserve unrelated documents, nested folders, older archives, approval folders, and the active manifest. Durable batch identity must work across process restart and a lost response.
+
+## CLI parity examples and prior evidence
+
+The CLI accepts existing filename tokens such as `_v1.1` and `_v.1.1` and creates `_v.1.2` seeds. Manifest versions and release folders still use `vX.Y`. For a qualified published name, an explicit map such as `Asset_v1.1-r02.png=Asset_v.1.2-r02.png` preserves the stem, extension, and qualifier. Mapping one member leaves the other manifest members in the seed batch. A custom working folder with `no_archive` leaves loose files in place and still checks seed collisions. Keep the existing CLI's `--release-root`, `--candidates`, `--map`, and `--resume` forms.
+
+The Daisy operator guide records independent Mac fixture tests, read-only Body, Face, and Wardrobe previews, and a previously authorized live Body batch verified on HP Z4. This is evidence for the source CLI. Use disposable fixtures to establish Character MCP behavior and keep other editors out of the selected working folder during apply.
 
 ## Acceptance and handback
 
