@@ -25,8 +25,10 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Register all three tools only under --edit-root and give receipt verification the optional --comfy-url. Preserve empty default discovery and the prior five tools. Add a synthetic Streamable HTTP smoke test and document plan/write calls. Coordinator verifies the archived rear fixture and live deployment.
   - Finishing notes: All 67 tests and Ruff passed, including HTTP discovery, three synthetic packet plans, write, and the independent pinned fixture probe.
   - Lesson learned: Preserve an isolated fixture job root for private historical inputs.
-- `[o]` Deploy the verified P0 artifact tools to the LAN endpoint.
+- `[x]` Deploy the verified P0 artifact tools to the LAN endpoint.
   - Use the reviewed published release and dedicated job root. Verify all eight tools over HTTPS and exercise synthetic plan/write for the three new tools. Restore the verified five-tool release if the check fails.
+  - Finishing notes: Deployed revision `8e24d00` after GitHub CI passed. The LAN HTTPS client discovered all eight tools and successfully ran source, staging, and replay plan/write with synthetic inputs.
+  - Lesson learned: Keep historical fixture inputs in a private scratch root and use disposable fixtures for live deployment checks.
 - `[]` Specify construction, material, turnaround, candidate and skill follow-ups. [Handoff](docs/handoffs/daisy-artifact-packets.md)
 - `[x]` Build native hand-picked edit masks. [Issue #12](https://github.com/penica/character_mcp/issues/12) · [Contract](docs/handoffs/protected-image-workflow.md#mask-builder)
   - Finishing notes: Verified all five focused tests and HTTP interoperability with the aligned donor flow.
