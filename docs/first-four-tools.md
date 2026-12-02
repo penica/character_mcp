@@ -1,6 +1,6 @@
 # First Four Character MCP Tools
 
-**Status:** Draft for maintainer review. [Work tracking](https://github.com/penica/character_mcp/issues/1) · [Daisy handoff](handoffs/daisy-production-tooling.md)
+**Status:** Implementation plan approved for protected editing after specification review. Tools 2–4 remain draft contracts. [Work tracking](https://github.com/penica/character_mcp/issues/1) · [Daisy handoff](handoffs/daisy-production-tooling.md)
 
 ## Common contract
 
@@ -10,10 +10,11 @@ Each tool should complete a job step in one call where runtime and review allow.
 
 ## 1. Protected editing and verification
 
-- **Scope.** Adapt the Daisy masking toolkit's relevant logic into Character MCP for background replacement or aligned interior editing on an immutable PNG. Take a base, an edit definition, and the hand-picked mask with explicit exclusions.
-- **Call and result.** A preview request returns an overlay and a reference to the exact inputs reviewed. An apply request consumes that reference and the review decision, writes a new image, reopens it, and returns the output, hashes, and outside-mask change count. Any outside-mask change fails verification. Byte-level input changes invalidate prior review.
-- **Acceptance.** Synthetic tests cover an inside-only edit, a changed protected pixel including alpha, mask exclusion, mismatched dimensions, and stale review. Verify source hashes remain unchanged and failure produces no verified output.
-- **Decide.** Who may confirm the overlay review and how confirmation is conveyed.
+- **Scope.** Implement `protected_edit` using repository-owned Python and Pillow. Enable it only with an operator-configured edit root. The first release handles same-size 8-bit RGB/RGBA PNGs and native-size 8-bit binary L-mode PNG masks. White permits editing and an optional white exclusion mask takes precedence. Output pixels use hard boundaries. Feathering remains a future contract.
+- **Inputs.** Both stages take root-relative base and mask paths, optional exclusions, and exactly one of a same-size, same-mode donor PNG or a solid `#RRGGBB` color. A solid color preserves the base alpha. Donor input must share the base ICC profile. Reject symlinks, out-of-root paths, nonbinary masks, empty effective masks, and incompatible images.
+- **Review.** `preview` returns a cyan editable and magenta exclusion overlay and a SHA-256 review ID covering exact source bytes and edit settings. The calling agent obtains explicit owner approval of that overlay before calling `apply` with the ID and `confirmed=true`. The server validates the ID and records the caller's confirmation as an attestation. It does not authenticate the reviewer or grant release approval.
+- **Apply and evidence.** Write into a new server-managed job directory, preserve inputs, reopen the saved PNG, and compare every channel with the original outside the effective mask. Publish the result only when no protected pixel changed. Return root-relative output path, review ID, input and output hashes, and outside-mask change count. Stale or invalid review requires a fresh preview.
+- **Acceptance.** Use synthetic fixtures to verify solid and donor edits, exclusions, unchanged protected alpha, source immutability, stale or absent review, invalid input and path rejection, and no published artifact on verification failure. Exercise discovery and the two-step call through Streamable HTTP.
 
 ## 2. Reference alignment and resizing
 

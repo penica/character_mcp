@@ -15,8 +15,12 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 - `[o]` Plan the first four tools. [Issue #1](https://github.com/penica/character_mcp/issues/1)
   - Added an indexed Daisy handoff and a [draft plan](docs/first-four-tools.md) with scope, call behavior, acceptance checks, and open decisions.
-  - Located the cited toolkit and pilot files. Next step is maintainer review of the proposed contracts.
-- `[]` Implement protected editing and verification. [Draft contract](docs/first-four-tools.md#1-protected-editing-and-verification)
+  - Reviewed all four proposals and resolved the first tool’s preview confirmation, file scope, and acceptance criteria. The other three contracts need their remaining decisions before coding.
+- `[o]` Implement protected editing and verification. [Approved implementation contract](docs/first-four-tools.md#1-protected-editing-and-verification)
+  - Objective: complete a protected edit and pixel check in one application call after owner review of the preview.
+  - Scope: opt-in, root-relative PNG editing with an exact-input review ID, binary masks and exclusions, solid color or aligned donor, and verified output in a fresh job directory.
+  - Acceptance: exercise both edit modes, exclusions and alpha, stale review and invalid paths, source immutability, and failure without published output. Verify the MCP entry point.
+  - Implemented the opt-in tool and ran Ruff plus three passing local tests, including the two-stage Streamable HTTP call and the protected-alpha publication gate. Next step is GitHub validation and review.
 - `[]` Implement reference alignment and resizing. [Draft contract](docs/first-four-tools.md#2-reference-alignment-and-resizing)
 - `[]` Implement local ComfyUI generation. [Draft contract](docs/first-four-tools.md#3-local-comfyui-generation)
 - `[]` Implement review images and evidence. [Draft contract](docs/first-four-tools.md#4-review-images-and-evidence)

@@ -1,6 +1,6 @@
 # Character MCP
 
-Character MCP is a standalone Streamable HTTP server for AI-assisted character production. Daisy is the first project informing its design. The server currently supports MCP initialization and advertises zero tools.
+Character MCP is a standalone Streamable HTTP server for AI-assisted character production. Daisy is the first project informing its design. The default configuration advertises zero tools.
 
 ## Run locally
 
@@ -13,6 +13,10 @@ python3 -m venv .venv
 ```
 
 Add `http://127.0.0.1:8765/mcp` to an MCP client using Streamable HTTP. Use `--port` to change the listening port. The server binds to loopback and writes request and lifecycle logs to the terminal. See [SECURITY.md](SECURITY.md) for network access and reporting.
+
+## Protected editing
+
+Start with `--edit-root /path/to/job-root` to enable `protected_edit`. Configure a dedicated directory containing the inputs intended for this server. Pass root-relative base and mask paths, optional exclusions, and either an aligned donor or a solid color. Call `preview`, show its overlay to the owner, and use that call's review ID and `confirmed=true` to apply the edit with the same inputs. The server returns the verified PNG path and hashes.
 
 ## Proposed work
 

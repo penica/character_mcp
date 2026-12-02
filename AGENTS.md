@@ -5,7 +5,7 @@
 - Work in the Character MCP Git root. Run `git status --short --branch` and inspect existing changes before editing. Preserve other contributors’ work.
 - Read `README.md`, `CONTRIBUTING.md`, `TASKS.md`, and the issue for your task. Use [issue #1](https://github.com/penica/character_mcp/issues/1) for the capability proposals.
 - Begin coding only when the task is listed in `TASKS.md` and fully specified. The task entry or its linked issue must define the objective, scope, expected behavior, and verifiable acceptance criteria. If anything is missing or unclear, resolve it with the maintainer and update the task record before writing code.
-- Keep Character MCP standalone from Asset MCP. The server currently advertises zero tools. Agree on a tool’s interface and acceptance criteria with the maintainer before implementing it. Treat changes to the live proxy or service as separate infrastructure work.
+- Keep Character MCP standalone from Asset MCP. The default server advertises zero tools. Agree on a tool’s interface and acceptance criteria with the maintainer before implementing it. Treat changes to the live proxy or service as separate infrastructure work.
 
 ## Design Tools Around the Agent's Job
 
@@ -26,6 +26,7 @@ Review your diff and run `git diff --check` and `git diff --cached --check`. For
 Review GitHub Actions checks before each release and when adding an MCP tool, changing a supported Python version, or fixing a regression. Update checks when they leave new behavior or a known failure untested. Record any follow-up in the tracking issue.
 
 ## Git and Releases
+Give each coding agent launched in Zellij its own named topic branch and checkout or Git worktree. Review its diff and test results before integrating its changes.
 
 Track work in GitHub issues. Branch from `main` for changes intended to merge and use short-lived branches such as `fix/18-session-timeout`. Write focused commits with imperative subjects, such as `Add SECURITY.md`. Link the issue in the pull request and use `Closes #18` when appropriate. Record user-facing changes under `Unreleased` in `CHANGELOG.md` and follow `CONTRIBUTING.md` for versioning, tags, and release notes.
 
