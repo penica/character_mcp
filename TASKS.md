@@ -12,6 +12,11 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
+- `[o]` Implement source packet and common artifact I/O. [Issue #13](https://github.com/penica/character_mcp/issues/13) · [Approved contract](docs/handoffs/daisy-artifact-packets.md#source-inventory-native-crops-and-observations)
+- `[o]` Implement byte-exact ordered packet staging. [Approved contract](docs/handoffs/daisy-artifact-packets.md#byte-exact-staging)
+- `[o]` Implement deterministic replay and existing receipt verification. [Approved contract](docs/handoffs/daisy-artifact-packets.md#offline-replay-and-receipt-reconciliation)
+- `[]` Integrate the P0 artifact tools and verify the pinned rear fixture through MCP.
+- `[]` Specify construction, material, turnaround, candidate and skill follow-ups. [Handoff](docs/handoffs/daisy-artifact-packets.md)
 - `[x]` Build native hand-picked edit masks. [Issue #12](https://github.com/penica/character_mcp/issues/12) · [Contract](docs/handoffs/protected-image-workflow.md#mask-builder)
   - Finishing notes: Verified all five focused tests and HTTP interoperability with the aligned donor flow.
   - Lesson learned: Permission and opacity are separate artifacts.
