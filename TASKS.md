@@ -14,9 +14,11 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 ## Task Log
 
 Project-file workflow tracking: [Issue #24](https://github.com/penica/character_mcp/issues/24).
-- `[o]` Implement project configuration and `stage_project_inputs`. [Contract](docs/handoffs/project-job-files.md#stage-project-inputs)
+- `[x]` Implement project configuration and `stage_project_inputs`. [Contract](docs/handoffs/project-job-files.md#stage-project-inputs)
   - Inspected deployed discovery and verified all three Daisy back-trial input pins read-only. Add isolated fixture staging and prove source-packet interoperation before export.
-  - Native HTTP staging of copies of the three exact Daisy inputs produced three native crops and a contact sheet. Harden completed retry to verify the sealed packet after original inputs move and accept path-shaped Asset MCP IDs when mapped by the operator.
+  - Native HTTP staging of copies of the three exact Daisy inputs produced three native crops and a contact sheet. The integrated review verified completed retries after originals moved and supported path-shaped Asset MCP IDs in the operator map.
+  - Finishing notes: Native HTTP returned three native crops and a contact sheet from exact staged paths. All 113 stage milestone tests passed on the host.
+  - Lesson learned: A sealed retry should verify the persisted packet and source provenance independently of mutable project inputs.
 - `[o]` Implement `export_job_results` and chat preview. [Contract](docs/handoffs/project-job-files.md#export-job-results)
   - The base stage tool passed focused public MCP tests and real HTTP fixture interoperation. Implement export on this integrated base and address the two recorded stage review fixes.
   - Final review requires role-scoped destinations, server-configured Markdown enablement, explicit verified destination hashes in receipts, and actual chat thumbnail geometry alongside the full-resolution project path.

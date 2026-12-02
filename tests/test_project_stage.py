@@ -217,6 +217,11 @@ class ProjectStageTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
             ):
                 retry = await self.call(session, {**write, "inputs": changed})
                 self.assertEqual(retry["blockers"][0]["code"], "plan_mismatch")
+            seal = self.job / completed["packet_path"] / ".seal.json"
+            original_seal = seal.read_bytes()
+            seal.write_bytes(b"{}")
+            self.assertEqual((await self.call(session, write))["blockers"][0]["code"], "packet_unverified")
+            seal.write_bytes(original_seal)
             evidence = self.job / completed["evidence"]["path"]
             evidence.write_bytes(evidence.read_bytes() + b" ")
             corrupted = await self.call(session, write)
