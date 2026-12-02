@@ -12,8 +12,12 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
-- `[]` Implement manifest-backed `prepare_candidates` for MCP and CLI. [Issue #18](https://github.com/penica/character_mcp/issues/18) · [Implementation plan](docs/handoffs/prepare-candidates.md)
+- `[o]` Implement manifest-backed `prepare_candidates` for MCP and CLI. [Issue #18](https://github.com/penica/character_mcp/issues/18) · [Implementation plan](docs/handoffs/prepare-candidates.md)
   - Reuse the Daisy core in a standalone module. Preserve archived and approved data, bind apply and resume to the reviewed timestamp and digest, verify disposable fixtures, and document the workflow.
+  - Milestone 1 adopts the common plan/write interface while retaining a distinct resume action.
+- `[o]` Implement immutable `prepare_approval_set` packets. [Issue #20](https://github.com/penica/character_mcp/issues/20) · [Contract](docs/handoffs/asset-lifecycle.md#approval-packet)
+- `[]` Integrate and verify both asset lifecycle milestone 1 tools. [Acceptance](docs/handoffs/asset-lifecycle.md#milestone-1-acceptance)
+- `[]` Implement `publish_approved_set` after milestone 1 packet format is stable. [Issue #21](https://github.com/penica/character_mcp/issues/21) · [Contract](docs/handoffs/asset-lifecycle.md#milestone-2)
 - `[x]` Implement source packet and common artifact I/O. [Issue #13](https://github.com/penica/character_mcp/issues/13) · [Approved contract](docs/handoffs/daisy-artifact-packets.md#source-inventory-native-crops-and-observations)
   - Finishing notes: Verified ten focused tests, including exact decoded crops and sealed packet publication.
   - Lesson learned: Record encoded and decoded identity separately for indexed sources.
