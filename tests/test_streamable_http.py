@@ -1,7 +1,10 @@
 """Exercise the server's command-line entry point with a real MCP client."""
 
 import asyncio
+from base64 import b64decode
 from contextlib import asynccontextmanager
+from io import BytesIO
+import json
 from pathlib import Path
 import socket
 import subprocess
@@ -15,6 +18,27 @@ from mcp.client.streamable_http import streamable_http_client
 from PIL import Image
 
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
+ROOT_TOOLS = {"protected_edit", "align_reference", "review_images"}
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_invalid_configuration(self):
+        with TemporaryDirectory() as directory:
+            for arguments, expected in (
+                (["--comfy-url", "http://127.0.0.1:1"], "--comfy-url requires --edit-root"),
+                (["--edit-root", str(Path(directory) / "missing")], "--edit-root must be"),
+                (["--edit-root", directory, "--comfy-url", "http://example.com:1"], "--comfy-url:"),
+                (["--edit-root", directory, "--comfy-url", "http://[::1"], "--comfy-url:"),
+                (["--port", "65536"], "--port must be"),
+            ):
+                with self.subTest(arguments=arguments):
+                    result = subprocess.run(
+                        [sys.executable, str(SERVER), *arguments],
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(expected, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
 
 
 class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
@@ -49,6 +73,55 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
         async with self.session() as session:
             self.assertEqual((await session.list_tools()).tools, [])
 
+    async def test_alignment_review_and_comfy_status(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGBA", (400, 200), (10, 20, 30, 255)).save(root / "source.png")
+            async with self.session("--edit-root", directory, "--comfy-url", "http://127.0.0.1:1") as session:
+                tools = (await session.list_tools()).tools
+                self.assertCountEqual([tool.name for tool in tools], ROOT_TOOLS | {"comfy_generate"})
+
+                alignment = await session.call_tool("align_reference", {
+                    "source_path": "source.png",
+                    "target_width": 400,
+                    "target_height": 200,
+                    "landmarks": [
+                        {"source": [0, 0], "target": [2, 0]},
+                        {"source": [399, 0], "target": [401, 0]},
+                    ],
+                })
+                self.assertFalse(alignment.is_error, alignment)
+                aligned = alignment.structured_content
+                self.assertEqual(aligned["status"], "aligned")
+                self.assertEqual(aligned["transform"], [[1, 0, 2], [0, 1, 0]])
+                self.assertEqual(aligned["landmark_residuals"], [0, 0])
+
+                review = await session.call_tool("review_images", {
+                    "base_path": "source.png",
+                    "result_path": aligned["output_path"],
+                })
+                self.assertFalse(review.is_error, review)
+                evidence = review.structured_content
+                self.assertEqual(evidence["verification"]["changed_pixels"], 400)
+                artifacts = evidence["artifacts"]
+                self.assertEqual(json.loads((root / artifacts["evidence_path"]).read_text()), evidence)
+                preview = review.content[1]
+                self.assertEqual((preview.type, preview.mime_type), ("image", "image/png"))
+                with (
+                    Image.open(BytesIO(b64decode(preview.data))) as thumbnail,
+                    Image.open(root / artifacts["comparison"]["path"]) as full,
+                ):
+                    self.assertEqual(full.size, (808, 224))
+                    self.assertEqual(thumbnail.size, (512, 142))
+
+                key = "12345678-1234-4234-8234-123456789abc"
+                status = await session.call_tool("comfy_generate", {
+                    "action": "status", "submission_key": key,
+                })
+                self.assertFalse(status.is_error, status)
+                self.assertEqual(status.structured_content["status"], "unknown")
+                self.assertEqual(status.structured_content["submission_key"], key)
+
     async def test_protected_edit(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -67,8 +140,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             Image.new("L", base.size, 128).save(root / "nonbinary.png")
 
             async with self.session("--edit-root", directory) as session:
-                self.assertEqual([tool.name for tool in (await session.list_tools()).tools],
-                                 ["protected_edit"])
+                self.assertCountEqual([tool.name for tool in (await session.list_tools()).tools],
+                                      ROOT_TOOLS)
 
                 async def call(**overrides):
                     arguments = dict(stage="preview", base_path="base.png", mask_path="mask.png",

@@ -10,5 +10,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Loopback endpoint at `http://127.0.0.1:8765/mcp` with a configurable port.
 - Contribution, conduct, security, and release policies.
 - Opt-in protected PNG editing with a review overlay, exact-input review ID, and protected-pixel verification.
+- Opt-in landmark-based reference alignment and same-scale comparison with alpha-aware pixel evidence.
+- Opt-in local ComfyUI generation with a bundled solid-color workflow, idempotent submission, and retained provenance.
 
-The initial server advertises zero tools.
+The default server configuration advertises zero tools.

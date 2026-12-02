@@ -20,13 +20,18 @@ class AlignmentTest(unittest.TestCase):
         self.source = self.root / "source.png"
         Image.new("RGB", (4, 3), (10, 20, 30)).save(self.source)
         mcp = MCPServer("Alignment test")
-        decorate = mcp.tool()
+        tool = mcp.tool
 
-        def capture(function):
-            self.align_reference = function
-            return decorate(function)
+        def capture(**kwargs):
+            decorate = tool(**kwargs)
 
-        with patch.object(mcp, "tool", return_value=capture):
+            def register(function):
+                self.align_reference = function
+                return decorate(function)
+
+            return register
+
+        with patch.object(mcp, "tool", side_effect=capture):
             register_alignment(mcp, self.root)
         self.assertEqual(self.align_reference.__name__, "align_reference")
 

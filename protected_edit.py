@@ -13,6 +13,7 @@ from typing import Literal
 from uuid import uuid4
 
 from mcp.server.mcpserver import Image as MCPImage
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageChops
 
@@ -20,10 +21,18 @@ MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 8_000_000
 
 
+class ExpectedJobError(ValueError):
+    """A job failure with an authored, client-safe recovery message."""
+
+
+class ActionableToolError(ToolError, ValueError):
+    """Expose expected failures through MCP and preserve direct-call compatibility."""
+
+
 def load_png(root, name, modes):
     parts = name.split("/")
     if any(part in {"", ".", ".."} or "\\" in part or "\0" in part for part in parts):
-        raise ValueError("Supply a root-relative PNG path without traversal.")
+        raise ExpectedJobError("Supply a root-relative PNG path without traversal.")
     directories = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
         with ExitStack() as stack:
@@ -36,32 +45,32 @@ def load_png(root, name, modes):
             with os.fdopen(file_fd, "rb") as stream:
                 info = os.fstat(stream.fileno())
                 if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
-                    raise ValueError("Use a regular PNG file within the size limit.")
+                    raise ExpectedJobError("Use a regular PNG file within the size limit.")
                 raw = stream.read(MAX_BYTES + 1)
                 if len(raw) != info.st_size:
-                    raise ValueError("The PNG changed while reading. Retry with a stable source.")
+                    raise ExpectedJobError("The PNG changed while reading. Retry with a stable source.")
         if raw[24:25] != b"\x08":
-            raise ValueError("Use an 8-bit PNG.")
+            raise ExpectedJobError("Use an 8-bit PNG.")
         with Image.open(BytesIO(raw), formats=["PNG"]) as image:
             if (image.mode not in modes or image.width * image.height > MAX_PIXELS
                     or getattr(image, "n_frames", 1) != 1
                     or "transparency" in image.info):
-                raise ValueError("Use a single-frame PNG with the required mode and pixel limit.")
+                raise ExpectedJobError("Use a single-frame PNG with the required mode and pixel limit.")
             return image.copy(), sha256(raw).hexdigest()
     except (OSError, Image.DecompressionBombError) as exc:
-        raise ValueError("Use a readable PNG within the configured edit root, without symlinks.") from exc
+        raise ExpectedJobError("Use a readable PNG within the configured edit root, without symlinks.") from exc
 
 
 def load_mask(root, path, size):
     mask, digest = load_png(root, path, {"L"})
     if mask.size != size or any(mask.histogram()[1:255]):
-        raise ValueError("Use a native-size L-mode mask containing only 0 and 255.")
+        raise ExpectedJobError("Use a native-size L-mode mask containing only 0 and 255.")
     return mask, digest
 
 
 def outside_changes(base, result, editable):
     if base.mode != result.mode or base.size != result.size:
-        raise ValueError("Saved PNG geometry or mode changed. No result was published.")
+        raise ExpectedJobError("Saved PNG geometry or mode changed. Ask the operator to inspect verification before retrying.")
     channels = ImageChops.difference(base, result).split()
     changed = channels[0]
     for channel in channels[1:]:
@@ -90,7 +99,7 @@ def save_verified(root, base, result, editable):
             saved.load()
             count = outside_changes(base, saved, editable)
         if count:
-            raise ValueError("Protected pixels changed. No result was published.")
+            raise ExpectedJobError("Protected pixels changed. Ask the operator to inspect verification before retrying.")
         digest = sha256(path.read_bytes()).hexdigest()
         job_name = f"character-mcp-edit-{uuid4().hex}"
         destination = root / job_name
@@ -117,28 +126,31 @@ def register_protected_edit(mcp, root: Path):
     ) -> CallToolResult:
         """Preview a protected PNG edit, then apply after the owner reviews the overlay."""
         if (donor_path is None) == (color is None):
-            raise ValueError("Supply exactly one of donor_path or color.")
+            raise ActionableToolError("Supply exactly one of donor_path or color.")
         if color is not None:
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-                raise ValueError("Supply a solid color in #RRGGBB form.")
+                raise ActionableToolError("Supply a solid color in #RRGGBB form.")
             color = color.lower()
-        base, base_hash = load_png(root, base_path, {"RGB", "RGBA"})
-        editable, mask_hash = load_mask(root, mask_path, base.size)
-        excluded = None
-        hashes = {"base": base_hash, "mask": mask_hash}
-        if exclusions_path is not None:
-            excluded, hashes["exclusions"] = load_mask(root, exclusions_path, base.size)
-            editable = ImageChops.subtract(editable, excluded)
-        if not editable.getbbox():
-            raise ValueError("Supply a mask with editable pixels after exclusions.")
-        if donor_path is not None:
-            donor, hashes["donor"] = load_png(root, donor_path, {base.mode})
-            if donor.size != base.size or donor.info.get("icc_profile") != base.info.get("icc_profile"):
-                raise ValueError("Use an aligned donor with the base dimensions and ICC profile.")
-        else:
-            donor = Image.new("RGB", base.size, color)
-            if base.mode == "RGBA":
-                donor.putalpha(base.getchannel("A"))
+        try:
+            base, base_hash = load_png(root, base_path, {"RGB", "RGBA"})
+            editable, mask_hash = load_mask(root, mask_path, base.size)
+            excluded = None
+            hashes = {"base": base_hash, "mask": mask_hash}
+            if exclusions_path is not None:
+                excluded, hashes["exclusions"] = load_mask(root, exclusions_path, base.size)
+                editable = ImageChops.subtract(editable, excluded)
+            if not editable.getbbox():
+                raise ActionableToolError("Supply a mask with editable pixels after exclusions.")
+            if donor_path is not None:
+                donor, hashes["donor"] = load_png(root, donor_path, {base.mode})
+                if donor.size != base.size or donor.info.get("icc_profile") != base.info.get("icc_profile"):
+                    raise ActionableToolError("Use an aligned donor with the base dimensions and ICC profile.")
+            else:
+                donor = Image.new("RGB", base.size, color)
+                if base.mode == "RGBA":
+                    donor.putalpha(base.getchannel("A"))
+        except ExpectedJobError as exc:
+            raise ActionableToolError(str(exc)) from exc
         review = {"contract": 1, "inputs": hashes, "color": color}
         expected_id = sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
         metadata = {"review_id": expected_id, "input_sha256": hashes, "color": color}
@@ -148,13 +160,15 @@ def register_protected_edit(mcp, root: Path):
             blocks.append(preview_image(base, editable, excluded))
         else:
             if not confirmed or review_id != expected_id:
-                raise ValueError("Run a fresh preview and obtain owner confirmation before applying.")
+                raise ActionableToolError("Run a fresh preview and obtain owner confirmation before applying.")
             result = base.copy()
             result.paste(donor, mask=editable)
             try:
                 output, digest, count = save_verified(root, base, result, editable)
+            except ExpectedJobError as exc:
+                raise ActionableToolError(str(exc)) from exc
             except OSError as exc:
-                raise ValueError("Check free space and write access to the configured edit root.") from exc
+                raise ActionableToolError("Check free space and write access to the configured edit root.") from exc
             metadata.update(status="verified", confirmation="caller_attestation", output_path=output,
                             output_sha256=digest, changed_pixels_outside=count)
         return CallToolResult(

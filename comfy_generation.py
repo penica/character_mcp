@@ -15,7 +15,7 @@ from uuid import UUID
 
 from mcp.types import CallToolResult, TextContent
 
-from protected_edit import load_png
+from protected_edit import ActionableToolError, ExpectedJobError, load_png
 
 HTTP_TIMEOUT = 5
 JSON_LIMIT = 1024 * 1024
@@ -56,7 +56,7 @@ class ComfyHTTP:
             with connection.getresponse() as response:
                 if not 200 <= response.status < 300:
                     # http.client never follows redirects.
-                    raise ComfyResponseError(f"ComfyUI returned HTTP {response.status} for {path.split('?')[0]}.")
+                    raise ComfyResponseError(f"ComfyUI returned HTTP {response.status}.")
                 body = response.read(limit + 1)
                 if len(body) > limit:
                     raise ComfyResponseError("ComfyUI response exceeded the size limit.")
@@ -157,13 +157,13 @@ def download_output(client, job, record, history):
     node = outputs.get("2") if isinstance(outputs, dict) else None
     images = node.get("images") if isinstance(node, dict) else None
     if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
-        raise ValueError("Expected one PNG from the bundled SaveImage node.")
+        raise ExpectedJobError("Expected one PNG from the bundled SaveImage node.")
     image = images[0]
     filename = image.get("filename")
     if (image.get("type") != "output" or image.get("subfolder") != ""
             or not isinstance(filename, str)
             or not re.fullmatch(re.escape(job.name) + r"_[0-9]{5,}_\.png", filename)):
-        raise ValueError("ComfyUI reported a file outside this job's expected output.")
+        raise ExpectedJobError("ComfyUI reported a file outside this job's expected output.")
 
     query = urlencode({"filename": filename, "subfolder": "", "type": "output"})
     raw = client.request("/view?" + query, limit=PNG_LIMIT)
@@ -173,7 +173,7 @@ def download_output(client, job, record, history):
         saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
     settings = record["settings"]
     if saved.size != (settings["width"], settings["height"]):
-        raise ValueError("ComfyUI returned a PNG with unexpected dimensions.")
+        raise ExpectedJobError("ComfyUI returned a PNG with unexpected dimensions.")
     atomic_write(job / filename, raw)
     return {"path": f"{job.name}/{filename}", "sha256": digest}
 
@@ -198,7 +198,7 @@ def refresh(client, job, record):
     except ComfyResponseError as exc:
         return {**record, "status": "unavailable", "error": str(exc),
                 "recovery": "Check the configured ComfyUI service and poll status with the same key."}
-    except ValueError as exc:
+    except ExpectedJobError as exc:
         return {**record, "status": "output_error", "error": str(exc),
                 "recovery": "Check the recorded prompt's output on ComfyUI and poll status again."}
     return save_record(job, {**record, "status": "completed", "outputs": [output]})
@@ -209,21 +209,24 @@ def run_generation(client, root, action, key, settings):
     try:
         with locked_root(root) as root_fd:
             if job.is_symlink():
-                raise ValueError("Ask the operator to inspect the symlink at the job path.")
+                raise ExpectedJobError("Ask the operator to inspect the symlink at the job path.")
             if job.exists():
                 path = job / "job.json"
                 if path.is_symlink() or not path.is_file():
-                    raise ValueError("Ask the operator to inspect the job directory before retrying.")
-                record = json.loads(path.read_text(encoding="utf-8"))
+                    raise ExpectedJobError("Ask the operator to inspect the job directory before retrying.")
+                try:
+                    record = json.loads(path.read_text(encoding="utf-8"))
+                except (UnicodeError, json.JSONDecodeError) as exc:
+                    raise ExpectedJobError("Ask the operator to inspect the job record before retrying.") from exc
                 if action == "submit" and settings != record["settings"]:
-                    raise ValueError("Use the original settings or a new submission key.")
+                    raise ExpectedJobError("Use the original settings or a new submission key.")
                 return refresh(client, job, record)
             if action == "status":
                 return {"status": "unknown", "submission_key": key,
                         "recovery": "Check the submission key or submit a job with it."}
             return submit(client, root_fd, job, key, settings)
     except OSError as exc:
-        raise ValueError("Check job root access and free space, then retry with the same key.") from exc
+        raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
 
 
 def register_comfy(mcp, root, url):
@@ -244,18 +247,21 @@ def register_comfy(mcp, root, url):
         try:
             key = str(UUID(submission_key))
         except ValueError as exc:
-            raise ValueError("Supply a UUID submission key.") from exc
+            raise ActionableToolError("Supply a UUID submission key.") from exc
         if action == "status" and any(value is not None for value in (width, height, color)):
-            raise ValueError("Use the submission key alone to look up status.")
+            raise ActionableToolError("Use the submission key alone to look up status.")
         width = 64 if width is None else width
         height = 64 if height is None else height
         color = "#000000" if color is None else color
         if not 1 <= width <= 512 or not 1 <= height <= 512:
-            raise ValueError("Supply width and height from 1 to 512.")
+            raise ActionableToolError("Supply width and height from 1 to 512.")
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            raise ValueError("Supply a solid color in #RRGGBB form.")
+            raise ActionableToolError("Supply a solid color in #RRGGBB form.")
         settings = {"workflow_id": workflow_id, "width": width, "height": height, "color": color.lower()}
-        result = run_generation(client, root, action, key, settings)
+        try:
+            result = run_generation(client, root, action, key, settings)
+        except ExpectedJobError as exc:
+            raise ActionableToolError(str(exc)) from exc
         return CallToolResult(
             content=[TextContent(type="text", text=json.dumps(result))],
             structured_content=result,

@@ -1,10 +1,12 @@
 """Generate same-scale review sheets and exact PNG pixel evidence."""
 
+from io import BytesIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from mcp.server.mcpserver import Image as MCPImage
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageChops, ImageDraw
@@ -13,6 +15,7 @@ from pydantic import StrictInt
 from protected_edit import load_mask, load_png
 
 PANEL_LIMIT = 768
+PREVIEW_LIMIT = 512
 HEADER_HEIGHT = 24
 PANEL_GAP = 8
 MIN_LABEL_WIDTH = 52
@@ -87,6 +90,7 @@ def register_review(mcp, root: Path):
 
         Crop boxes use native pixels with exclusive right and bottom edges and must fit
         both images. White mask pixels permit changes, and the mask fits the base.
+        The response includes a reduced comparison preview and paths to the saved artifacts.
         """
         mask = None
         try:
@@ -118,8 +122,14 @@ def register_review(mcp, root: Path):
             with TemporaryDirectory(prefix=".character-mcp-", dir=root) as temporary:
                 staged = Path(temporary) / job_name
                 staged.mkdir(mode=0o700)
-                comparison = save_pair(base, result, staged / "comparison.png")
+                comparison_path = staged / "comparison.png"
+                comparison = save_pair(base, result, comparison_path)
                 comparison["path"] = f"{job_name}/comparison.png"
+                with Image.open(comparison_path) as preview:
+                    preview.thumbnail((PREVIEW_LIMIT, PREVIEW_LIMIT), Image.Resampling.LANCZOS)
+                    buffer = BytesIO()
+                    preview.save(buffer, format="PNG")
+                preview_content = MCPImage(data=buffer.getvalue(), format="png").to_image_content()
                 crops = []
                 for index, box in enumerate(crop_boxes or (), start=1):
                     name = f"crop-{index}.png"
@@ -143,6 +153,6 @@ def register_review(mcp, root: Path):
             raise ToolError("Check free space and write access to the configured review root.") from exc
 
         return CallToolResult(
-            content=[TextContent(type="text", text=report)],
+            content=[TextContent(type="text", text=report), preview_content],
             structured_content=evidence,
         )

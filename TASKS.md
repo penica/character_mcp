@@ -13,20 +13,39 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## Task Log
 
-- `[o]` Plan the first four tools. [Issue #1](https://github.com/penica/character_mcp/issues/1)
+- `[x]` Plan the first four tools. [Issue #1](https://github.com/penica/character_mcp/issues/1)
   - Added an indexed Daisy handoff and a [draft plan](docs/first-four-tools.md) with scope, call behavior, acceptance checks, and open decisions.
   - Reviewed all four proposals and resolved the first tool’s preview confirmation, file scope, and acceptance criteria. Specified the review, alignment, and ComfyUI contracts and acceptance criteria. Maintainer authorized up to three parallel coding tasks.
-- `[o]` Implement protected editing and verification. [Approved implementation contract](docs/first-four-tools.md#1-protected-editing-and-verification)
+  - Finishing notes: Recorded an implementation contract and synthetic acceptance checks for each tool before dispatch.
+  - Lesson learned: Settling the shared job-root and output contract let the coders work independently.
+- `[x]` Implement protected editing and verification. [Approved implementation contract](docs/first-four-tools.md#1-protected-editing-and-verification)
   - Objective: complete a protected edit and pixel check in one application call after owner review of the preview.
   - Scope: opt-in, root-relative PNG editing with an exact-input review ID, binary masks and exclusions, solid color or aligned donor, and verified output in a fresh job directory.
   - Acceptance: exercise both edit modes, exclusions and alpha, stale review and invalid paths, source immutability, and failure without published output. Verify the MCP entry point.
-  - Implemented the opt-in tool and ran Ruff plus three passing local tests, including the two-stage Streamable HTTP call and the protected-alpha publication gate. Next step is GitHub validation and review.
-- `[o]` Implement reference alignment and resizing. [Implementation contract](docs/first-four-tools.md#2-reference-alignment-and-resizing)
+  - Implemented the opt-in tool and ran Ruff plus three passing local tests, including the two-stage Streamable HTTP call and the protected-alpha publication gate. Finishing notes: Independently revalidated discovery, preview, stale-review recovery, and application through Streamable HTTP.
+  - Lesson learned: Exact-input review IDs and a fresh output directory keep confirmation tied to its source bytes.
+- `[x]` Implement reference alignment and resizing. [Implementation contract](docs/first-four-tools.md#2-reference-alignment-and-resizing)
   - Implement the repository-owned tool module and synthetic acceptance tests on a dedicated branch and worktree. Coordinator will verify MCP integration.
-- `[o]` Implement local ComfyUI generation. [Implementation contract](docs/first-four-tools.md#3-local-comfyui-generation)
+  - Delegated on `feat/1-reference-alignment`. Reviewed the implementation and independently verified all five focused tests.
+  - Finishing notes: Verified structured transform and PNG provenance over Streamable HTTP.
+  - Lesson learned: Pixel-center transforms need an explicit conversion to Pillow’s corner-coordinate sampling.
+- `[x]` Implement local ComfyUI generation. [Implementation contract](docs/first-four-tools.md#3-local-comfyui-generation)
   - Implement the repository-owned tool module and synthetic acceptance tests on a dedicated branch and worktree. Coordinator will verify MCP integration.
-- `[o]` Implement review images and evidence. [Implementation contract](docs/first-four-tools.md#4-review-images-and-evidence)
+  - Delegated on `feat/1-comfy-generation`. Reviewed the implementation and independently verified nine focused tests plus a real 8×6 ComfyUI PNG, exact color, output hash, and retry behavior.
+  - Finishing notes: Verified opt-in registration and status over Streamable HTTP.
+  - Lesson learned: Persist the submission record before the POST so an ambiguous response cannot trigger a duplicate job.
+- `[x]` Implement review images and evidence. [Implementation contract](docs/first-four-tools.md#4-review-images-and-evidence)
   - Implement the repository-owned tool module and synthetic acceptance tests on a dedicated branch and worktree. Coordinator will verify MCP integration.
+  - Delegated on `feat/1-review-images`. Reviewed the implementation and independently verified all five focused tests.
+  - Finishing notes: Verified inline preview, evidence, and artifact paths through Streamable HTTP.
+  - Lesson learned: Small inline previews spare the caller a file fetch while retaining full-size evidence on disk.
+- `[x]` Return actionable errors from the first tools.
+  - Reviewed the dedicated coder's changes and independently verified stale review, invalid landmarks, malformed UUID, and redaction of unexpected details.
+  - Finishing notes: The combined suite passed 25 tests and Ruff.
+  - Lesson learned: The MCP SDK masks ordinary exceptions. Expose only authored recovery messages at the tool boundary.
+- `[o]` Review and integrate the four-tool release branch. [Issue #1](https://github.com/penica/character_mcp/issues/1)
+  - Reviewed and integrated coding-agent changes. Local Ruff, 25 tests, and synthetic live ComfyUI acceptance passed.
+  - Next step: verify GitHub CI and obtain merge review. Live service rollout is separate.
 - `[x]` Establish repository task tracking.
   - Added the task log and documented status transitions and required notes in `AGENTS.md`.
   - Finishing notes: Verified that both files use the exact same four markers.
