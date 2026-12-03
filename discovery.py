@@ -28,6 +28,9 @@ WORKFLOW_GUIDES = {
     SKILL_NAME if path == "SKILL.md" else f"{SKILL_NAME}/{path}": f"skills/{SKILL_NAME}/{path}"
     for path in SKILL_FILES
 }
+PROJECT_OWNER_TOOLS = (
+    "discover_project_reviews", "plan_publication_intent", "record_project_owner_decision", "get_project_owner_decision",
+)
 Environment = Literal["production", "validation"]
 PathBase = Literal["job_root", "project_root"]
 LifecycleBase = Literal["job_root", "project_root", "release_root", "review_packet"]
@@ -102,26 +105,39 @@ class ValidationEntry(TypedDict):
     call: ToolCall | None
 
 
+class CompactValidationEntry(TypedDict):
+    available: bool
+    connection_scope: Literal["separate"] | None
+    connection: ValidationConnection | None
+    call: ToolCall | None
+    reason: str | None
+
+
 class ContextResult(TypedDict):
     server_version: str
     contract_version: str
-    environment: Environment
-    project_id: str | None
-    job_id: str | None
     binding: Binding
-    path_bases: dict[str, PathBase | PathConvention | None]
-    authorized_destinations: Destinations | None
-    destinations: DestinationContext
-    generation_workflows: list[str]
-    workflows: dict[str, Workflow]
-    tools: list[str]
-    tool_schema_sha256: str
-    policies: PublicPolicies
-    guide_calls: dict[str, ToolCall]
-    guides: dict[str, Guide]
-    validation: ValidationEntry
-    capabilities: dict[str, dict[str, object]]
-    job_retention: dict[str, object]
+    path_bases: dict[str, LifecycleBase | PathConvention | None]
+    validation: ValidationEntry | CompactValidationEntry
+    # Fields specific to the default full response.
+    environment: NotRequired[Environment]
+    project_id: NotRequired[str | None]
+    job_id: NotRequired[str | None]
+    authorized_destinations: NotRequired[Destinations | None]
+    destinations: NotRequired[DestinationContext]
+    generation_workflows: list[str] | dict[str, str]
+    workflows: NotRequired[dict[str, Workflow]]
+    tools: NotRequired[list[str]]
+    tool_schema_sha256: NotRequired[str]
+    policies: NotRequired[PublicPolicies]
+    guide_calls: NotRequired[dict[str, ToolCall]]
+    guides: NotRequired[dict[str, Guide]]
+    capabilities: NotRequired[dict[str, dict[str, object]]]
+    job_retention: NotRequired[dict[str, object]]
+    # Fields specific to the compact response.
+    detail: NotRequired[Literal["compact"]]
+    enabled_operations: NotRequired[list[str]]
+    first_call: NotRequired[ToolCall]
 
 
 class GuideResult(TypedDict):
@@ -163,10 +179,115 @@ def register_discovery(
     validation_url: str | None, lifecycle_project_root: bool, r02_validation: bool = False, r03_validation: bool = False,
 ):
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
-    async def get_context() -> ContextResult:
-        """Call first to discover the binding, path bases, tools, guides, and validation entry."""
+    async def get_context(detail: Literal["full", "compact"] = "full") -> ContextResult:
+        """Call first to discover the binding, path bases, tools, guides, and validation entry.
+
+        Use detail="compact" for routing only.
+        """
         inventory = await mcp.list_tools()
         tools = sorted(tool.name for tool in inventory)
+        job_base = "job_root" if has_job_root else None
+        project_base = "project_root" if config is not None else None
+        lifecycle_base = project_base if lifecycle_project_root else job_base
+        project_id = config.project_id if config else None
+        job_id = config.job_id if config else None
+        review_packet = "<candidates_path>/_For_Approval/<release_version>/<selection_id>"
+        validation_call = {"name": "open_validation_run", "arguments": {}} if validation_url else None
+        enabled_workflows = workflows if "comfy_generate" in tools else []
+        path_bases: dict[str, PathBase | PathConvention | None] = {
+            "job_paths": job_base,
+            "project_paths": project_base,
+            "stage_project_inputs.source": project_base,
+            "stage_project_inputs.destination": job_base if config else None,
+            "record_edit.output": job_base if config else None,
+            "record_edit.references.job": job_base if config else None,
+            "record_edit.references.project": project_base,
+            "export_job_results.source": job_base if config else None,
+            "export_job_results.destination": project_base,
+            "inspect_file.job": job_base if config else None,
+            "inspect_file.project": project_base,
+            "analyze_image_region": job_base,
+            "select_native_feature": job_base,
+            "review_images": job_base,
+            "prepare_candidates": job_base,
+            "prepare_donor": job_base,
+            "normalize_image_color": job_base,
+            "prepare_candidates.with_project_id": project_base,
+            "prepare_approval_set": lifecycle_base,
+            "publish_approved_set": lifecycle_base,
+            "prepare_approval_set.with_project_id": project_base if config and config.allow_project_lifecycle else None,
+            "publish_approved_set.with_project_id": project_base if config and config.allow_project_lifecycle else None,
+            **{name: project_base for name in PROJECT_OWNER_TOOLS if name in tools},
+            "job_relative": {
+                "base": job_base,
+                "description": "Relative to the job root when the corresponding tool uses job_root.",
+                "consumers": [
+                    "align_reference", "analyze_image_region", "artifact_source_packet", "artifact_stage_packet",
+                    "artifact_verify_replay", "build_edit_mask", "comfy_generate",
+                    "export_job_results", "prepare_approval_set", "prepare_candidates", "prepare_donor",
+                    "normalize_image_color", "protected_edit", "publish_approved_set", "review_images", "select_native_feature",
+                ],
+            },
+            "project_relative": {
+                "base": project_base,
+                "description": "Relative to the bound project root when the corresponding tool uses project_root.",
+                "consumers": [
+                    "stage_project_inputs", "export_job_results", "prepare_candidates",
+                    "prepare_approval_set", "publish_approved_set",
+                    *(name for name in PROJECT_OWNER_TOOLS if name in tools),
+                ],
+            },
+            "release_relative": {
+                "base": "release_root" if lifecycle_base else None,
+                "description": "Relative to the supplied release directory, for example published member filenames.",
+                "consumers": ["prepare_candidates", "prepare_approval_set", "publish_approved_set"],
+            },
+            "review_packet_relative": {
+                "base": "review_packet" if lifecycle_base else None,
+                "description": "Relative to the directory containing REVIEW_MANIFEST.json, for sealed review files.",
+                "consumers": ["prepare_approval_set", "publish_approved_set"],
+            },
+        }
+        binding: Binding = {"project_id": project_id, "job_id": job_id, "environment": environment}
+        if detail == "compact":
+            operations = [*tools]
+            if config and config.revision_roots:
+                if "prepare_candidates" in tools:
+                    operations.append("prepare_candidates.with_project_id")
+                if config.allow_project_lifecycle:
+                    operations.extend(f"{tool}.with_project_id" for tool in (
+                        "prepare_approval_set", "publish_approved_set"
+                    ) if tool in tools)
+            compact_bases = {}
+            for name, convention in path_bases.items():
+                if isinstance(convention, dict):
+                    if convention["base"] and any(tool in tools for tool in convention["consumers"]):
+                        compact_bases[name] = convention["base"]
+                elif convention and (name in {"job_paths", "project_paths"} or name.split(".")[0] in tools):
+                    if not name.endswith(".with_project_id") or name in operations:
+                        compact_bases[name] = convention
+            return {
+                "detail": "compact",
+                "server_version": server_version,
+                "contract_version": CONTRACT_VERSION,
+                "binding": binding,
+                "path_bases": compact_bases,
+                "enabled_operations": sorted(operations),
+                "generation_workflows": {
+                    workflow: "connectivity_probe" if workflow == "solid_color" else "unchecked"
+                    for workflow in enabled_workflows
+                },
+                "first_call": {"name": "get_tool_guide", "arguments": {"tool_name": SKILL_NAME}},
+                "validation": {
+                    "available": validation_url is not None,
+                    "connection_scope": "separate" if validation_url else None,
+                    "connection": {"transport": "streamable-http", "url": validation_url} if validation_url else None,
+                    "call": validation_call,
+                    "reason": None if validation_url else (
+                        "No validation bootstrap is configured. Ask the operator for its Streamable HTTP URL."
+                    ),
+                },
+            }
         extra_guides = {"r02_validation"} if r02_validation else set()
         if r03_validation:
             extra_guides.add("r03_validation")
@@ -175,9 +296,6 @@ def register_discovery(
             name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
             for name in guide_names
         }
-        job_base = "job_root" if has_job_root else None
-        project_base = "project_root" if config is not None else None
-        lifecycle_base = project_base if lifecycle_project_root else job_base
         destinations = None if config is None else {
             "candidate_dirs": config.candidate_dirs,
             "qc_dirs": config.qc_dirs,
@@ -190,11 +308,6 @@ def register_discovery(
         )
         if destinations is not None:
             destinations.update(bundle_destinations)
-        project_id = config.project_id if config else None
-        job_id = config.job_id if config else None
-        review_packet = "<candidates_path>/_For_Approval/<release_version>/<selection_id>"
-        validation_call = {"name": "open_validation_run", "arguments": {}} if validation_url else None
-        enabled_workflows = workflows if "comfy_generate" in tools else []
         solid_enabled = "solid_color" in enabled_workflows
         qwen_enabled = "qwen_reference" in enabled_workflows
         return {
@@ -203,59 +316,8 @@ def register_discovery(
             "environment": environment,
             "project_id": project_id,
             "job_id": job_id,
-            "binding": {"project_id": project_id, "job_id": job_id, "environment": environment},
-            "path_bases": {
-                "job_paths": job_base,
-                "project_paths": project_base,
-                "stage_project_inputs.source": project_base,
-                "stage_project_inputs.destination": job_base if config else None,
-                "record_edit.output": job_base if config else None,
-                "record_edit.references.job": job_base if config else None,
-                "record_edit.references.project": project_base,
-                "export_job_results.source": job_base if config else None,
-                "export_job_results.destination": project_base,
-                "inspect_file.job": job_base if config else None,
-                "inspect_file.project": project_base,
-                "analyze_image_region": job_base,
-                "select_native_feature": job_base,
-                "review_images": job_base,
-                "prepare_candidates": job_base,
-                "prepare_donor": job_base,
-                "normalize_image_color": job_base,
-                "prepare_candidates.with_project_id": project_base,
-                "prepare_approval_set": lifecycle_base,
-                "publish_approved_set": lifecycle_base,
-                "prepare_approval_set.with_project_id": project_base if config and config.allow_project_lifecycle else None,
-                "publish_approved_set.with_project_id": project_base if config and config.allow_project_lifecycle else None,
-                "job_relative": {
-                    "base": job_base,
-                    "description": "Relative to the job root when the corresponding tool uses job_root.",
-                    "consumers": [
-                        "align_reference", "analyze_image_region", "artifact_source_packet", "artifact_stage_packet",
-                        "artifact_verify_replay", "build_edit_mask", "comfy_generate",
-                        "export_job_results", "prepare_approval_set", "prepare_candidates", "prepare_donor",
-                        "normalize_image_color", "protected_edit", "publish_approved_set", "review_images", "select_native_feature",
-                    ],
-                },
-                "project_relative": {
-                    "base": project_base,
-                    "description": "Relative to the bound project root when the corresponding tool uses project_root.",
-                    "consumers": [
-                        "stage_project_inputs", "export_job_results", "prepare_candidates",
-                        "prepare_approval_set", "publish_approved_set",
-                    ],
-                },
-                "release_relative": {
-                    "base": "release_root" if lifecycle_base else None,
-                    "description": "Relative to the supplied release directory, for example published member filenames.",
-                    "consumers": ["prepare_candidates", "prepare_approval_set", "publish_approved_set"],
-                },
-                "review_packet_relative": {
-                    "base": "review_packet" if lifecycle_base else None,
-                    "description": "Relative to the directory containing REVIEW_MANIFEST.json, for sealed review files.",
-                    "consumers": ["prepare_approval_set", "publish_approved_set"],
-                },
-            },
+            "binding": binding,
+            "path_bases": path_bases,
             "authorized_destinations": destinations,
             "destinations": {
                 "candidate_dirs": config.candidate_dirs if config else (),
@@ -328,6 +390,8 @@ def register_discovery(
         try:
             if tool_name in WORKFLOW_GUIDES:
                 markdown = read_packaged_file(REPO_ROOT, WORKFLOW_GUIDES[tool_name]).decode("utf-8")
+            elif tool_name in PROJECT_OWNER_TOOLS:
+                markdown = read_packaged_file(GUIDE_DIRECTORY, "project_owner_decision.md").decode("utf-8")
             elif re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool_name) and (
                 (tool_name != "r02_validation" or r02_validation)
                 and (tool_name != "r03_validation" or r03_validation)

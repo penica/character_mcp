@@ -10,6 +10,7 @@ from unittest.mock import patch
 import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from mcp.server.mcpserver.exceptions import ToolError
 
 from server import create_server
 from skill_catalog import MAX_FILE_BYTES, SKILL_NAME
@@ -60,6 +61,20 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
                     guide = await session.call_tool(call["name"], call["arguments"])
             self.assertEqual(guide.structured_content["markdown"], markdown)
             self.assertEqual(guide.content[0].text, markdown)
+
+    async def test_compact_unbound_and_invalid_detail(self):
+        server = create_server()
+        compact = (await server.call_tool("get_context", {"detail": "compact"})).structured_content
+        self.assertEqual(compact["enabled_operations"], ["get_context", "get_tool_guide"])
+        self.assertEqual(compact["path_bases"], {})
+        self.assertEqual(compact["generation_workflows"], {})
+        route = compact["validation"]
+        self.assertFalse(route["available"])
+        for field in ("connection_scope", "connection", "call"):
+            self.assertIsNone(route[field])
+        self.assertIn("Ask the operator", route["reason"])
+        with self.assertRaisesRegex(ToolError, "compact"):
+            await server.call_tool("get_context", {"detail": "unknown"})
 
     async def test_unbound_context_and_packaged_markdown(self):
         server = create_server()
@@ -253,6 +268,12 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
             context = (await production.call_tool("get_context", {})).structured_content
             self.assertEqual(context["path_bases"]["prepare_approval_set"], "job_root")
             self.assertEqual(context["path_bases"]["publish_approved_set"], "job_root")
+            compact = (await production.call_tool("get_context", {"detail": "compact"})).structured_content
+            self.assertIn("prepare_candidates.with_project_id", compact["enabled_operations"])
+            for tool in ("prepare_approval_set", "publish_approved_set"):
+                self.assertIn(tool, compact["enabled_operations"])
+                self.assertNotIn(f"{tool}.with_project_id", compact["enabled_operations"])
+                self.assertNotIn(f"{tool}.with_project_id", compact["path_bases"])
             with self.assertRaisesRegex(ValueError, "requires validation"):
                 create_server(job, project_config=binding, lifecycle_project_root=True)
 

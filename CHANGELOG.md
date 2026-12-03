@@ -6,6 +6,16 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Publish and supersede project releases using an exact pinned owner decision. Recover the same publication after an interrupted write or lost response.
+- Seal optional native overview strips with ordered panel evidence and publish the exact verified bytes to configured release or external destinations.
+
+- Add project-scoped sealed review discovery, read-only publication intent plans, and durable caller-attested owner decisions with explicit approval scopes.
+- Extend project governance with exact grants for Markdown sections, published registry transitions, historical path mappings, and targeted checksum updates. Controlled writes return document and receipt pins.
+- Add opt-in repository and release validation with scoped archive and derivative checks, pinned baseline comparison, and optional job reports.
+- Add opt-in compact `get_context` for binding, operation and path routing, with an exact guide call and separate disposable validation bootstrap instructions.
+- Seal an optional native PNG strip in approval packets with an ordered member subset and exact per-panel pixel verification.
+- Record immutable exported sets with exact member pins, image verification verdicts, owner scope, outstanding actions and portable evidence recovery.
+
 - Add an owner-attested continuation for existing disposable r03 HTTPS runs, with an exact coordinator apply handoff and a separate committed-apply evidence pass.
 
 - Add a Git-backed Codex marketplace for the canonical Character MCP skill and the existing production HTTPS connection. Document isolated installation, upgrades, and loopback development.

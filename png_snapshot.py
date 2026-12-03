@@ -144,13 +144,13 @@ def _header_fields(chunks):
 
 
 @contextmanager
-def decode_png(data: bytes):
+def decode_png(data: bytes, *, max_bytes=MAX_BYTES, max_pixels=MAX_PIXELS):
     """Yield the loaded Pillow image and encoded PNG declarations."""
-    if len(data) > MAX_BYTES:
-        raise InspectionError("oversize", f"Select a PNG within {MAX_BYTES} bytes or use mode=header or mode=hash.")
+    if len(data) > max_bytes:
+        raise InspectionError("oversize", f"Select a PNG within {max_bytes} bytes.")
     header = png_header(data)
-    if header["width"] * header["height"] > MAX_PIXELS:
-        raise InspectionError("oversize", f"Choose a PNG within {MAX_PIXELS} decoded pixels or use mode=header or mode=hash.")
+    if header["width"] * header["height"] > max_pixels:
+        raise InspectionError("oversize", f"Choose a PNG within {max_pixels} decoded pixels.")
     if header["animated"]:
         raise InspectionError("oversize", "Choose a single-frame PNG for decoded inspection.")
     try:

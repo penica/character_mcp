@@ -1,6 +1,6 @@
 # comfy_generate
 
-Use this tool only on an endpoint where generation is configured. `solid_color` is the default bundled workflow. `qwen_reference` requires explicit operator enablement and the matching ComfyUI nodes and models. Check the discovered `workflow_id` choices. The bundled workflows construct their own graphs. Callers cannot supply graphs, job IDs, output paths or node overrides.
+Use this tool only on an endpoint where generation is configured. `solid_color` is the default bundled connectivity probe. `qwen_reference` requires explicit operator enablement and the matching ComfyUI nodes and models. Check the discovered `workflow_id` choices. The bundled workflows construct their own graphs. Callers cannot supply graphs, job IDs, output paths or node overrides.
 
 For submit, generate a fresh UUID as `submission_key` for each new request. For `solid_color`, optional `width` and `height` range from 1 through 512 and default to 64. `color` defaults to black and must be `#RRGGBB`. Omit the Qwen fields. The UUID below is for a disposable fixture.
 

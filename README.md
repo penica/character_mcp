@@ -29,6 +29,7 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | `discover_artifacts` | Bound scope and optional authorized relative directory or exact mapped Asset ID. | Paged release members and declared scopes, candidate/QC/job listings, and verified file hashes. |
 | `inspect_file` | Bound root, relative PNG, JSON or Markdown path, and optional hash or native pixel region. | Byte pin, PNG header and color declarations, document content or exact PNG samples and a native image preview. |
 | [`normalize_image_color`](docs/mcp-guides/normalize_image_color.md) | Pinned job PNG and color reference, plus explicit sRGB assumptions for untagged inputs. | Read-only relabel or ICC conversion comparison and an optional verified job PNG. |
+| [`validate_project`](docs/mcp-guides/validate_project.md) | Exact bound project ID and granted repository or release scope. | Static findings, archive and derivative verification, and optional pinned job evidence. |
 | `stage_project_inputs` | Bound project and job IDs, ordered pinned project paths or mapped Asset MCP IDs. | A sealed job packet and verified job-relative input references. |
 | `record_edit` | Bound IDs, record version, and structured provenance with pinned evidence. | Reviewed write arguments or an immutable job record with a file pin. |
 | `export_job_results` | Bound IDs, job-relative outputs, and exact project-relative destinations. | A pinned export plan or verified batch receipt with an optional inline PNG preview. |
@@ -44,9 +45,9 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | `artifact_verify_replay` | Pinned masked-edit fixtures or a completed ComfyUI receipt. | File and pixel comparisons for replay, or receipt reconciliation evidence. |
 | `prepare_candidates` | An active release root, optional working folder, filename mappings or archive selectors, and `project_id` for a configured project. | Next-minor seed and archive plan, exact write or resume arguments, and a verified archive receipt. |
 | `prepare_approval_set` | An intended release version, exact owner-selected members and hashes, an optional PNG overview, and an optional authorized project ID. | An immutable review packet with a selection ID and version 1 review manifest pending owner review. |
-| `publish_approved_set` | A pinned review manifest, intended version, prior manifest pin for supersession, and optional authorized project ID. Writes require an attestation for the exact publication review digest. | A publication plan or verified active manifest, archive evidence, and receipt. |
+| `publish_approved_set` | A pinned review manifest, intended version, prior manifest pin for supersession, and optional authorized project ID. Writes require a pinned project decision or inline caller attestation for the exact publication review. | A publication plan or verified active manifest, archive evidence, and receipt. |
 
-Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default workflow generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow.
+Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default `solid_color` workflow is a connectivity probe that generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow.
 
 ```bash
 .venv/bin/python server.py --edit-root /path/to/job-root --comfy-url http://127.0.0.1:8188 --enable-qwen-reference
@@ -94,7 +95,7 @@ After a successful stage, replaying the exact original write arguments verifies 
 
 ### Discover artifacts in a bound project or job
 
-Use `get_context` to see which scopes the binding exposes. Call `discover_artifacts` with an exact release root, a configured candidate or QC directory or descendant, a job directory, or an exact mapped Asset ID. Use the returned path and hash to inspect or stage the file. [Discovery scopes, limits, and fixture calls](docs/mcp-guides/discover_artifacts.md)
+Use [compact discovery](docs/mcp-guides/get_context.md#compact-discovery) for the binding and enabled operations. Use `get_context({})` to see which scopes the binding exposes. Call `discover_artifacts` with an exact release root, a configured candidate or QC directory or descendant, a job directory, or an exact mapped Asset ID. Use the returned path and hash to inspect or stage the file. [Discovery scopes, limits, and fixture calls](docs/mcp-guides/discover_artifacts.md)
 
 ### Inspect a bound file
 
@@ -143,7 +144,7 @@ With an operator-configured `evidence_bundles` policy, `export_job_results` can 
 
 ### Record scoped project governance
 
-An operator binding can opt in to `govern_project` with exact targets, working evidence paths, and registry row grants. Use a read-only plan to review candidate or QC registration, development status, decision entries, or working registry limitations before applying the pinned change. [Operator grants, disposable fixture, and recovery](docs/mcp-guides/govern_project.md)
+An operator binding can opt in to `govern_project` with exact targets, working evidence paths, and registry row grants. Review an exact plan before registering evidence, creating Markdown, updating an authorized section, appending a decision, recording a published registry transition or historical mapping, or updating a targeted checksum entry. [Operator grants, disposable fixture, and recovery](docs/mcp-guides/govern_project.md)
 
 ### Plan and write artifact packets
 
@@ -164,6 +165,8 @@ For a configured project, pass the bound `project_id`, an exact configured `revi
 For `publish_approved_set`, plan without attestation first. Show the owner the sealed packet and exact publication review, including destinations, archive and retirements. Obtain approval for `publication_review_sha256`, repeat the plan with the caller-attested decision, then send the entire returned `write_arguments`. If interrupted, retry that exact object with the original prior manifest pin. The manifest switch commits the release. A reader that started on an older manifest can finish with verified open handles, resolve the exact pinned archive, or restart the whole read. Use a local filesystem that supports advisory locking, exclusive creation, atomic same-directory replacement, and file and directory sync. [Publication JSON and interrupted write recovery](skills/character-protected-edit/references/asset-lifecycle.md#publish-the-approved-set)
 
 For project-relative approval and publication, set `"allow_project_lifecycle": true` in the operator's project config and pass the bound `project_id` to both tools. Grant access to that endpoint only to callers authorized for lifecycle operations. Use a release from `revision_roots` and a working directory from `candidate_dirs`. Review the exact file and SHA-256 from the verified export receipt. Requests without `project_id` keep the endpoint's default path base, which is the job root on the standard server. [Project lifecycle example and path restrictions](skills/character-protected-edit/references/asset-lifecycle.md#review-and-publish-a-configured-project)
+
+With that lifecycle grant, use `discover_project_reviews` to reopen a sealed project selection, `plan_publication_intent` to preflight its exact destinations, and `record_project_owner_decision` after the owner responds. `get_project_owner_decision` recovers the durable record by request ID. Pass the pinned `decision_ref` to `publish_approved_set` and save its exact write arguments for recovery. [Project review and owner decision guide](docs/mcp-guides/project_owner_decision.md)
 
 For project filename rules and migrated journals, see the [publication guide](docs/mcp-guides/publish_approved_set.md). For a declared overview outside the release directory, configure its exact project-relative path and SHA-256 for that release. [External overview setup and calls](docs/mcp-guides/publish_approved_set.md#external-overview-on-a-configured-project)
 

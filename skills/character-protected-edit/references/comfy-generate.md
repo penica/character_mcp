@@ -1,6 +1,6 @@
 # Local ComfyUI generation
 
-Use `comfy_generate` for the bundled `solid_color` workflow or the opt-in [reference-guided workflow](#reference-guided-generation). For solid color, call with `action: "submit"` and a UUID `submission_key` for the intended job. Optional settings are `workflow_id` (defaults to `solid_color`), integer `width` and `height` (1–512 each, default 64), and `color` (`#RRGGBB`, default `#000000`). Keep the exact key and settings for any submit retry.
+Use `comfy_generate` for the bundled `solid_color` connectivity probe or the opt-in [reference-guided workflow](#reference-guided-generation). For solid color, call with `action: "submit"` and a UUID `submission_key` for the intended job. Optional settings are `workflow_id` (defaults to `solid_color`), integer `width` and `height` (1–512 each, default 64), and `color` (`#RRGGBB`, default `#000000`). Keep the exact key and settings for any submit retry.
 
 Poll or recover a timed-out submit with `action: "status"` and the same `submission_key` alone. Use the response to decide the next action.
 

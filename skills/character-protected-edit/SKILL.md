@@ -18,7 +18,7 @@ Read the reference for the requested outcome. Add a tool call only when the job 
 | Inspect native samples, metadata or a region difference | Load `inspect_file` or `analyze_image_region` with `get_tool_guide`. |
 | Place a native crop or align a reference using landmarks | [`align_reference`](references/align-reference.md) |
 | Transfer a detail from a reference that is not yet aligned | [Align the reference](references/align-reference.md), check donor compatibility, then [preview and apply the edit](references/protected-edit.md) |
-| Generate a solid-color PNG or a reference-guided candidate using local ComfyUI | [`comfy_generate`](references/comfy-generate.md) |
+| Probe ComfyUI connectivity with `solid_color` or generate a reference-guided candidate | [`comfy_generate`](references/comfy-generate.md) |
 | Compare existing PNGs or collect requested visual evidence | [`review_images`](references/review-images.md) |
 | Archive working files and seed the next minor candidate batch | [Configured project](references/asset-lifecycle.md#prepare-a-configured-project-batch) or [standalone edit root](references/asset-lifecycle.md#prepare-the-next-working-batch) with `prepare_candidates` |
 | Seal the owner's exact selection for review | [`prepare_approval_set`](references/asset-lifecycle.md#seal-the-exact-selection) |
@@ -32,8 +32,17 @@ Report the outcome, root-relative artifacts and relevant hashes, technical verif
 
 ## Compatibility and migration
 
-Start with `get_context` and check `tools/list` for the bound endpoint before
-using an optional field. Older endpoints support the original protected
+Start with `get_context({"detail":"compact"})` on endpoints that advertise the
+option. Use the exact binding and check `enabled_operations` for the tool and
+any project-scoped variant. Fetch tool details with
+`get_tool_guide({"tool_name":"<tool name>"})` and use full `get_context({})`
+for destination grants and limits. Check `tools/list` for available inputs.
+
+For disposable validation, use a separate Streamable HTTP MCP connection to
+`validation.connection.url`. Initialize it and send `validation.call`
+(`open_validation_run({})`). Initialize another connection to the returned
+`endpoint` and send its `first_call`. If routing is unavailable or unreachable,
+ask the operator for a bootstrap URL reachable from your client. Older endpoints support the original protected
 preview/apply and comparison calls. Use the same reviewed arguments and
 owner decision for an existing transaction. For a new durable workflow,
 preview with `save_review_receipt`, obtain the owner's decision for that

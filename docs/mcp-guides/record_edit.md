@@ -46,6 +46,47 @@ Example draft call with the IDs used in the disposable bundle tests.
 
 A retry with the exact write arguments verifies the existing record in place, even if a historical input has since moved. A different record at the same version returns `version_conflict` with the actual SHA-256. A changed predecessor, evidence pin, or plan blocks a new write. Restore the reviewed bytes or make a fresh plan from the appropriate predecessor. If storage is interrupted, retry the same write arguments. A job lock serializes cooperating record writers.
 
+## Record an exported set
+
+After exporting and reopening the exact project files, supply the exported-set
+form of `provenance`. It uses the same numbered envelope, plan/write flow,
+and `previous_sha256` link as the single-image form.
+
+| Field | Contract |
+| --- | --- |
+| `phase` | Always `exported`. The server verifies that the referenced project files exist with the exact candidate bytes. |
+| `members` | Ordered list of 2–32 member objects. Each has a portable `member_id` unique within the set, ignoring case. Reuse an ID for the same logical member across revisions, including when its paths or hashes change. |
+| `members[].source` | Exact job or project pin for the source PNG, JPEG or WebP. |
+| `members[].candidate` | Exact job or project PNG pin. A carry-forward can use the same pin for its source and candidate. |
+| `members[].export` | Exact project PNG pin at a distinct path from the candidate and every other member export. Take the path and readback SHA-256 from the verified export. |
+| `members[].image_verification` | Caller-recorded independent image verdict of `pending`, `passed` or `failed`. For a decided verdict, supply a separate `verification_evidence` file pin for the check of this member. |
+| `aggregate_outcome` | Supply `failed` if any member failed, `pending` if any checks remain and none failed, or `passed` if every member passed. The server checks this against the member verdicts. |
+| `owner_scope` | The responsible `owner` and the `scope` of their review or responsibility, with an optional exact `evidence` pin. |
+| `outstanding_actions` | Ordered list of up to 32 entries with `action` and `instruction`. Use an empty list when there is no recorded follow-up. |
+| `bundle_refs` | Optional verified project evidence bundles, using the existing bundle ref shape. |
+
+The server reads every distinct file pin at plan time and before a new write.
+It decodes single-frame images within a total budget of 33,554,432 pixels,
+counted once per distinct image hash, alongside the normal encoded byte caps.
+The image verdict describes the caller's independent check. The server checks
+the evidence bytes and verifies the candidate/export match. The snapshot
+captures exported bytes, technical findings and owner scope. Applied edits,
+artistic decisions and publication authority have their own contracts.
+
+For a correction, keep the same record ID, increment the version and set
+`previous_sha256` from the last written `record_ref`. Send the full set with
+the same logical member IDs and fresh pins, verdicts and outstanding actions
+where applicable. A predecessor may use the single-image form. Read historical
+versions using their original ref, and reuse exact write arguments to recover
+a committed version. Inspect the exported set directly for its member pins
+and outstanding actions.
+
+Portable bundles can copy the record and include its member and predecessor
+dependencies. Automatic collection copies eligible job PNG and JSON files
+within the configured bundle budget. Project refs stay at their exact paths
+as readback dependencies. A bundled copy of the record retains the same
+bytes and may be reopened through the bundle index with the job offline.
+
 ## Ingest protected-edit receipts
 
 Copy the `review_receipt` value from receipt-backed `protected_edit` preview to

@@ -29,6 +29,12 @@ from artifact_io import (
     canonical_json,
     plan_sha256,
 )
+from native_overview import (
+    MAX_STRIP_BYTES,
+    NATIVE_OVERVIEW_NAME,
+    assemble_native_overview,
+    verify_native_overview,
+)
 from protected_edit import MAX_PIXELS, ActionableToolError
 
 VERSION = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", re.ASCII)
@@ -36,7 +42,8 @@ VERSION_TOKEN = re.compile(
     r"(?<![A-Za-z0-9])v\.?[0-9]+\.[0-9]+(?:\.[0-9]+)*(?![A-Za-z0-9]|\.[0-9])",
     re.ASCII | re.IGNORECASE,
 )
-PROTECTED = {"approved", "archive", "_for_approval"}
+OWNER_DECISION_DIR = "_Owner_Approval"
+PROTECTED = {"approved", "archive", "_for_approval", OWNER_DECISION_DIR.casefold()}
 APPROVED = {
     "approved", "approved_active", "active_approved", "approved_with_limitations",
     "approved_with_limitations_active", "active_approved_with_limitations",
@@ -223,7 +230,8 @@ def _validate_version_token(name, version, style):
 
 
 def _normalize(release_root, candidates_path, release_version, expected_member_ids, selection,
-               expected_current_manifest_sha256, overview, *, version_token="legacy"):
+               expected_current_manifest_sha256, overview, *, version_token="legacy",
+               native_overview_member_ids=None):
     release = [] if release_root == "." else _path_parts(release_root)
     working = (
         [*release, "Candidates"] if candidates_path is None else _path_parts(candidates_path)
@@ -277,7 +285,14 @@ def _normalize(release_root, candidates_path, release_version, expected_member_i
     for panel in panels:
         _validate_text(panel.label, "overview label", 120)
 
-    return {
+    if native_overview_member_ids is not None and (
+        not 1 <= len(native_overview_member_ids) <= MAX_PANELS
+        or len(set(native_overview_member_ids)) != len(native_overview_member_ids)
+        or not set(native_overview_member_ids).issubset(ids)
+    ):
+        raise ValueError(f"Use 1–{MAX_PANELS} unique selected member IDs in native_overview_member_ids.")
+
+    spec = {
         "release_root": "/".join(release) or ".",
         "candidates_path": "/".join(working),
         "release_version": release_version,
@@ -285,7 +300,10 @@ def _normalize(release_root, candidates_path, release_version, expected_member_i
         "selection": [row.model_dump() for row in selection],
         "expected_current_manifest_sha256": expected_current_manifest_sha256,
         "overview": [panel.model_dump() for panel in panels],
-    }, release, working
+    }
+    if native_overview_member_ids is not None:
+        spec["native_overview_member_ids"] = native_overview_member_ids
+    return spec, release, working
 
 
 def _render_overview(panels, member_files):
@@ -369,8 +387,29 @@ def _build_packet(root_fd, spec, release):
             "height": height,
             "sha256": sha256(data).hexdigest(),
         }
+    if "native_overview_member_ids" in spec:
+        by_id = {row["member_id"]: row for row in members}
+        panels = [(by_id[key], member_files[key]) for key in spec["native_overview_member_ids"]]
+        data = assemble_native_overview(panels)
+        if sum(map(len, files.values())) + len(data) > MAX_PACKET_BYTES:
+            raise ValueError("The native overview would exceed the review packet byte limit.")
+        manifest["native_overview"] = verify_native_overview(data, panels)
+        files[NATIVE_OVERVIEW_NAME] = data
     files[REVIEW_MANIFEST] = canonical_json(manifest)
     return manifest, files
+
+
+def _verify_native_packet(packet, manifest, member_ids):
+    overview = manifest["native_overview"]
+    by_id = {row["member_id"]: row for row in manifest["members"]}
+    panels = [
+        (by_id[key], _snapshot(packet, _path_parts(by_id[key]["review_copy_path"]),
+                               by_id[key]["sha256"], MAX_MEMBER_BYTES))
+        for key in member_ids
+    ]
+    data = _snapshot(packet, [NATIVE_OVERVIEW_NAME], overview["sha256"], MAX_STRIP_BYTES)
+    if canonical_json(verify_native_overview(data, panels)) != canonical_json(overview):
+        raise ValueError("The stored native overview evidence differs from its reopened panels.")
 
 
 @contextmanager
@@ -389,6 +428,8 @@ def _verify_completed(parent, selection_id, spec, digest):
     # Carry-forward proof repeats source path components. Bound the rest of the
     # manifest overhead per member, while allowing every supported source path.
     manifest_limit = 2 * len(canonical_json(spec)) + 2048 * len(spec["selection"])
+    if "native_overview_member_ids" in spec:
+        manifest_limit += 1024 * (1 + len(spec["native_overview_member_ids"]))
     try:
         with _directory(parent, [selection_id]) as packet:
             data = _snapshot(packet, [REVIEW_MANIFEST], digest, manifest_limit)
@@ -431,6 +472,12 @@ def _verify_completed(parent, selection_id, spec, digest):
             elif "overview" in manifest:
                 raise ValueError("The reviewed selection has no overview.")
 
+            if "native_overview_member_ids" in spec:
+                _verify_native_packet(packet, manifest, spec["native_overview_member_ids"])
+                entries.add(NATIVE_OVERVIEW_NAME)
+            elif "native_overview" in manifest:
+                raise ValueError("The reviewed selection has no native overview.")
+
             if _packet_entries(packet) != entries:
                 raise ValueError("The packet entries differ.")
     except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
@@ -451,7 +498,7 @@ def _completed_retry(work_fd, destination, selection_id, spec, digest):
     return None
 
 
-def _publish(parent, selection_id, files):
+def _publish(parent, selection_id, files, manifest, native_member_ids):
     entries = {*files, "members/"}
     _check_alias(parent, selection_id)
     if selection_id in os.listdir(parent):
@@ -474,6 +521,8 @@ def _publish(parent, selection_id, files):
                         stream.flush()
                         os.fsync(stream.fileno())
                 os.fsync(members)
+            if native_member_ids:
+                _verify_native_packet(pending, manifest, native_member_ids)
             os.fsync(pending)
         _verify_packet(parent, temporary, files, entries)
         try:
@@ -514,12 +563,17 @@ def register_prepare_approval_set(mcp, root: Path, *, config=None):
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: str | None = None,
         project_id: str | None = None,
+        native_overview_member_ids: list[str] | None = None,
     ) -> ApprovalSetResult:
         """Plan or seal an owner-review selection under the endpoint's default root.
 
         Supply project_id to use an operator-authorized project binding.
 
-        The optional labeled PNG overview is stored in the packet.
+        Use verified export_job_results member pins for project candidates.
+        Pass the sealed manifest pin to a read-only publish_approved_set plan.
+        The optional labeled PNG overview is stored in the packet. Supply
+        native_overview_member_ids to seal a separate horizontal, native-size
+        PNG with exact per-panel readback evidence in the manifest.
 
         Use the returned write_arguments to write the verified packet. Carry-forwards must
         match a member in the pinned active SET_MANIFEST.json. The packet awaits owner review.
@@ -531,6 +585,7 @@ def register_prepare_approval_set(mcp, root: Path, *, config=None):
             spec, release, working = _normalize(
                 release_root, candidates_path, release_version, expected_member_ids, selection,
                 expected_current_manifest_sha256, overview, version_token=None,
+                native_overview_member_ids=native_overview_member_ids,
             )
             if scope is not None:
                 authorize_working(scope, working)
@@ -558,7 +613,7 @@ def register_prepare_approval_set(mcp, root: Path, *, config=None):
                                 if expected_plan_sha256 != digest:
                                     raise ValueError("The plan changed. Run a fresh plan before writing.")
                                 with _checked_directory(work_fd, destination, create=True) as parent:
-                                    _publish(parent, selection_id, files)
+                                    _publish(parent, selection_id, files, manifest, native_overview_member_ids)
                             else:
                                 try:
                                     with _checked_directory(work_fd, destination) as parent:

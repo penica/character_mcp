@@ -1,5 +1,10 @@
 # publish_approved_set
 
+Project callers can also preflight and retain an exact scoped owner decision.
+The project intent checks original candidate bytes in addition to the sealed
+copies. Project publication checks those source pins under the write lock
+before the manifest switch. See the [project owner decision guide](project_owner_decision.md).
+
 Publish an owner-reviewed set under the endpoint's default lifecycle root as reported by `get_context.path_bases.publish_approved_set`. Publication switches SET_MANIFEST.json as its commit point. Use the read-only plan to show the owner the exact proposed publication before requesting approval.
 
 | publication_kind | Required besides release_root, review_manifest_path, review_manifest_sha256, release_version | Optional or inapplicable |
@@ -7,7 +12,71 @@ Publish an owner-reviewed set under the endpoint's default lifecycle root as rep
 | first | No active manifest at the release root | Omit expected_current_manifest_sha256 and prior_derived_pins. |
 | supersession | expected_current_manifest_sha256 from the current active manifest | prior_derived_pins when a legacy derivative lacks a file hash. |
 
-## Review and write
+## Publish with a pinned project decision
+
+Use the [project owner decision guide](project_owner_decision.md) to seal a
+selection, present the exact publication intent and record the actual owner
+instruction. Copy the complete `publication` object from the intent call into
+the top level of `publish_approved_set`. Add the same `project_id` and
+`release_root`, and the `decision_ref` returned by
+`record_project_owner_decision`. Omit `owner_approval`.
+
+For example, the first publication plan with a sealed native overview uses
+these arguments after substituting real pins and the sealed packet path.
+
+```json
+{
+  "project_id": "fixture",
+  "release_root": "Release",
+  "review_manifest_path": "<sealed v1.0 review manifest path>",
+  "review_manifest_sha256": "<sealed v1.0 review manifest SHA-256>",
+  "release_version": "v1.0",
+  "publication_kind": "first",
+  "derived_files": [{
+    "review_path": "NATIVE_OVERVIEW.png",
+    "published_path": "Previews/overview_v1.0.png",
+    "sha256": "<sealed native overview SHA-256>",
+    "role": "native overview"
+  }],
+  "decision_ref": {"request_id": "owner-first", "sha256": "<decision record SHA-256>"}
+}
+```
+
+For supersession to v1.1, seal a new packet and obtain a fresh decision for the
+supersession plan. Keep the grants for both external paths through archive and
+retirement. Include `prior_derived_pins` for historical derivatives whose
+manifest entries lack hashes.
+
+```json
+{
+  "project_id": "fixture",
+  "release_root": "Release",
+  "review_manifest_path": "<sealed v1.1 review manifest path>",
+  "review_manifest_sha256": "<sealed v1.1 review manifest SHA-256>",
+  "release_version": "v1.1",
+  "publication_kind": "supersession",
+  "expected_current_manifest_sha256": "<active v1.0 manifest SHA-256>",
+  "derived_files": [{
+    "review_path": "NATIVE_OVERVIEW.png",
+    "published_path": "Previews/overview_v1.1.png",
+    "sha256": "<sealed v1.1 native overview SHA-256>",
+    "role": "native overview"
+  }],
+  "decision_ref": {"request_id": "owner-v1-1", "sha256": "<new decision record SHA-256>"}
+}
+```
+
+Save the plan's `write_arguments` and submit them unchanged. A retry before
+the manifest switch rechecks the current effective policy, prior active
+manifest, original candidate files, sealed packet and derivative pins. A retry
+after the switch verifies the decision against the saved review and checks the
+active outputs and archive. Use the same write arguments after a lost response,
+including after a restart. The receipt includes `decision_ref`,
+`decision_attestation`, `publication_review` and its digest. The manifest
+records the decision under `approval` alongside `decision_ref`.
+Documentation updates follow publication separately.
+
+## Review and write with inline approval
 
 1. Call with `execution: "plan"` (the default) and omit `owner_approval` and `expected_plan_sha256`. Use the completed `prepare_approval_set` receipt for the review manifest path and SHA-256. The release version uses canonical `vX.Y`.
 2. Present the sealed packet, `publication_review` and `publication_review_sha256` to the owner. The review binds the route and release root, the version and kind, sealed member names and hashes, derivative source references, roles, paths and hashes, the prior manifest and supplied pins, the archive mapping, exact retirements, and applicable operator path and naming policy. The digest is SHA-256 of canonical UTF-8 JSON with sorted object keys, compact separators and unescaped Unicode. Attestation fields are outside this review payload.
@@ -34,7 +103,7 @@ The token must match `release_version`. For Daisy-style naming, configure `"publ
 
 ## Migrate saved callers and journals
 
-- An old caller can submit a read-only plan. A new write requires `owner_approval.publication_review_sha256`, even when the caller has a pre-upgrade transaction pin. Generate a fresh plan, obtain approval and save the new write arguments.
+- An old caller can submit a read-only plan. A new inline-approved write requires `owner_approval.publication_review_sha256`, even when the caller has a pre-upgrade transaction pin. Generate a fresh plan, obtain approval and save the new write arguments.
 - Exact retries of completed legacy writes return the original historical receipt, including after supersession, without replaying publication or touching files. Use the receipt's pins for historical readback.
 - An unfinished legacy journal continues to block competing writes. Keep its saved write arguments, including the original attestation and `expected_plan_sha256` (the transaction ID), and change only `execution` to `"plan"` to get its frozen recovery review. If the caller copy was lost, the operator can recover the original arguments from `.publication/<transaction>.intent.json` and add the transaction pin from its filename. Present the recovery review to the owner, supply a new attestation with the recovery digest and the actual new decision evidence, and repeat the recovery plan before submitting its write arguments. This works on either side of the manifest switch. Recovery preserves the frozen destinations and manifest bytes, even when today's naming policy would choose different names. The current path grants still apply. The server stores the new decision alongside the original intent in a `.review.json` record before resuming the transaction. Preserve the journal and staged or archived files throughout.
 
@@ -97,7 +166,7 @@ The transaction verifies the archive before replacing the active manifest and ve
 Read structuredContent or its JSON text counterpart. No image block is returned. MCP isError with actionable text in content reports stale or invalid approval, conflicting paths or interrupted work. Correct preflight errors and obtain a new plan if inputs change. To recover durable intent after interruption, retry its exact write_arguments.
 
 - state = planned or completed. Both have publication_review and publication_review_sha256 for current transactions, plus plan_sha256, write_arguments, manifest_path, previous_manifest_sha256, new_manifest_sha256, members, derived_files, review_packet, archive, owner_approval, verification and project_record_updates. Only completed includes receipt_path. On a completed write, use manifest_path and new_manifest_sha256 as the current active manifest pin.
-- members[] includes member_id, published_filename, release_version, sha256, size_bytes, source_candidate_path, source_candidate_revision, review_copy_path and carry_forward, with carry_forward_proof or preserved member metadata where applicable. Active member paths are relative to the release root. review_packet provides path, sha256 and selection_id. derived_files[] records the pinned sources and destinations.
+- members[] includes member_id, published_filename, release_version, sha256, size_bytes, source_candidate_path, source_candidate_revision, review_copy_path and carry_forward, with carry_forward_proof or preserved member metadata where applicable. Active member paths are relative to the release root. review_packet provides path, sha256 and selection_id. derived_files[] records the pinned sources and destinations. A sealed native overview also carries its dimensions and ordered member pins and half-open panel boxes for release validation.
 - archive is null on first publication. On supersession, archive includes release_version, archive_path, archived_manifest_path, archived_manifest_sha256 and archived_files mapping each old path relative to the active route to archived_path and sha256. Existing readers can consult this exact archived pin if the active manifest changes.
 - verification is null on plan. Completed writes give active_files, prior_archive (null for first publication) and retirement. project_record_updates identifies records for the caller to update separately.
 

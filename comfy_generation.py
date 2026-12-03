@@ -470,10 +470,11 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         seed: StrictInt | None = None,
         steps: StrictInt | None = None,
     ) -> Annotated[CallToolResult, GenerationResult]:
-        """Submit solid_color (default 64×64 black) or, if enabled, qwen_reference. Poll by key.
+        """Run the solid_color connectivity probe (default 64×64 black) or submit qwen_reference. Poll by key.
 
         For qwen_reference, supply the target canvas, ordered primary and secondary PNG references,
         and an edit prompt. Seed defaults to 0 and steps to 25. Generated PNGs are raw candidates.
+        Inspect reference-guided output before placement with align_reference.
         """
         try:
             key = str(UUID(submission_key))

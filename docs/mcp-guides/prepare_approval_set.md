@@ -19,6 +19,51 @@ Read structuredContent or its JSON text counterpart. No native image block is re
 - When present, manifest.overview contains panels, path, sha256, width and height in display pixels. Open the file at packet_path plus manifest.overview.path and verify manifest.overview.sha256 before showing it to the owner.
 - Use the completed review_manifest_path, review_manifest_sha256 and manifest.release_version to get a read-only publication review on the same path base before requesting approval. For a project packet, include its `manifest.project_id` in the publication call.
 
+## Native overview and publication handoff
+
+Optionally add `"native_overview_member_ids": ["right", "front"]` to a plan.
+Supply 1–32 distinct selected IDs in the exact left-to-right order. The
+existing `overview` argument still produces the labeled thumbnail, and one
+packet can hold both PNGs. The ordered native subset is part of the selection
+identity and its artifact and evidence are pinned by the review manifest.
+
+Native panels use exact selected PNG bytes. Use matching canvas dimensions,
+8-bit RGB or RGBA mode, and identical color declarations. The strip preserves
+ICC bytes, sRGB intent, gamma and chromaticity when present. Animated PNGs,
+color-key transparency, indexed or grayscale modes, and cICP are unsupported.
+Sources are limited to 16 MiB and 4,194,304 decoded pixels each. The strip is
+limited to 32 MiB, 32,768 pixels wide and 16,777,216 decoded pixels. The
+combined member and derivative files must fit the 256 MiB packet budget.
+
+On write, the server reopens the pending strip and pinned review copies before
+sealing. It checks each crop against the corresponding source in native mode,
+including RGB under zero alpha. Completed write retries recheck the sealed
+copies and strip. Read `manifest.native_overview` for the packet-relative PNG
+path, file SHA-256, byte count, canvas, mode, color declarations and ordered
+panel evidence. Each panel specifies its member ID, packet-relative copy path,
+source byte pin, half-open `[left, top, right, bottom]` box, decoded pixel
+digest and zero changed pixels. On configured project endpoints, use
+`inspect_file` with `root="project"`, `mode="hash"` and the manifest pin to
+check the encoded file. Independent verification can reopen the PNG and each
+pinned review copy and compare the indicated crops byte for byte after decoding.
+
+Pass the completed review manifest path and pin to publication intent. The
+corresponding `derived_files` row uses the existing review source, pin and destination fields.
+
+    {
+      "review_path": "NATIVE_OVERVIEW.png",
+      "sha256": "$approval_write.manifest.native_overview.sha256",
+      "published_path": "$configured_destination",
+      "role": "native overview"
+    }
+
+
+Publication intent verifies the sealed native strip and panel evidence, and
+binds the exact derivative hash and destination before approval. The project
+caller supplies the derivative's `role` and the operator grants the exact path
+and SHA-256 for any external destination. To publish the strip, use a decision
+with `release_and_derivatives` scope. See the [decision-backed publication guide](publish_approved_set.md#publish-with-a-pinned-project-decision).
+
 ## Example
 
 Place a synthetic PNG at Release/Candidates/rear-r01.png in the job root and compute fixture.review_source_sha256 independently over its bytes. This first release has no active manifest.

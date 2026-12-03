@@ -42,6 +42,56 @@ consumes gate 1's decision contract. Gates 5–6 compose the public interfaces
 after integration. Close issue #72 only after disposable MCP acceptance and
 published handoff. This does not close the separate r03 review in issue #53.
 
+## Gate 4 validation handoff
+
+The opt-in tool uses `validate_project(project_id, scope, baseline=None, persist=False)`.
+Repository authorization and exact release grants are independent in the operator's
+`validation` settings. Release scope derives historical paths from the active
+manifest and each archived manifest in the same release. The response includes
+bounded findings, check counts, and unavailable checks. A pinned baseline adds
+finding labels and retains the current verdict. Only the optional result packet
+uses the job root for writes. [Exact settings, arguments and response](../mcp-guides/validate_project.md)
+
+Character MCP owns the implementations. Source references are Daisy
+`09_Utilities/Validation/validate_repository.py` and
+`09_Utilities/Validation/validation_checks.py` for static content, checksum,
+registry, original inventory and release-membership checks. The release adapter
+also uses Character MCP's existing publication manifest and archive layout
+parsers. It verifies native layouts from manifest panel boxes and the legacy
+Daisy edge-to-edge angle order. A publication producer that emits a new native
+strip should declare its member identities and half-open `box_xyxy` values
+in the derivative's `panels` array. Readiness of live dependencies and
+reconstruction-specific occurrence reconciliation remain outside this adapter.
+
+Developer loopback fixtures cover exact grants, independent job/project byte
+pins, archive and member drift, wrong pixels with correct file pins, malformed
+manifests, unavailable roots and known unrelated failures. Deployed MCP and
+independent lifecycle acceptance are pending in the later integration gates.
+
+## Gate 2 native overview handoff
+
+The opt-in approval packet extension seals `NATIVE_OVERVIEW.png` and portable
+per-panel evidence. The body fixture seals eight members and seven native
+panels, omits 315°, and keeps the separate labeled thumbnail. A smaller
+three-member fixture seals two panels. Both reopen through a fresh disposable
+MCP connection after the loose sources are removed.
+
+Publication intent owns the exact destination and the sealed derivative
+resolver. The [approval guide](../mcp-guides/prepare_approval_set.md#native-overview-and-publication-handoff)
+documents the review identity and derivative inputs. The independent panel
+comparison is implemented in `native_overview.py` using the repository's
+bounded PNG decoder and versioned decoded pixel digest.
+
+## Exported-set provenance
+
+The gate 5 exported-set contract is available through
+[`record_edit`](../mcp-guides/record_edit.md#record-an-exported-set). Disposable
+Streamable HTTP fixtures exercise an eight-member corrective snapshot linked
+to earlier immutable records and a smaller mixed set. The fixtures reuse the
+export planner and portable bundle readback, including recovery with the job
+offline. The set record captures actual exports and technical findings.
+Visual review and cross-gate acceptance remain open.
+
 ## Production compatibility boundary
 
 Use the owner-selected candidates and exact export pins from the private
@@ -86,3 +136,254 @@ be measured separately in the actual rendered client declarations.
   broad schema changes. Compare compact wire bytes and target-client
   declarations and calls. Preserve supported numeric coordinates, semantic
   constraints, tool names, and skill names.
+
+## Gate 2 decision contract
+
+Gate 1 exposes four tools under the existing project lifecycle grant.
+Use [the owner decision guide](../mcp-guides/project_owner_decision.md) for the
+MCP calls. A decision lives at
+`<release_root>/_Owner_Approval/<request_id>.json`. The tool derives the path,
+writes the canonical v1 record once, and reopens it before returning
+`decision_ref: {request_id, sha256}`. The record includes the project and
+release IDs, the caller-attested owner identity, date, exact instruction,
+decision and scope, and the complete publication intent and digest. The
+intent's inputs pin the sealed review manifest. Its ordered members include
+the original source and byte pins.
+
+Use an additive decision ref on the project publication route and keep inline
+`owner_approval` for existing calls. Use one authorization form per request.
+Gate 2 rebuilds the attestation-free intent from exact publication
+arguments with the shared publication planner, then calls
+`project_owner_decision.require_publication_decision(release_fd, project_id, release_root, decision_ref, publication_intent)`
+while holding the project and release write locks. The helper reopens the
+decision, verifies its byte pin and binding, compares the canonical intent
+digest and checks that the approval scope covers the planned release and
+selected derivative entries. Gate 1's public intent is identical to
+`publication_review` from the existing unattested planner.
+
+The durable intent and receipt include the decision ref and its bound review.
+The active manifest and receipt retain the caller-attested instruction, scope,
+identity and date from the v1 decision.
+
+On a pre-switch retry, use the saved transaction, recompute its review digest
+against current policy, and recheck the original candidate pins, sealed copies,
+active manifest and transaction-specific staging and archive preconditions.
+On a post-switch retry, verify the decision against the saved plan and verify
+the committed outputs and archive.
+The prior active manifest no longer describes the live release at that point.
+A historical decision read or replay never substitutes for live preflight.
+A candidate or policy change, an exact derivative change, or a stale prior
+manifest blocks the old decision before the switch. Show the final native
+derivative hash and destination before approval. Documentation completion
+remains a separate status.
+
+The gate 1 intent includes an archive plan and checks existing collisions and
+pending journals. The subsequent publication transaction also checks its own
+staging names, which depend on its final transaction digest.
+
+## Gate 3 developer handoff
+
+The [governance guide](../mcp-guides/govern_project.md) lists the exact config
+keys, operation inputs, plan and readback pins, fixture command and recovery
+steps. `governance_fixture.py --controlled <new-directory>` emits a complete
+`binding.json` and `plan-calls.json`. The fixture alone supplies completed
+publication-shaped inputs. Production compatibility was limited to reading the
+Daisy root and Character Masters instructions, approval and versioning rules,
+registry field structure, checksum format and validator expectations.
+
+Publication provides `manifest_path` and `new_manifest_sha256` after the active
+manifest switch, with an `approved_active` v1 manifest carrying owner approval scope and
+published member pins. Inline approval includes its limitation list. Supersession supplies the
+archived manifest and project-relative old-path-to-archive pins in
+`supersedes.archived_files`. Governance verifies these independently through the
+configured release root. If publication changes the manifest contract, adapt the
+registry reader to that contract at integration. Governance promotes existing working rows or appends a published PNG row where
+the operator explicitly grants its ID and metadata in `new_rows`. A carry-forward
+or archived predecessor uses its existing canonical row.
+
+Independent validation consumes the completed release and the document readback
+pins. A governance receipt proves its own single-document write. Record
+independent validation and closure separately after the exact required documents
+are verified. For a documentation interruption, retry its saved
+`write_arguments` and inspect the new readback before advancing. Neither the
+approval nor the publication transaction needs to be repeated.
+
+Developer governance fixtures and the local integrated Streamable HTTP chain
+passed. Final fresh-client acceptance remains open.
+
+## Geometry schema experiment
+
+Keep the existing `select_native_feature` schema. The two prototypes preserved
+the tested server behavior. Removing titles made no difference to the model
+declaration. Sharing the point definition saved 121 model declaration bytes
+(2.5%) and introduced another reference level for clients to resolve. The
+experiment established compatibility with the tested Codex representations.
+Compatibility across other clients and effects on live model calls remain
+unverified.
+
+### Measurements
+
+Measured the checkout at `176d24d` with Python 3.14, MCP SDK 2.3.0, Pydantic
+2.14.4 and Codex CLI 0.173.0. The loopback server negotiated MCP
+`2025-11-25` and returned 16 tools for a disposable job root. The earlier
+production inventory had a different binding and tool count.
+
+| Bytes | Baseline | Input titles removed | Shared point definition |
+| --- | ---: | ---: | ---: |
+| HTTP `tools/list` SSE body | 122,721 | 121,673 | 122,574 |
+| JSON-RPC payload in the SSE event | 122,695 | 121,647 | 122,548 |
+| Compact tool entry, HTTP and Codex app-server | 16,415 | 15,367 | 16,268 |
+| Compact input schema, HTTP and Codex app-server | 7,091 | 6,043 | 6,944 |
+| Compact output schema, HTTP and Codex app-server | 9,084 | 9,084 | 9,084 |
+| Compact Codex Responses function declaration | 4,824 | 4,824 | 4,703 |
+| Compact Codex Responses `parameters` | 4,651 | 4,651 | 4,530 |
+
+The HTTP body count includes SSE framing and excludes HTTP headers and transfer
+framing. The other object sizes use UTF-8 compact JSON with no trailing newline.
+App-server `mcpServerStatus/list` returned a tool entry structurally equal to
+the HTTP entry in all three runs. Baseline input had 16 entries in `$defs` and
+27 `$ref` keys, while output had 21 and 37 respectively. The titles run retained
+those counts. The shared point input had 17 definitions and 30 references. The
+model parameters retained each variant's input counts. Neither observed Codex
+representation expanded the references.
+
+The model-facing numbers come from the function entry inside the
+`mcp__geometry` namespace in an actual Codex Responses request for
+`gpt-5.4`, captured by a loopback stub that returned HTTP 400 before inference.
+The entry includes the function wrapper and excludes the namespace wrapper,
+other tools and the rest of the model request. The captured function used
+`strict: false`. Codex removed all input titles and omitted point `maxItems`
+while retaining numeric integer items, `minItems: 2` and the point description.
+It also omitted discriminator metadata and rendered singleton `const` as
+one-value `enum`. The app-server retained both point length bounds. Exact
+validation continued to run on the server.
+
+### Fixture and validation
+
+Start the checkout's `create_server` with a fresh job root on loopback. For
+each variant, transform only the registered `select_native_feature` input
+schema in memory before starting the SDK Streamable HTTP transport. The titles
+variant removes the 54 generated string-valued `title` annotations. The shared
+point variant first checks that the item schemas under
+`$defs.Polygon.properties.polygon.items`,
+`$defs.Stroke.properties.stroke.items` and
+`$defs.Seeded.properties.seeds.items` are structurally identical. Copy the
+whole item schema to `$defs.Point` and replace those three occurrences with
+`{"$ref":"#/$defs/Point"}`. Point type, bounds and descriptions stay together.
+Each variant passes Draft 2020-12 schema checking. Both retain the registered
+Python argument types and validators.
+
+Initialize over `/mcp`, send `notifications/initialized`, and capture the
+`tools/list` body with `Accept-Encoding: identity`. Use a disposable Codex
+profile with the loopback MCP URL and `enabled_tools = ["select_native_feature"]`.
+Measure the entry from `mcpServerStatus/list` and send the same fixtures through
+direct HTTP `tools/call` and Codex app-server `mcpServer/tool/call`. For the
+model-facing capture, run `codex exec -m gpt-5.4` against a custom Responses
+provider bound to loopback and inspect the nested `tools` entry in its POST.
+
+The source is an 8 × 8 white RGB PNG pinned by SHA-256. The request uses the
+polygon `[[1,1],[6,1],[6,6],[1,6]]`, a hard exclusion stroke
+`[[4,1],[4,6]]` of width 1, the ROI predicate, then a subtract-marks triangle
+`[[1,1],[2,1],[1,2]]` and keep-seeded points `[[3,3],[5,3]]`. The integer
+request and the same request with the first point written as `[1.0,1.0]`
+returned identical reports and evidence pins via both paths in all variants.
+The reopened binary mask matched an independent pixel set for the rectangle
+minus the excluded column and the three triangle pixels. It contained 27
+selected pixels with bbox `[1,1,7,7]`. The saved recipe returned integer
+coordinates.
+
+The same ten invalid requests failed on both paths in every variant.
+They covered fractional, Boolean and string coordinates, short and long
+pairs, a negative polygon coordinate, a float stroke width, a Boolean
+seed coordinate, an unknown selector and an extra polygon field. The
+published JSON Schema accepts `-1` as an integer coordinate and `1.0` as
+an integral width. The runtime rejects the former in geometry bounds checks
+and the latter in strict argument validation. The prototypes preserved
+both validation layers and returned the same error content as the baseline.
+## Compact discovery verification
+
+The client needs the assignment and the Character MCP URL. Use a fresh
+Streamable HTTP connection, initialize it, and call
+`get_context({"detail":"compact"})`. Compare the binding with the assignment.
+Send the returned `first_call` on that connection to load the
+`character-protected-edit` guide. Use the enabled operations and path bases to
+select the workflow. For exact grants or an older endpoint, call
+`get_context({})`. [Discovery contract](../mcp-guides/get_context.md)
+
+For disposable acceptance, initialize a separate Streamable HTTP connection
+at the advertised `validation.connection.url` and send `validation.call`
+(`open_validation_run({})`). Initialize the returned run endpoint and send
+its `first_call`. If no route is configured or the bootstrap is unreachable,
+ask the operator for a URL reachable from the client's network.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| Legacy and opt-in contracts | PASS | Client calls omitted and explicit full detail, checks the live inventory, then follows the compact guide call. Unbound and invalid-detail calls exercise unavailable routing and input validation. |
+| Legacy response compatibility | PASS | Compared the same synthetic binding against the prior revision. The structured response matched field for field except for the schema fingerprint, which includes the updated discovery schema. |
+| Separate validation bootstrap and run | PASS | A fresh client follows the returned route and opens and initializes a second disposable run with a distinct binding. |
+| Raw compact response size | PASS | Loopback Streamable HTTP with a default synthetic validation run, 25 callable tools and a configured ComfyUI probe. The uncompressed HTTP body was 44,515 bytes for `{}` and 5,477 bytes for `{"detail":"compact"}`, 87.7% smaller. Sizes include the JSON-RPC envelope and MCP text and structured content. The probe was advertised only. |
+| Full lifecycle acceptance and deployed verification | NOT RUN | Gate 6 end-to-end acceptance remains pending. |
+
+## Local core integration
+
+The source core integration was based on `f39f509`. The table
+lists Git content conflicts encountered while applying each source commit.
+
+| Source | Git content conflicts |
+| --- | --- |
+| `0e9786b` | Lifecycle handoff |
+| `7e62c13` | Changelog and lifecycle handoff |
+| `cd6cdd1` | Changelog and task tracking |
+| `bf0a37f` | Lifecycle handoff |
+| `3d2fea3` | Changelog, task tracking, discovery implementation and lifecycle handoff |
+| `9e878d9` | Changelog, task tracking, approval tool description and lifecycle handoff |
+| `88879f7` | Changelog, task tracking and lifecycle handoff |
+
+Both context modes use one path-base map that retains owner-tool routing.
+A disposable TCP regression checks the combined inventory, both context modes,
+the native overview and exported-set schema entries, and all relevant guide
+selectors. It calls review discovery, controlled Markdown planning and release
+validation on the same binding. The approval guide shows the native derivative
+input as a fragment outside the executable call blocks, so the existing guide
+replay still exercises first publication and supersession.
+
+Ruff and Git whitespace checks passed. The full suite ran 262 tests with 261
+passing and one pinned Skills SDK skip. The standalone loopback smoke test
+listed the two default discovery tools.
+
+## Gate 2 write verification
+
+Native packet assembly and its original verification fixtures come from
+`9e878d9`. The publication resolver reconstructs the packet identity with the
+native panel order, checks the sealed inventory and verifies the strip against
+each reopened review copy before resolving its exact bytes. Publication uses
+one journal, one authorization input and the existing manifest switch.
+
+The disposable Streamable HTTP test covers first release and supersession with
+a carry-forward, external native strips, original manifest and archive hashes,
+retirement, missing authorization scope, mismatched decision pins and plans,
+and candidate, derivative and policy drift. It restarts after interruption
+before the switch and after the switch, then drops the response after writing
+the receipt and checks that a fresh retry returns the committed result.
+Ruff and both Git whitespace checks passed. The Python 3.14 suite ran 244
+tests with one optional Skills SDK skip. The three focused MCP checks also
+passed on Python 3.11. Default tool discovery returned `get_context` and
+`get_tool_guide` on a fresh loopback port. Deployed verification and
+independent full-lifecycle acceptance remain in gate 6.
+
+## Local publication and documentation integration
+
+On the review branch based on `0f346f1`, source commits `bd273f6` and
+`5573d5a` combine the core and decision-backed writes. The TCP regression
+follows the exact returned review pin, publication intent digest, decision pin,
+write arguments and completed manifest pin for both first release and
+supersession. The same disposable binding exercises a changed member and a
+carry-forward, scoped registry and status edits, document write replay, and
+pinned document and validation report readback. Release validation reopens
+the current and archived strips and checks both panels against the published
+members in each version.
+
+Native strip coordinates and member pins come from the verified review packet.
+Governance accepts the pinned release approval's scope and preserves the
+inline approval contract for older callers. Gate 5 visual review and gate 6
+fresh-client acceptance and completion reporting remain open.

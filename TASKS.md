@@ -283,15 +283,36 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 [Issue #72](https://github.com/penica/character_mcp/issues/72) · [Capability assessment, implementation gates and fixture acceptance](docs/handoffs/project-lifecycle-and-documentation.md).
 
-- `[o]` P0 Immutable project review and owner decision. See gate 1.
-  - Read-only production discovery confirmed project lifecycle, external derivatives and Markdown restrictions. The existing approval packet and publication transaction are the starting point. Implement and verify the persistent owner decision in a disposable project.
-- `[]` P0 Publication, supersession and native external derivatives. See gate 2.
-- `[]` P0 Controlled Markdown and release registry updates. See gate 3.
-- `[]` P0 Repository and release validation through MCP. See gate 4.
-- `[]` P1 Deterministic visual review and multi-member export provenance. See gate 5.
-- `[]` P1 Fresh-client discovery, lifecycle acceptance and implementation report. See gate 6.
+- `[x]` P0 Immutable project review and owner decision. See gate 1.
+  - Read-only production discovery confirmed project lifecycle, external derivatives and Markdown restrictions. The existing approval packet and publication transaction served as the starting point.
+  - Added release-scoped review list and verified get, attestation-free publication preflight with candidate readback, and immutable caller-attested decisions. Exact retries recover the same decision pin. Rejection, art-only approval, release approval and release-with-derivatives approval retain distinct scopes and outcomes.
+  - Finishing notes: Disposable Streamable HTTP covered read-only planning, mixed supersession preflight, interruption before and after the decision commit, restart, concurrent retry, stale and conflicting requests, and project grant enforcement. Ruff and both Git whitespace checks passed. The full suite ran 239 tests with one optional Skills SDK skip. The existing CI job discovers the added test.
+  - Keep the decision ref with the transaction so recovery can verify the original intent after the active manifest changes. [Gate 2 consumption contract](docs/handoffs/project-lifecycle-and-documentation.md#gate-2-decision-contract). Gate 2 consumes the ref in the public decision-backed publication write. Deployed and independent lifecycle acceptance remain in gate 6.
+- `[x]` P0 Publication, supersession and native external derivatives. See gate 2.
+  - Integrated the native approval overview from `9e878d9` and added project-only `decision_ref` publication through the existing transaction. Inline caller attestation and historical journal replay remain available.
+  - Disposable Streamable HTTP exercised exact approval binding, native external derivative publication, archive and retirement, drift rejection and restart recovery on either side of the manifest switch, including a lost receipt response.
+  - [Publication and recovery examples](docs/mcp-guides/publish_approved_set.md#publish-with-a-pinned-project-decision). Deployed and independent lifecycle acceptance remain in gate 6.
+- `[o]` P0 Controlled Markdown and release registry updates. See gate 3.
+  - Implemented exact controlled document grants, reviewed old/output pins, durable readback and retry, registry transitions from completed publication, append-only historical mapping and targeted checksum changes.
+  - Developer fixtures cover first release, supersession, carry-forward, stale and ambiguous inputs, lock contention, interruption and replay after successful writes. The integrated HTTP fixture uses actual publication pins for registry promotion, supersession, carry-forward and a scoped status update, with pinned readback and replay. Final fresh-client acceptance remains open.
+  - Ruff passed. The full suite ran 247 tests with one pinned Skills SDK skip. The final targeted runs passed 18 governance tests including local Streamable HTTP and three file inspection tests. The project fixture is disposable and uses publication-shaped inputs.
+- `[x]` P0 Repository and release validation through MCP. See gate 4.
+  - Added opt-in typed validation scopes, operator-owned source and transport mappings, independent archive and native panel readback, and an optional sealed job report. Baseline comparison retains current findings, including unrelated failures.
+  - Finishing notes: Disposable loopback MCP checks verified exact grants, project and job artifact hashes, archive and active-member corruption, incorrect pinned panel pixels, unavailable roots and unrelated baseline findings. The [validation guide](docs/mcp-guides/validate_project.md) records exact configuration, limits, and report readback. Integrated and deployed acceptance remain in gate 6.
+- `[o]` P1 Deterministic visual review and multi-member export provenance. See gate 5.
+  - Implemented the independent exported-set portion in `record_edit`, with pinned per-member inputs and exports, technical verdicts, a corrective predecessor link, and portable bundle recovery. [Contract](docs/mcp-guides/record_edit.md#record-an-exported-set)
+  - Disposable Streamable HTTP fixtures cover an eight-member correction, a smaller mixed set, exact retries, invalid member inputs, and stale or missing pins. Visual review and cross-gate acceptance remain open.
+  - Local verification passed Ruff, Git whitespace checks, and 239 tests with one optional Skills SDK skip. CLI loopback discovery matched both the default and disposable project tool inventories.
+- `[o]` P1 Fresh-client discovery, lifecycle acceptance and implementation report. See gate 6.
   - Independent fresh-client findings add compact context, exact continuation calls and clearer validation routing to this gate. Preserve the existing default discovery response.
-- `[]` P2 Measure compact geometry schema delivery in the target client. See the independent findings in the linked handover. Record raw and rendered size, round-trip numeric geometry, and compatibility before wider changes.
+  - Implemented the independent discovery items. The default response retains its fields, and compact context provides the exact guide call and separate validation route.
+  - Verified legacy and compact responses, exact guide and bootstrap calls, and a fresh disposable run. Raw loopback response bodies measured 44,515 bytes full and 5,477 bytes compact. Full lifecycle acceptance and the integrated report are pending.
+  - Integrated the core and decision-backed publication on the local review branch. Verified the pinned decision, publication, scoped documentation and release validation chain on one disposable binding. Final fresh-client acceptance and the completion report remain open. [Local integration handoff](docs/handoffs/project-lifecycle-and-documentation.md#local-publication-and-documentation-integration)
+  - Python 3.11 and 3.14 each ran 263 tests with one optional Skills SDK skip. Ruff, Git whitespace checks, and default loopback discovery passed.
+- `[x]` P2 Measure compact geometry schema delivery in the target client. Record raw and rendered size, round-trip numeric geometry, and compatibility before wider changes.
+  - Measured `select_native_feature` over disposable Streamable HTTP, through Codex app-server, and in a locally captured Codex Responses request. Verified matching pixel evidence and validation outcomes for both prototypes. [Measurements and fixture](docs/handoffs/project-lifecycle-and-documentation.md#geometry-schema-experiment)
+  - The Codex representations retained local references. Removing schema titles saved 1,048 wire bytes and zero model declaration bytes. Sharing a point definition saved 147 wire bytes and 121 model declaration bytes. Keep the existing runtime schema and exact server-side validation.
+  - Ruff passed. The full unittest suite ran 238 tests with one skip, including passing feature selection and Streamable HTTP coordinate checks.
 
 ## Task Log
 

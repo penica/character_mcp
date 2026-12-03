@@ -716,6 +716,8 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
     ) -> Annotated[CallToolResult, EditResult]:
         """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
 
+        Use build_edit_mask for permission and prepare_donor for a prepared donor.
+        Use review_images to compare the applied result with the base.
         Preview returns a PNG overlay and review_id. Set include_proposed for a
         full-resolution original and uncommitted composite plus a comparison.
         Request include_difference for an RGB difference and review_boxes for

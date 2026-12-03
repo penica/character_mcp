@@ -5,15 +5,17 @@ import os
 import unittest
 from copy import deepcopy
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver import MCPServer
-from PIL import Image
+from PIL import Image, ImageCms, PngImagePlugin
 
 from approval_set import register_prepare_approval_set
+from native_overview import verify_native_overview
 
 
 class ApprovalSetTests(unittest.TestCase):
@@ -69,6 +71,64 @@ class ApprovalSetTests(unittest.TestCase):
         with self.assertRaises(ToolError) as raised:
             self.invoke(**arguments)
         self.assertIn(message, str(raised.exception))
+
+    def test_native_overview_rejects_bad_selection_and_pins(self):
+        for ids in ([], ["front", "front"], ["outside"]):
+            self.failure("unique selected member IDs", native_overview_member_ids=ids)
+        ordered = ["side", "front"]
+        missing = [dict(row) for row in self.selection]
+        del missing[1]["sha256"]
+        self.failure("sha256", native_overview_member_ids=ordered, selection=missing)
+        plan = self.success(native_overview_member_ids=ordered)
+        self.failure("plan changed", **{**plan["write_arguments"], "native_overview_member_ids": ordered[::-1]})
+        source = self.root / self.selection[0]["source_path"]
+        original = source.read_bytes()
+        source.write_bytes(b"tampered candidate")
+        self.failure("SHA-256 mismatch", **plan["write_arguments"])
+        source.write_bytes(original)
+        sealed = self.success(**plan["write_arguments"])
+        reviewed_copy = self.root / sealed["packet_path"] / "members" / source.name
+        reviewed_copy.unlink()
+        self.failure("packet conflicts", **plan["write_arguments"])
+
+    def test_native_overview_rejects_incompatible_panels_and_size_limit(self):
+        side = self.selection[1]
+        path = self.root / side["source_path"]
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        cases = [
+            ("RGBA", (20, 10), {}, "equal canvas, mode and color declarations"),
+            ("RGB", (20, 11), {}, "equal canvas, mode and color declarations"),
+            ("RGB", (20, 10), {"icc_profile": profile}, "equal canvas, mode and color declarations"),
+            ("RGB", (20, 10), {"transparency": (0, 0, 0)}, "without color keys"),
+            ("P", (20, 10), {}, "requires 8-bit RGB or RGBA"),
+        ]
+        for mode, size, metadata, message in cases:
+            with self.subTest(mode=mode, size=size, metadata=metadata.keys()):
+                Image.new(mode, size).save(path, **metadata)
+                side["sha256"] = sha256(path.read_bytes()).hexdigest()
+                self.failure(message, native_overview_member_ids=["front", "side"])
+
+        with patch("native_overview.MAX_STRIP_PIXELS", 199):
+            self.failure("decoded pixel limit", native_overview_member_ids=["front"])
+
+    def test_native_overview_preserves_color_declarations_and_verifies_pixels(self):
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add(b"sRGB", b"\x00")
+        metadata.add(b"gAMA", (45455).to_bytes(4, "big"))
+        row = self.selection[0]
+        source = self.root / row["source_path"]
+        Image.new("RGB", (20, 10), (12, 34, 56)).save(source, pnginfo=metadata)
+        data = source.read_bytes()
+        row["sha256"] = sha256(data).hexdigest()
+        plan = self.success(native_overview_member_ids=["front"])
+        evidence = plan["manifest"]["native_overview"]
+        self.assertEqual(evidence["color"]["srgb_intent"], 0)
+        self.assertEqual(evidence["color"]["gamma"], 0.45455)
+
+        output = BytesIO()
+        Image.new("RGB", (20, 10), (12, 34, 57)).save(output, format="PNG", pnginfo=metadata)
+        with self.assertRaisesRegex(ValueError, "pixel mismatch for 'front'"):
+            verify_native_overview(output.getvalue(), [(plan["manifest"]["members"][0], data)])
 
     def test_explicit_mixed_revisions_and_subset_overview(self):
         panels = [{"member_id": "side", "label": "Side • r04"}]

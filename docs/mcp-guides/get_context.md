@@ -1,16 +1,50 @@
 # get_context
 
-The MCP initialize response directs Character MCP requests to this tool first. It takes no arguments and returns a read-only snapshot of the endpoint configuration.
+The MCP initialize response directs Character MCP requests to this tool first. It returns a read-only snapshot of the endpoint configuration. Omit `detail` or set it to `"full"` for the complete response.
 
 ```json
 {"name":"get_context","arguments":{}}
 ```
 
+## Compact discovery
+
+On a Character project or job endpoint that advertises the `detail` argument, send:
+
+```json
+{"name":"get_context","arguments":{"detail":"compact"}}
+```
+
+Read `structuredContent.binding` for the exact IDs and environment. `path_bases` maps applicable entries directly to portable path bases. For example, staging reads from `project_root` and writes to `job_root`. Lifecycle member paths can be relative to `release_root` or `review_packet`. Use the guide for the specific input before making a call.
+
+`enabled_operations` lists the callable tools and configured project-scoped lifecycle variants (the entries ending with `.with_project_id`). For those variants use the original tool name and supply the bound `project_id`. Check the full response for exact destination and scope grants, disabled capabilities, and limits. Callability and configuration alone do not confer owner approval. `generation_workflows` lists configured workflows. The `solid_color` entry is a connectivity probe, and discovery makes no backend requests.
+
+Send `first_call` on the same connection to open the canonical guide:
+
+```json
+{"name":"get_tool_guide","arguments":{"tool_name":"character-protected-edit"}}
+```
+
+For a tool-specific guide, pass its name as `tool_name`. For an older endpoint, use `get_context({})` and its returned guide calls.
+
+## Disposable validation routing
+
+If `validation.available` is true, add a **separate Streamable HTTP MCP connection** using `validation.connection.url`. Initialize that connection with the MCP `initialize` request and `notifications/initialized`, then send `validation.call` on it as the `tools/call` parameters:
+
+```json
+{"name":"open_validation_run","arguments":{}}
+```
+
+Opening a run provisions a disposable fixture. Initialize a new Streamable HTTP connection to the returned `endpoint` and send its returned `first_call`. The bootstrap itself also exposes a zero-argument `get_context` with its exact first call.
+
+If routing is unavailable, read `validation.reason` and request the operator's bootstrap URL. A configured URL still needs to be reachable from the calling client. If initialization fails, check that the client can reach the URL and has any required access, or ask the operator for a reachable bootstrap. Record disposable validation as BLOCKED until it is available.
+
+## Full discovery
+
 Read `structuredContent.binding` for the environment and exact project and job IDs. An unbound ID is null. Use the matching tool entry in `path_bases` for scope and the relative-path entries for the origin of each path convention. `destinations` gives project-relative candidate and QC directories and the review packet convention and scope. The default `candidates_path` for approval preparation is `<release_root>/Candidates`. A configured QC bundle policy appears under `authorized_destinations.evidence_bundles`, with the bundle root, group paths and generated Markdown permission. A bound `record_edit` advertises job output and both reference path bases.
 
 `workflows.solid_color` and `workflows.qwen_reference` report their configuration through `enabled`, with submit inputs and defaults. An enabled workflow has `runtime_state: "unchecked"` because this call makes no ComfyUI request. For status polling, pass `action: "status"` and the original `submission_key` to `comfy_generate`.
 
-To read a guide, send `guides[tool_name].call` on this connection. If `validation.available` is true, connect using `validation.connection` and send `validation.call` on that bootstrap connection. Otherwise read `validation.reason`. A configured connection is reported without a reachability check.
+To read a guide, send `guides[tool_name].call` on this connection.
 
 When a tool reports `binding_mismatch`, send the blocker's `next_call` and use the exact binding from the response.
 
@@ -26,6 +60,7 @@ For a protected edit, send `guides["character-protected-edit"].call`. It loads t
 - `legacy` requires one lowercase dotted `v.X.Y` token for published member filenames. `dotted` and `undotted` require one lowercase `v.X.Y` or `vX.Y` token, respectively, in published member filenames and new or changed derivatives. Release version arguments use `vX.Y` in all modes.
 - `external_release_derivatives` lists the exact project-relative path and SHA-256 pairs permitted outside each authorized release root. The object keys are exact release roots. These grants apply to project-scoped publication and still require the usual review and authorization.
 - `policies.export` reports whether ordinary Markdown export is enabled and requires request opt-in. Bundle-generated Markdown requires its own bundle setting and a record reference. Find the configured bundle root and groups under `destinations.evidence_bundles`. `policies.asset_mappings_available` indicates whether exact mapped IDs can be discovered. The response exposes availability without enumerating the mapping table.
+- `capabilities.validation` appears when `validate_project` is exposed. It gives the repository grant, exact validation release roots, and whether source and transport roots are configured. [Validation setup and calls](validate_project.md)
 - `workflows.<id>.limits` reports the enabled workflow's limits. `capabilities` supplies file, batch and preview limits for the corresponding registered tools. Host roots, operator configuration filenames, private asset mappings and backend endpoints are omitted. An operator-designated public validation URL continues to appear under `validation`.
 
 `tool_schema_sha256` hashes the inventory returned by `tools/list`. Sort the tools by name and build an array of objects with `name`, `inputSchema` and `outputSchema` (use JSON null when absent). Recursively sort object keys, retain array order, and serialize as UTF-8 JSON with no extra whitespace or ASCII escaping. Hash those bytes with SHA-256 and encode in lowercase hexadecimal. A change to a tool name or advertised schema changes the fingerprint. Compare the policy fields directly when checking a binding's authorization settings. Refresh context after reconnecting.

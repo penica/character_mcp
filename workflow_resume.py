@@ -8,7 +8,7 @@ from typing_extensions import NotRequired, TypedDict
 
 from approval_set import _checked_directory, _path_parts
 from artifact_io import canonical_json, plan_sha256
-from edit_record import BundleRef, FileRef, Identifier, _file_refs, decode_version
+from edit_record import BundleRef, ExportedSetProvenance, FileRef, Identifier, _file_refs, decode_version
 from project_export import MAX_TEXT_BYTES, MAX_TOTAL_BYTES, _read_at, verify_bundle
 from protected_receipts import (
     APPLY_FAMILY, DOCUMENT_LIMIT, INTENT_FAMILY, OUTPUT_LIMIT, REVIEW_FAMILY, Approval,
@@ -210,6 +210,12 @@ def inspect_workflow(config, result, binding, record_ref, review_ref, approval, 
                 result["next_call"] = call("resume_protected_workflow", **binding, record_ref=next_ref.model_dump())
                 return
             provenance = record.provenance
+            if isinstance(provenance, ExportedSetProvenance):
+                block(result, "exported_set_record", "Read the set record for its outstanding actions and member pins.")
+                result["next_call"] = call(
+                    "inspect_file", root="job", path=record_ref.path, expected_sha256=record_ref.sha256,
+                )
+                return
             if review_ref and review_ref != provenance.review_receipt:
                 raise ValueError("The record and the supplied review refer to different evidence.")
             review_ref, apply_ref = provenance.review_receipt, provenance.apply_receipt

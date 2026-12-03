@@ -71,7 +71,7 @@ class InspectionResult(TypedDict):
     schema_version: Literal["1.0"]
     root: Literal["job", "project"]
     path: str
-    file_type: Literal["png", "json", "markdown", "archive_sidecar"]
+    file_type: Literal["png", "json", "markdown", "archive_sidecar", "checksum_inventory"]
     sha256: str
     byte_count: int
     mode: NotRequired[Literal["decoded", "header", "hash"]]
@@ -81,6 +81,7 @@ class InspectionResult(TypedDict):
     preview: NotRequired[PreviewMetadata]
     json: NotRequired[JsonValue]
     markdown: NotRequired[str]
+    text: NotRequired[str]
 
 
 def check_png(image):
@@ -253,7 +254,7 @@ def _preview(image, crop, magnification):
 
 def inspect_bound_file(
     binding, path, *, expected_sha256=None, pixels=(), crop=None, magnification=1,
-    preview=True, candidate_dirs=(), mode="decoded",
+    preview=True, candidate_dirs=(), mode="decoded", checksum_targets=(),
 ):
     """Read one snapshot, verify the optional byte pin, and derive all evidence from it."""
     try:
@@ -273,6 +274,8 @@ def inspect_bound_file(
             raise InspectionError("invalid_pin", str(exc)) from exc
 
     kind = "archive_sidecar" if sidecar_parts else FILE_TYPES.get(PurePosixPath(parts[-1]).suffix.lower())
+    if path in checksum_targets:
+        kind = "checksum_inventory"
     if sidecar_parts and (preview or pixels or crop is not None or magnification != 1):
         raise InspectionError(
             "archive_sidecar_metadata_only",
@@ -317,6 +320,8 @@ def inspect_bound_file(
             result["json"] = value
         elif kind == "markdown":
             result["markdown"] = data.decode("utf-8")
+        elif kind == "checksum_inventory":
+            result["text"] = data.decode("utf-8")
         else:
             with decode_png(data) as (image, header):
                 if (pixels or crop is not None) and image.mode not in NATIVE_MODES:
@@ -380,7 +385,8 @@ def register_inspect_file(mcp, config):
         PNG declarations and an encoded pin, or mode=hash for the encoded pin alone.
         Both modes omit decoding and previews. For an exact indexed AppleDouble
         or XMP path in a completed project candidate archive, set preview=false and
-        omit pixel options to read only byte count and SHA-256.
+        omit pixel options to read only byte count and SHA-256. Exact project
+        checksum inventory grants also allow UTF-8 inventory inspection.
         """
         binding = config.job_root if root == "job" else config.project_root
         try:
@@ -388,6 +394,7 @@ def register_inspect_file(mcp, config):
                 binding, path, expected_sha256=expected_sha256, pixels=pixels or (),
                 crop=crop, magnification=magnification, preview=preview, mode=mode,
                 candidate_dirs=config.candidate_dirs if root == "project" else (),
+                checksum_targets=config.governance.checksum_entries if root == "project" and config.governance else (),
             )
         except InspectionError as exc:
             return inspection_result({"code": exc.code, "message": str(exc)}, error=True)

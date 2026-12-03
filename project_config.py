@@ -56,6 +56,17 @@ class ProtectedPreviewPolicy(BaseModel):
     max_response_bytes: Annotated[int, Field(strict=True, ge=4096, le=8 * 1024 * 1024)] = 2 * 1024 * 1024
     max_image_blocks: Annotated[int, Field(strict=True, ge=0, le=32)] = 8
 
+
+class ValidationPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    repository: StrictBool = False
+    release_roots: list[str] = Field(default_factory=list, max_length=64)
+    external_derivatives: dict[str, dict[str, str]] = Field(default_factory=dict)
+    source_root: str | None = None
+    transport_root: str | None = None
+
+
 class ConfigFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -72,6 +83,7 @@ class ConfigFields(BaseModel):
     external_release_derivatives: dict[str, dict[str, str]] = Field(default_factory=dict)
     evidence_bundles: EvidenceBundles | None = None
     governance: GovernancePolicy | None = None
+    validation: ValidationPolicy | None = None
     protected_preview: ProtectedPreviewPolicy = Field(default_factory=ProtectedPreviewPolicy)
 
 
@@ -105,6 +117,7 @@ class ProjectConfig:
     external_release_derivatives: dict[str, dict[str, str]] = field(default_factory=dict)
     evidence_bundles: EvidenceBundles | None = None
     governance: GovernancePolicy | None = None
+    validation: ValidationPolicy | None = None
     protected_preview: ProtectedPreviewPolicy = field(default_factory=ProtectedPreviewPolicy)
 
 
@@ -183,16 +196,13 @@ def _validate_project_dirs(root_fd, groups):
                 continue
 
 
-def _validate_external_derivatives(fields, directory_groups):
-    grants = fields.external_release_derivatives
-    if grants and not fields.allow_project_lifecycle:
-        raise ValueError("External derivative grants require allow_project_lifecycle.")
+def _validate_external_derivatives(grants, release_roots, directory_groups):
     directories = [tuple(map(_name_key, _path_parts(path)))
                    for group in directory_groups for path in group]
     files = set()
     parents = set()
     for release, paths in grants.items():
-        if release not in fields.revision_roots:
+        if release not in release_roots:
             raise ValueError("External derivative grants must name an exact revision_roots entry.")
         for path, digest in paths.items():
             parts = tuple(map(_name_key, _path_parts(path)))
@@ -244,7 +254,24 @@ def load_project_config(config_path, edit_root):
             directory_groups += ([bundles.qc_root],)
         with project_root.open() as fd:
             _validate_project_dirs(fd, directory_groups)
-        _validate_external_derivatives(fields, directory_groups)
+        if fields.external_release_derivatives and not fields.allow_project_lifecycle:
+            raise ValueError("External derivative grants require allow_project_lifecycle.")
+        _validate_external_derivatives(fields.external_release_derivatives, fields.revision_roots, directory_groups)
+        validation = fields.validation
+        if validation:
+            releases = validation.release_roots
+            if len(set(releases)) != len(releases) or not set(releases).issubset(fields.revision_roots):
+                raise ValueError("Validation release grants must be distinct exact revision_roots entries.")
+            _validate_external_derivatives(validation.external_derivatives, releases, directory_groups)
+            for value in (validation.source_root, validation.transport_root):
+                if value is None:
+                    continue
+                path = _control_path(value)
+                if not Path(value).is_absolute() or any(
+                    path.is_relative_to(bound.path) or bound.path.is_relative_to(path)
+                    for bound in (project_root, job_root)
+                ):
+                    raise ValueError("Use absolute source and transport roots disjoint from the project and job.")
         assets = fields.assets or {}
         if len({_name_key(asset_id) for asset_id in assets}) != len(assets):
             raise ValueError("Use distinct asset IDs, including after case normalization.")
@@ -269,6 +296,7 @@ def load_project_config(config_path, edit_root):
             external_release_derivatives=fields.external_release_derivatives,
             evidence_bundles=bundles,
             governance=fields.governance,
+            validation=validation,
             protected_preview=fields.protected_preview,
         )
         validate_governance(config)

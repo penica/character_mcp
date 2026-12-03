@@ -56,12 +56,24 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
     governance = {}
     if config and config.governance and "govern_project" in tools:
         governance["governance"] = {
-            **describe("govern_project", bound, bases=("project_root", "job_root"), file_types=(".md", ".json")),
+            **describe("govern_project", bound, bases=("project_root", "job_root"), file_types=(".md", ".json", ".txt")),
             "allowlists": config.governance.model_dump(mode="json"),
+        }
+
+    validation = {}
+    if config and config.validation and "validate_project" in tools:
+        policy = config.validation
+        validation["validation"] = {
+            **describe("validate_project", bound, bases=("project_root", "job_root")),
+            "repository": policy.repository,
+            "release_roots": policy.release_roots,
+            "source_configured": policy.source_root is not None,
+            "transport_configured": policy.transport_root is not None,
         }
 
     return {
         **governance,
+        **validation,
         "discovery": discover,
         "staging": describe(
             "stage_project_inputs", bound, bases=("project_root", "job_root"),
@@ -81,7 +93,9 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
             },
         ),
         "inspection": describe(
-            "inspect_file", bound, bases=("project_root", "job_root"), file_types=inspection.FILE_TYPES,
+            "inspect_file", bound, bases=("project_root", "job_root"),
+            file_types=(*inspection.FILE_TYPES, ".txt") if config and config.governance
+            and config.governance.checksum_entries else inspection.FILE_TYPES,
             limits={
                 "file_bytes": inspection.MAX_BYTES, "text_bytes": inspection.MAX_TEXT_BYTES,
                 "decoded_pixels": inspection.MAX_PIXELS, "samples": inspection.MAX_SAMPLES,

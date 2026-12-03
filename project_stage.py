@@ -310,7 +310,7 @@ def register_stage_project_inputs(mcp, config: ProjectConfig):
         Get the assigned project_id and job_id from get_context. Pin each input
         by SHA-256 and supply either a project-relative path or a mapped asset ID.
         Plan first, then pass write_arguments unchanged to seal or retry the packet.
-        Use verified inputs[i].ref in downstream job tools. On blocked results,
+        Pass verified inputs[i].ref to artifact_source_packet or use the job paths in image tools. On blocked results,
         read blockers for the reason and any recovery call.
         """
         try:
