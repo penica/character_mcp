@@ -214,3 +214,12 @@ Here `solid_receipt.sha256` is the independently read file hash for `solid_statu
 
 For a native crop that will be restored and reviewed through protected edit,
 see [protected regional Qwen reference generation](regional_generation.md).
+
+
+## Real-ESRGAN detail enlargement
+
+The opt-in `upscale_detail` recipe accepts a pinned RGB PNG as `source`.
+It produces a fixed 4× raw RGB candidate and uses the same submission UUID
+for status and interrupted-response recovery. See the [canvas upscale
+guide](canvas_geometry.md#real-esrgan-detail-enlargement) for operator
+configuration, input bounds, dependency checks and receipt verification.

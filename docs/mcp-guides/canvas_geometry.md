@@ -69,7 +69,61 @@ byte limits. The enlarged PNG is `artifacts.canvas`. Its status is
 `interpolated`, with method `deterministic_interpolation` and the Pillow
 version and Lanczos resampler recorded in the transform. Verify with the
 returned plan and output pins to rerun interpolation and compare samples.
-The request method `model_based` returns `unavailable` and a recovery step.
+
+## Real-ESRGAN detail enlargement
+
+An operator can enable `upscale_detail` on a job endpoint with
+`--edit-root`, a loopback `--comfy-url`, `--enable-upscale-detail`, and
+`--upscale-model-path /path/to/RealESRGAN_x4plus.safetensors`. Point the
+path at the actual file that ComfyUI resolves under that selector. The server
+checks the file against the pinned Comfy-Org SHA-256 and checks that ComfyUI
+offers the named model and required nodes. Keep the approved file and
+ComfyUI's model mapping stable while jobs are queued or running.
+
+Call `canvas_geometry` with
+`{"request":{"action":"upscale","source":SOURCE_PIN,"method":"model_based"}}`.
+Scale defaults to 4 for this method. The tool returns the source and output
+dimensions and `generation_arguments` when the endpoint enables the recipe.
+`model_state:"ready_for_submit"` means the input and geometry passed locally.
+Add a caller-generated UUID as `submission_key` to `generation_arguments`
+and pass those arguments to `comfy_generate`. Direct submit with the same
+source pin is also supported. The submission performs read-only backend
+readiness checks before uploading the exact encoded source PNG.
+
+Use a single-frame 8-bit RGB PNG without alpha or color-key transparency.
+Supply sRGB-tagged or untagged RGB with orientation already applied to the
+pixels. Sources tagged with ICC, cICP, or gamma/chromaticity alone require
+conversion and review before submission. The model processes RGB values as
+sRGB. ComfyUI writes a raw RGB output whose source color metadata may be
+absent. Output dimensions are exactly four times each source dimension,
+with a ceiling of 4,096 pixels per edge, 8,000,000 total pixels and 32 MiB
+encoded. The model can change detail throughout the enlarged image.
+
+Use `{"action":"status","submission_key":UUID}` with `comfy_generate` to
+recover status, including after a lost response or restart. Dependency errors
+identify missing nodes, missing model, model mismatch, incompatible runtime
+or failed validation. After resolving a pre-submission blocker or upload
+failure, retry the same key with the same settings and source bytes. Once a
+prompt may have been accepted, poll the existing key. The server checks
+history against its submitted graph and validates the output before sealing
+the untouched backend PNG as `raw.png`. Completed jobs include
+`record_ref`, `outputs`, `source_size`, `output_size` and the model pin.
+
+Use `artifact_verify_replay` with `check_kind:"live_receipt"`,
+`receipt_ref` set to `record_ref`, `expected_prompt_id` set to the returned
+`prompt_id`, and a caller-chosen `task_id` to independently check the
+retained source and output bytes. Set `check_history:true` to also confirm
+the graph in ComfyUI history over GET. Review the candidate before using it
+as a new canvas.
+
+### Disposable Real-ESRGAN runtime check
+
+A local MCP HTTP client submitted a synthetic 64 × 64 RGB source through
+ComfyUI 0.47.0 on Intel Arc Pro B70. Readback verified the saved 256 × 256
+RGB PNG, SHA-256
+`36a5e7f65041c5ed7eacbe6fd17be7e9e7cc1d94931daba9f1f8bf4dbe73dab0`.
+An identical submission returned the completed record. A fresh MCP client
+verified the local receipt and exact executed graph in backend history.
 
 ## Optional same-size detail generation
 

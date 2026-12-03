@@ -72,3 +72,28 @@ for graph dataflow, controls, decode limits and archived dependency gaps.
 Two public MCP sessions qualified masked inpaint and reference inpaint on the local XPU using disposable fixtures. ComfyUI returned RGBA preview PNGs. The server retained those exact bytes and recovered the first job by its existing key after an MCP restart. Both output pins matched ComfyUI history and executed graph pins. The reference-guided run reached a protected preview with 14,911 changed RGB pixels and zero outside-permission or exclusion changes. The approved disposable apply, identical retry and independent deterministic replay matched the reviewed proposal. Native inpainting landed in [PR #98](https://github.com/penica/character_mcp/pull/98).
 
 A separate serialized FLUX group produced two distinct PNGs for consecutive seeds. Both exact raw file hashes and both graph history receipts were verified. The same group request and status calls returned the completed results without admitting further jobs. Bounded variations landed in [PR #97](https://github.com/penica/character_mcp/pull/97). Its squash commit subject misidentifies the change as native inpainting.
+
+## Real-ESRGAN enlargement
+
+The still-image graph adapts the archived
+`WF13_Native_RealESRGAN_Tiled_Proposed.api.json`
+(SHA-256 `194b6fddf3337de6fa9d1a382b5c099047a09f78e3a6584c2b3ad4f0e166df01`).
+The archived `utility-gan_upscaler.api.json`
+(SHA-256 `6a39b2dda272c2ccc599d60e09fbe4724626f3a24875169279bcfd47ee8f5d17`)
+uses the same model loader and tiled upscale node in a video pipeline.
+The archived WF13 Lanczos baseline is a 2× interpolation comparison.
+Character MCP keeps its existing deterministic Lanczos and protected
+same-size detail paths.
+
+The approved [Comfy-Org checkpoint metadata](https://huggingface.co/Comfy-Org/Real-ESRGAN/tree/ea19b4cd14f85a5b914eee8aa7ff77bc371039a0)
+identifies a 66,857,836-byte file and SHA-256
+`37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb`.
+ComfyUI exposes model names through its selector metadata. Verification
+hashes the operator-configured file and relies on the operator to bind that
+path to the selected backend model. See the [canvas guide](../mcp-guides/canvas_geometry.md#real-esrgan-detail-enlargement).
+
+Synthetic MCP acceptance covers dependency blockers, exact encoded input,
+native 4× geometry, upload retry, lost-response history recovery after a
+restart, and retained source and output verification. The coordinator also
+verified 64 × 64 to 256 × 256 RGB PNG enlargement, same-key retry and a
+fresh-client history receipt in the [disposable XPU run](../mcp-guides/canvas_geometry.md#disposable-real-esrgan-runtime-check).

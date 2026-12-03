@@ -409,7 +409,10 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Implemented the [canvas MCP workflow](docs/mcp-guides/canvas_geometry.md) on native candidate `5bedc99` and adapted the standalone helper and tests from `560558b`.
   - Verified synthetic Streamable HTTP through prepare, submit, restore, owner-approved protected apply, independent source and alpha readback and byte-exact replay. Tested stale pins, hidden RGB and a same-size protected detail pass on the preserved Lanczos baseline.
   - Disposable XPU outpaint verified original RGBA pixels, opaque generated border and exact replay through MCP. Merged in PR #101.
-- `[]` Medium · Qualify model-based enlargement, pose, depth and contour workflows.
+- `[o]` Medium · Expose and qualify opt-in Real-ESRGAN 4× detail enlargement.
+  - Use the owner-approved Comfy-Org checkpoint, a pinned RGB PNG and a bounded server-owned WF13 graph. Require typed dependency failures, exact encoded upload, verified 4× PNG geometry, durable UUID recovery and independent source/output pin verification over synthetic MCP. Coordinator owns staging and live XPU qualification.
+  - Implemented the opt-in recipe and canvas handoff. Public Streamable HTTP tests passed with a disposable backend and synthetic model bytes, including blocked readiness, retained-file tamper detection and recovery after a lost response and restart. Existing CI discovers the tests. The [disposable XPU run](docs/mcp-guides/canvas_geometry.md#disposable-real-esrgan-runtime-check) verified 64 × 64 to 256 × 256 RGB PNG enlargement, same-key retry and a fresh-client ComfyUI history receipt. Integration after PR #102 remains open.
+- `[]` Medium · Qualify pose, depth and contour workflows.
 - `[]` Release gate · Complete MCP guides, regression and live validation matrices, fresh-client acceptance, rollout and rollback instructions.
 
 ## Task Log

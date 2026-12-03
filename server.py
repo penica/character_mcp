@@ -11,6 +11,7 @@ from artifact_source import register_source_packet
 from artifact_stage import register_stage_packet
 from canvas_geometry import register_canvas_geometry
 from comfy_generation import register_comfy
+from upscale_detail import WORKFLOW as UPSCALE_WORKFLOW
 from qwen_masked_graph import WORKFLOWS as NATIVE_INPAINT_WORKFLOWS
 from discovery import (
     CONTRACT_VERSION, DEFAULT_SERVER_VERSION, INITIALIZE_INSTRUCTIONS, Environment, public_endpoint, register_discovery,
@@ -44,6 +45,7 @@ def create_server(
     enable_image_to_image=False, enable_multi_reference_generate=False,
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
+    enable_upscale_detail=False, upscale_model_path=None,
     serve_skills=False, r02_validation=False, r03_validation=False, lifecycle_validation=False,
 ):
     if environment not in {"production", "validation"}:
@@ -76,6 +78,10 @@ def create_server(
         if enabled and (edit_root is None or comfy_url is None):
             flag = workflow.replace("_", "-")
             raise ValueError(f"--enable-{flag} requires --edit-root and --comfy-url")
+    if enable_upscale_detail and (edit_root is None or comfy_url is None):
+        raise ValueError("--enable-upscale-detail requires --edit-root and --comfy-url")
+    if upscale_model_path is not None and not enable_upscale_detail:
+        raise ValueError("--upscale-model-path requires --enable-upscale-detail")
     if comfy_url is not None and edit_root is None:
         raise ValueError("--comfy-url requires --edit-root")
     if serve_skills:
@@ -120,6 +126,8 @@ def create_server(
     if enable_native_inpaint:
         workflows.extend(NATIVE_INPAINT_WORKFLOWS)
     workflows.extend(workflow for workflow, enabled in image_workflows.items() if enabled)
+    if enable_upscale_detail:
+        workflows.append(UPSCALE_WORKFLOW)
     if r03_validation and comfy_url:
         workflows.append("r03_fixture")
     register_discovery(
@@ -132,7 +140,9 @@ def create_server(
         return mcp
 
     register_region_analysis(mcp, root)
-    register_canvas_geometry(mcp, root, enable_native_inpaint=enable_native_inpaint)
+    register_canvas_geometry(
+        mcp, root, enable_native_inpaint=enable_native_inpaint, enable_upscale_detail=enable_upscale_detail,
+    )
     register_feature_selection(mcp, root)
     register_protected_edit(mcp, root, server_version=server_version, contract_version=CONTRACT_VERSION, config=config)
     register_prepare_donor(mcp, root)
@@ -148,6 +158,8 @@ def create_server(
             if enable_native_inpaint:
                 options["enable_native_inpaint"] = True
             options.update({f"enable_{workflow}": True for workflow, enabled in image_workflows.items() if enabled})
+            if enable_upscale_detail:
+                options.update(enable_upscale_detail=True, upscale_model_path=upscale_model_path)
             if r03_validation:
                 options["enable_r03_fixture"] = True
             register_comfy(mcp, root, comfy_url, **options)
@@ -192,6 +204,14 @@ if __name__ == "__main__":
     parser.add_argument("--enable-image-to-image", action="store_true", help="Enable FLUX.2 Klein image-to-image")
     parser.add_argument("--enable-multi-reference-generate", action="store_true",
                         help="Enable FLUX.2 Klein two-reference generation")
+    parser.add_argument(
+        "--enable-upscale-detail", action="store_true",
+        help="Enable Real-ESRGAN 4× enlargement (requires --edit-root and --comfy-url)",
+    )
+    parser.add_argument(
+        "--upscale-model-path", type=Path,
+        help="Approved Real-ESRGAN file served by the configured ComfyUI model selector",
+    )
     parser.add_argument("--serve-skills", action="store_true", help="Serve the bundled skill via SEP-2640")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
@@ -205,7 +225,8 @@ if __name__ == "__main__":
             enable_image_to_image=args.enable_image_to_image,
             enable_multi_reference_generate=args.enable_multi_reference_generate,
             server_version=args.server_version, validation_url=args.validation_url,
-            serve_skills=args.serve_skills,
+            serve_skills=args.serve_skills, enable_upscale_detail=args.enable_upscale_detail,
+            upscale_model_path=args.upscale_model_path,
         )
     except ValueError as exc:
         parser.error(str(exc))
