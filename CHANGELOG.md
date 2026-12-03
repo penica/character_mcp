@@ -6,6 +6,10 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Append verified release status to the two protected Daisy documents through exact target and release grants. Completed publication results include the receipt SHA-256.
+
+- Record verified owner decisions from completed active publications in explicitly granted approval registries, and remove exact retired checksum entries with archived proof.
+
 - Add an isolated lifecycle validation mode with a fresh-client MCP runbook, exact release and documentation grants, and independent archive and native panel readback.
 
 - Report disposable project lifecycle acceptance and commit-pinned logs in a separate GitHub Actions workflow.

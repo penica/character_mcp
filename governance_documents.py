@@ -6,15 +6,18 @@ import re
 import stat
 from hashlib import sha256
 
-from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
+from approval_set import VERSION, _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _read_file, hash_snapshot
 from png_snapshot import MAX_HEADER_BYTES, png_header
 from project_governance import (
     MAX_ARTIFACT,
     MAX_DOCUMENT,
     ChecksumUpdate,
+    CompletedPublication,
     CreateMarkdown,
     HistoricalMapping,
+    PublicationApproval,
+    PublicationStatus,
     ReleaseTransition,
     UpdateSection,
     _inline,
@@ -184,7 +187,7 @@ def _history(root, before, operation):
     return _append_row(document, spans, row).encode(), {"append_record": row}
 
 
-def _checksum(root, before, operation):
+def _checksum(root, before, operation, *, retire=False):
     document = before.decode("utf-8")
     path = operation.artifact.path
     matches = []
@@ -193,18 +196,21 @@ def _checksum(root, before, operation):
         text = line.rstrip(b"\r\n")
         match = CHECKSUM.fullmatch(text)
         if match and _name_key(match[3].decode()) == _name_key(path):
-            matches.append((offset, match[1].decode().lower(), match[3].decode()))
+            matches.append((offset, match[1].decode().lower(), match[3].decode(), len(line)))
         elif not match:
             unparsed = re.fullmatch(rb"[^ \t]+[ \t]+\*?(.+)", text)
             if unparsed and _name_key(unparsed[1].decode()) == _name_key(path):
                 raise ValueError("Repair the malformed checksum entry for the exact artifact path.")
         offset += len(line)
-    previous = operation.previous_sha256
-    proposed = operation.artifact.sha256
+    previous = operation.artifact.sha256 if retire else operation.previous_sha256
+    proposed = None if retire else operation.artifact.sha256
     if len(matches) > 1 or (matches and matches[0][2] != path):
         raise ValueError("Resolve duplicate or case-aliased checksum entries for the exact path.")
     if (matches[0][1] if matches else None) != previous:
         raise ValueError("The selected checksum entry differs. Inspect the inventory and use the exact previous pin.")
+    if retire:
+        start, _, _, length = matches[0]
+        return before[:start] + before[start + length:], {"path": path, "before": previous, "after": None}
     _evidence(root, path, proposed)
     if matches:
         start = matches[0][0]
@@ -419,7 +425,122 @@ def _new_row(root, member, grant, limitations):
     return row
 
 
-def document_change(root, before, operation, grant):
+def _publication_decision(root, intent):
+    from project_owner_decision import require_publication_decision
+
+    manifest = intent["manifest"]
+    spec = intent["arguments"]
+    ref = spec.get("decision_ref")
+    if not ref or manifest.get("decision_ref") != ref:
+        raise ValueError("Use a completed publication backed by a pinned owner decision.")
+    reference = DecisionRef.model_validate(ref)
+    release_root = spec["release_root"]
+    with _checked_directory(root, _path_parts(release_root)) as release:
+        decision = require_publication_decision(
+            release, spec["project_id"], release_root, reference, intent["publication_review"],
+        )
+    attestation = decision["attestation"]
+    if attestation != manifest.get("approval"):
+        raise ValueError("The active manifest approval differs from the pinned owner decision.")
+    return reference, attestation
+
+
+def _publication_approval(root, before, operation, intent):
+    reference, attestation = _publication_decision(root, intent)
+    manifest = intent["manifest"]
+    release_root = intent["arguments"]["release_root"]
+    original = before.decode("utf-8")
+    marker = f"<!-- publication-approval: {operation.manifest.sha256} -->"
+    if marker in original.splitlines():
+        raise ValueError("This publication is already recorded. Retry the original write.")
+    fields = {
+        "Release root": release_root,
+        "Release version": manifest["release_version"],
+        "Manifest path": operation.manifest.path,
+        "Manifest SHA-256": operation.manifest.sha256,
+        "Publication plan SHA-256": operation.publication_plan_sha256,
+        "Owner decision ID": reference.request_id,
+        "Owner decision SHA-256": reference.sha256,
+        "Evidence mode": attestation["mode"],
+        "Decision": attestation["decision"],
+        "Owner": attestation["owner"],
+        "Date": attestation["date"],
+        "Scope": attestation["scope"],
+        "Instruction": attestation["instruction"],
+    }
+    entry = _newline(original).join([
+        "", "", marker, "## Published release approval", "",
+        *(f"- {label}: {_inline(value)}" for label, value in fields.items()), "",
+    ])
+    return before + entry.encode(), {"append": entry}
+
+
+def _publication_status(root, before, operation, intent):
+    _publication_decision(root, intent)
+    release_root = intent["arguments"]["release_root"]
+    version = intent["arguments"].get("release_version")
+    manifest = intent["manifest"]
+    review = intent["publication_review"]
+    if (not isinstance(version, str) or not VERSION.fullmatch(version)
+            or any(source.get("release_root") != release_root or source.get("release_version") != version
+                   for source in (manifest, review["inputs"]))
+            or review.get("manifest_path") != operation.manifest.path):
+        raise ValueError("Use the exact release root, version and manifest from the approved publication intent.")
+    original = before.decode("utf-8")
+    marker = f"<!-- publication-status: {operation.manifest.sha256} -->"
+    if marker in original.splitlines():
+        raise ValueError("This publication status is already recorded. Retry the original write.")
+    fields = {
+        "Release root": release_root,
+        "Release version": version,
+        "Manifest path": operation.manifest.path,
+        "Manifest SHA-256": operation.manifest.sha256,
+        "Publication plan SHA-256": operation.publication_plan_sha256,
+        "Publication receipt path": operation.receipt.path,
+        "Publication receipt SHA-256": operation.receipt.sha256,
+    }
+    entry = _newline(original).join([
+        "", "", marker, "## Published release status", "",
+        *(f"- {label}: {_inline(value)}" for label, value in fields.items()), "",
+    ])
+    return before + entry.encode(), {"append": entry}
+
+
+def _retired_checksum(root, before, operation, intent):
+    from publish_approved_set import ARCHIVE_INDEX, _archive_layout
+
+    path, digest = operation.artifact.path, operation.artifact.sha256
+    archive = intent["archive"]
+    row = archive["archived_files"].get(path) if archive else None
+    if not row or row["sha256"] != digest or path in intent["files"]:
+        raise ValueError("Use an exact retired path and old SHA-256 from this completed publication.")
+    base, pins, _ = _archive_layout(archive, operation.publication_plan_sha256)
+    _evidence(root, "/".join([*base, ARCHIVE_INDEX]), pins[ARCHIVE_INDEX])
+    _evidence(root, archive["archived_manifest_path"], archive["archived_manifest_sha256"])
+    _evidence(root, row["archived_path"], digest)
+    try:
+        with _open_evidence(root, path) as folder:
+            name = _path_parts(path)[-1]
+            _check_alias(folder, name)
+            os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        return _checksum(root, before, operation, retire=True)
+    raise ValueError("The retired path is occupied. Inspect the release before changing its inventory.")
+
+
+def document_change(root, before, operation, grant, *, config):
+    if isinstance(operation, CompletedPublication):
+        from publish_approved_set import read_completed_publication
+
+        receipt_pin = operation.receipt if isinstance(operation, PublicationStatus) else None
+        intent = read_completed_publication(
+            root, config, operation.manifest, operation.publication_plan_sha256, receipt_pin=receipt_pin,
+        )
+        if isinstance(operation, PublicationApproval):
+            return _publication_approval(root, before, operation, intent)
+        if isinstance(operation, PublicationStatus):
+            return _publication_status(root, before, operation, intent)
+        return _retired_checksum(root, before, operation, intent)
     if isinstance(operation, CreateMarkdown):
         if before is not None:
             raise ValueError("The Markdown target already exists. Retry the original write if applicable.")

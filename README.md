@@ -146,7 +146,7 @@ With an operator-configured `evidence_bundles` policy, `export_job_results` can 
 
 ### Record scoped project governance
 
-An operator binding can opt in to `govern_project` with exact targets, working evidence paths, and registry row grants. Review an exact plan before registering evidence, creating Markdown, updating an authorized section, appending a decision, recording a published registry transition or historical mapping, or updating a targeted checksum entry. [Operator grants, disposable fixture, and recovery](docs/mcp-guides/govern_project.md)
+An operator binding can opt in to `govern_project` with exact targets, working evidence paths, and registry row grants. Review an exact plan before registering evidence, creating Markdown, updating an authorized section, appending a decision, recording a published registry transition or historical mapping, recording a completed publication’s verified owner decision, or changing an exact checksum entry. [Operator grants, disposable fixture, and recovery](docs/mcp-guides/govern_project.md)
 
 ### Plan and write artifact packets
 

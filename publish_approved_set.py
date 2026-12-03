@@ -733,6 +733,45 @@ def _result(intent, transaction, state, *, review=None, approval=None):
     return result
 
 
+def read_completed_publication(root, config, manifest, transaction, *, receipt_pin=None):
+    """Reopen an exact active project commit and its durable completion receipt."""
+    _validate_sha256(transaction)
+    *release, name = _path_parts(manifest.path)
+    if not release or name != CURRENT_MANIFEST:
+        raise ValueError("Use the exact project release manifest path.")
+    release_root = "/".join(release)
+    with _checked_directory(root, release) as release_fd:
+        active = _optional(release_fd, [CURRENT_MANIFEST], MANIFEST_LIMIT)
+        if _manifest_pin(active) != manifest.sha256:
+            raise ValueError("The exact active publication manifest changed. Review the current release.")
+        raw = _optional(release_fd, [CONTROL, f"{transaction}.intent.json"], JOURNAL_LIMIT)
+        receipt_parts = [CONTROL, f"{transaction}.receipt.json"]
+        receipt = _optional(release_fd, receipt_parts, JOURNAL_LIMIT)
+        if raw is None or receipt is None:
+            raise ValueError("Use the plan SHA-256 from a completed publication receipt.")
+        if receipt_pin is not None and (
+            receipt_pin.path != "/".join([*release, *receipt_parts]) or receipt_pin.sha256 != _digest(receipt)
+        ):
+            raise ValueError("Use the exact completed publication receipt path and SHA-256.")
+        intent = _object(raw)
+        try:
+            spec = intent["arguments"]
+            review = intent["publication_review"]
+            completed = _result(intent, transaction, "completed")
+            if (plan_sha256(intent) != transaction
+                    or spec["release_root"] != release_root or spec["project_id"] != config.project_id
+                    or review["policy"]["root_binding_sha256"] != _root_binding(root, config.project_root.path)
+                    or active != canonical_json(intent["manifest"])
+                    or intent["manifest"]["schema_version"] != 1
+                    or intent["manifest"]["status"] != "approved_active"
+                    or completed["new_manifest_sha256"] != manifest.sha256
+                    or receipt != canonical_json(completed)):
+                raise ValueError("The completed publication does not match the exact active manifest and binding.")
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("The completed publication evidence is malformed.") from exc
+        return intent
+
+
 def _complete(root, release_fd, control, transaction, intent, active, files):
     result = _result(intent, transaction, "completed")
     previous = result["previous_manifest_sha256"]
@@ -785,9 +824,11 @@ def _complete(root, release_fd, control, transaction, intent, active, files):
         _atomic_file(control, receipt_name, receipt)
     else:
         os.fsync(control)
-    return {**result, "receipt_path": "/".join([
-        *_path_parts(result["manifest_path"])[:-1], CONTROL, receipt_name,
-    ])}
+    return {
+        **result,
+        "receipt_path": "/".join([*_path_parts(result["manifest_path"])[:-1], CONTROL, receipt_name]),
+        "receipt_sha256": _digest(receipt),
+    }
 
 
 def _check_pending(control, transaction):
@@ -930,7 +971,11 @@ def _legacy_receipt(release_fd, intent, transaction, spec):
         evidence = _optional(release_fd, [CONTROL, _legacy_evidence_name(transaction, review_pin)], JOURNAL_LIMIT)
         if evidence is None or _object(evidence).get("owner_approval") != approval:
             raise ValueError("The recovery attestation differs from the completed legacy publication evidence.")
-    return {**result, "receipt_path": "/".join([*_release_parts(intent["arguments"]), CONTROL, name])}
+    return {
+        **result,
+        "receipt_path": "/".join([*_release_parts(intent["arguments"]), CONTROL, name]),
+        "receipt_sha256": _digest(raw),
+    }
 
 
 def _write(root, release_fd, release, spec, active, transaction, scope, root_binding):
@@ -1020,6 +1065,7 @@ class PublicationResult(TypedDict):
     verification: dict[str, bool | None] | None
     project_record_updates: list[str]
     receipt_path: NotRequired[str]
+    receipt_sha256: NotRequired[str]
     decision_ref: NotRequired[dict[str, str]]
     decision_attestation: NotRequired[dict[str, Any]]
 

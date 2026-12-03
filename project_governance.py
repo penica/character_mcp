@@ -21,14 +21,20 @@ MAX_DOCUMENT = 8 * 1024 * 1024
 MAX_ARTIFACT = 32 * 1024 * 1024
 MAX_JOURNAL = 64 * 1024
 STATE_DIR = "governance-receipts"
+PUBLICATION_STATUS_TARGETS = frozenset({
+    "01_Character_Masters/AGENTS.md",
+    "99_Reconstruction/RECONSTRUCTION_PROGRESS.md",
+})
 OperationName = Literal[
     "register_candidate", "register_qc", "development_status", "decision", "update_registry",
     "create_markdown", "update_markdown_section", "record_release_transition",
-    "append_historical_mapping", "update_checksum",
+    "append_historical_mapping", "update_checksum", "record_publication_approval", "remove_retired_checksum",
+    "record_publication_status",
 ]
 NEW_OPERATIONS = {
     "create_markdown", "update_markdown_section", "record_release_transition",
-    "append_historical_mapping", "update_checksum",
+    "append_historical_mapping", "update_checksum", "record_publication_approval", "remove_retired_checksum",
+    "record_publication_status",
 }
 Markdown = Annotated[str, StringConstraints(min_length=1, max_length=8192, pattern=r"^[^\x00]+$")]
 Key = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
@@ -66,6 +72,9 @@ class GovernancePolicy(StrictModel):
     release_registries: dict[PathText, RegistryGrant] = Field(default_factory=dict)
     historical_mappings: dict[PathText, list[MappingPaths]] = Field(default_factory=dict)
     checksum_entries: dict[PathText, list[PathText]] = Field(default_factory=dict)
+    approval_registries: dict[PathText, list[PathText]] = Field(default_factory=dict)
+    publication_status_releases: dict[PathText, list[PathText]] = Field(default_factory=dict)
+    checksum_retirement_releases: dict[PathText, list[PathText]] = Field(default_factory=dict)
     registry_rows: dict[PathText, dict[Key, PathText]] = Field(default_factory=dict)
 
 
@@ -150,9 +159,29 @@ class ChecksumUpdate(Targeted):
     previous_sha256: Digest | None
 
 
+class CompletedPublication(Targeted):
+    manifest: Pin
+    publication_plan_sha256: Digest
+
+
+class PublicationApproval(CompletedPublication):
+    kind: Literal["record_publication_approval"]
+
+
+class PublicationStatus(CompletedPublication):
+    kind: Literal["record_publication_status"]
+    receipt: Pin
+
+
+class RetiredChecksum(CompletedPublication):
+    kind: Literal["remove_retired_checksum"]
+    artifact: Pin
+
+
 Operation = Annotated[
     Candidate | QC | Development | Decision | Registry | CreateMarkdown | UpdateSection |
-    ReleaseTransition | HistoricalMapping | ChecksumUpdate, Field(discriminator="kind"),
+    ReleaseTransition | HistoricalMapping | ChecksumUpdate | PublicationApproval | PublicationStatus | RetiredChecksum,
+    Field(discriminator="kind"),
 ]
 
 
@@ -162,11 +191,17 @@ class Review(StrictModel):
     plan_sha256: Digest
 
 
-def _safe_parts(path):
+def _safe_parts(path, *, kind=None):
     from project_export import ARCHIVE_TIMESTAMP, PROTECTED_NAMES, PROTECTED_TOKEN, _bounded_parts
 
     parts = _bounded_parts(path)
-    for part in map(_name_key, parts):
+    if kind == "record_publication_status":
+        if path not in PUBLICATION_STATUS_TARGETS:
+            raise ValueError("Use an exact protected publication status target.")
+        return parts
+    for index, part in enumerate(map(_name_key, parts)):
+        if kind == "record_publication_approval" and index == len(parts) - 1 and part == "approval_registry.md":
+            continue
         if (part in PROTECTED_NAMES or part in {"agents.md", "security.md"}
                 or PROTECTED_TOKEN.search(part) or ARCHIVE_TIMESTAMP.fullmatch(part)
                 or re.search(r"historical|superseded|archived|reconstruction|recovered|original_transport", part)):
@@ -205,17 +240,18 @@ def validate_governance(config):
         if not targets:
             raise ValueError("Each enabled governance operation requires an exact target.")
         for path in targets:
-            parts = _safe_parts(path)
+            parts = _safe_parts(path, kind=kind)
             key = tuple(map(_name_key, parts))
             suffix = {
                 "update_registry": ".json", "record_release_transition": ".json",
-                "append_historical_mapping": ".json", "update_checksum": ".txt",
+                "append_historical_mapping": ".json", "update_checksum": ".txt", "remove_retired_checksum": ".txt",
             }.get(kind, ".md")
             existing = targets_seen.get(key)
             shared_kinds = (existing[1] | {kind}) if existing else {kind}
             compatible = existing and existing[0] == path and kind not in existing[1] and (
                 shared_kinds <= {"create_markdown", "update_markdown_section", "decision"}
-                or shared_kinds == {"update_registry", "record_release_transition"}
+                or shared_kinds in ({"update_registry", "record_release_transition"},
+                                    {"update_checksum", "remove_retired_checksum"})
             )
             if PurePosixPath(path).suffix != suffix or (existing and not compatible) or key in reserved:
                 raise ValueError("Use distinct governance targets with the documented extension and scope.")
@@ -228,11 +264,28 @@ def validate_governance(config):
                     raise ValueError("Place registration documents in the corresponding working directories.")
             elif _under(path, config.revision_roots + config.candidate_dirs + config.qc_dirs):
                 raise ValueError("Keep status, decision and registry documents outside release and evidence roots.")
+    for kind, releases in (
+        ("record_publication_approval", policy.approval_registries),
+        ("record_publication_status", policy.publication_status_releases),
+        ("remove_retired_checksum", policy.checksum_retirement_releases),
+    ):
+        if set(releases) != set(policy.targets.get(kind, [])):
+            raise ValueError(f"Supply exact release grants for every {kind} target.")
+        for target, roots in releases.items():
+            _validate_paths(roots, target)
+            if any(root not in config.revision_roots for root in roots):
+                raise ValueError("Use exact configured revision roots for publication-backed governance.")
+            if kind == "record_publication_approval" and _name_key(_path_parts(target)[-1]) != "approval_registry.md":
+                raise ValueError("Use an explicit Approval_Registry.md target.")
+    checksum_targets = set(policy.targets.get("update_checksum", []) + policy.targets.get("remove_retired_checksum", []))
+    if set(policy.checksum_entries) != checksum_targets:
+        raise ValueError("Supply exact entry grants for every checksum target.")
+    for target, paths in policy.checksum_entries.items():
+        _validate_paths(paths, target)
     for kind, grants in (
         ("update_markdown_section", policy.markdown_sections),
         ("record_release_transition", policy.release_registries),
         ("append_historical_mapping", policy.historical_mappings),
-        ("update_checksum", policy.checksum_entries),
     ):
         if set(grants) != set(policy.targets.get(kind, [])):
             raise ValueError(f"Supply exact scoped grants for every {kind} target.")
@@ -253,8 +306,6 @@ def validate_governance(config):
                     raise ValueError("List distinct exact historical path pairs.")
                 for row in grant:
                     _validate_paths([row.source_path, row.archived_path], target)
-            elif kind == "update_checksum":
-                _validate_paths(grant, target)
             elif not grant or len({_name_key(heading) for heading in grant}) != len(grant):
                 raise ValueError("List distinct exact headings for the Markdown target.")
     spellings = set()
@@ -304,7 +355,15 @@ def _authorize(policy, operation):
         if not any((row.source_path, row.archived_path) == (operation.source_path, operation.archived_path)
                    for row in policy.historical_mappings[operation.target]):
             raise ValueError("Use an exact allowlisted historical path pair.")
-    if isinstance(operation, ChecksumUpdate):
+    if isinstance(operation, CompletedPublication):
+        releases = {
+            "record_publication_approval": policy.approval_registries,
+            "record_publication_status": policy.publication_status_releases,
+            "remove_retired_checksum": policy.checksum_retirement_releases,
+        }[operation.kind]
+        if operation.manifest.path not in {f"{root}/SET_MANIFEST.json" for root in releases[operation.target]}:
+            raise ValueError("Use an exact allowlisted active release manifest.")
+    if isinstance(operation, (ChecksumUpdate, RetiredChecksum)):
         if operation.artifact.path not in policy.checksum_entries[operation.target]:
             raise ValueError("Use an exact allowlisted checksum entry path.")
     if isinstance(operation, Registry):
@@ -442,12 +501,13 @@ def _update_registry(before, operation):
     }
 
 
-def _candidate_bytes(root, before, operation, policy):
+def _candidate_bytes(root, before, operation, config):
+    policy = config.governance
     if operation.kind in NEW_OPERATIONS:
         from governance_documents import document_change
 
         grant = policy.release_registries.get(operation.target)
-        after, change = document_change(root, before, operation, grant)
+        after, change = document_change(root, before, operation, grant, config=config)
     else:
         after, change = (
             _update_registry(before, operation) if isinstance(operation, Registry) else _append_entry(before, operation)
@@ -529,7 +589,7 @@ def _active_intent(state, pending, intent):
     return None
 
 
-def _apply(root, parts, job, operation, pins, review, plan, policy):
+def _apply(root, parts, job, operation, pins, review, plan, config):
     digest = review.plan_sha256
     record = {"status": "verified", "verified": True, **plan, "plan_sha256": digest}
     evidence = canonical_json(record)
@@ -557,7 +617,7 @@ def _apply(root, parts, job, operation, pins, review, plan, policy):
         actual = _byte_pin(before)
         if actual == review.before_sha256:
             _verify_evidence(root, pins)
-            after, _ = _candidate_bytes(root, before, operation, policy)
+            after, _ = _candidate_bytes(root, before, operation, config)
             if sha256(after).hexdigest() != review.after_sha256:
                 raise ValueError("The proposed output differs from the reviewed plan. Plan again.")
             if state is None:
@@ -595,7 +655,7 @@ def run_governance(config, project_id, job_id, operation, execution="plan", revi
     if config.governance is None or (project_id, job_id) != (config.project_id, config.job_id):
         raise ValueError("Use the project and job bound to this governance endpoint.")
     pins = _authorize(config.governance, operation)
-    parts = _safe_parts(operation.target)
+    parts = _safe_parts(operation.target, kind=operation.kind)
     if (execution == "write") != (review is not None):
         raise ValueError("Pass the reviewed arguments for write, or request a new plan without a review.")
     with config.project_root.open() as root, project_directory_lock(root), config.job_root.open() as job:
@@ -608,7 +668,7 @@ def run_governance(config, project_id, job_id, operation, execution="plan", revi
                 raise ValueError(f"Expected old SHA-256 does not match {operation.target!r} (observed {actual}). "
                                  "Inspect the target and review a new plan.")
             _verify_evidence(root, pins)
-            after, change = _candidate_bytes(root, before, operation, config.governance)
+            after, change = _candidate_bytes(root, before, operation, config)
             hashes = {"before_sha256": actual, "after_sha256": _byte_pin(after)}
         else:
             if expected_before_sha256 is not None or (review.before_sha256 is None) != isinstance(
@@ -625,7 +685,7 @@ def run_governance(config, project_id, job_id, operation, execution="plan", revi
             }}
         if digest != review.plan_sha256:
             raise ValueError("The arguments differ from the reviewed governance plan. Plan again.")
-        return _apply(root, parts, job, operation, pins, review, plan, config.governance)
+        return _apply(root, parts, job, operation, pins, review, plan, config)
 
 
 class GovernanceResult(TypedDict):
