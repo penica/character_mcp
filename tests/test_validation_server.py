@@ -142,9 +142,9 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(starting_release["manifest"]["authority"]["status"], "approved_active")
             self.assertEqual(starting_release["total"], 2)
 
-            async def inspect_pin(pin):
+            async def inspect_pin(pin, *, preview=False):
                 return await call("inspect_file", {
-                    "root": "job", "path": pin["path"], "expected_sha256": pin["sha256"], "preview": False,
+                    "root": "job", "path": pin["path"], "expected_sha256": pin["sha256"], "preview": preview,
                 })
 
             for role, expected in {"base": (0, None), "donor": (None, None), "conflicting": (0, 1.0)}.items():
@@ -182,10 +182,47 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
                     **incoming["handoff"]["donor_feature"]["prepare_donor"],
                 })
 
+            outgoing_pin = outgoing["artifacts"]["mask"]
+            incoming_pin = incoming["artifacts"]["mask"]
+            coverage_args = {
+                "source_feature_path": outgoing_pin["path"],
+                "donor_feature_path": incoming_pin["path"],
+                "coverage_inspection": {
+                    **calls["coverage_inspection"],
+                    "outgoing_sha256": outgoing_pin["sha256"],
+                    "incoming_sha256": incoming_pin["sha256"],
+                },
+            }
+            for pin in (inputs["inspection_roi"], outgoing_pin, incoming_pin):
+                self.assertEqual((await inspect_pin(pin))["sha256"], pin["sha256"])
+
             initial_prepare = await prepare(initial)
-            initial_preview = await call("protected_edit", initial_prepare["next_call"]["arguments"])
+            initial_preview = await call("protected_edit", {
+                **initial_prepare["next_call"]["arguments"], **coverage_args,
+            })
             region = initial_preview["feature_coverage"]["regions"]["incoming_outside_effective_permission"]
             self.assertEqual(region["pixels"], oracle["initial_clipped_pixels"])
+            initial_report = initial_preview["feature_coverage"]["independent"]
+            clipping = initial_report["verified"]["incoming_clipping"]
+            self.assertEqual(clipping["scope"]["pixels"], oracle["donor_feature_pixels"])
+            self.assertEqual(clipping["finding"]["pixels"], oracle["initial_clipped_pixels"])
+            self.assertEqual(clipping["finding"]["bbox"], oracle["initial_clipped_box"])
+            initial_artifacts = {item["role"]: item for item in initial_preview["artifacts"]}
+            for role in ("mask", "proposed"):
+                crop = initial_artifacts[f"coverage-incoming_clipping-{role}"]
+                self.assertEqual(crop["box"], oracle["initial_clipped_box"])
+                reopened = await inspect_pin(crop, preview=True)
+                self.assertEqual(reopened["sha256"], crop["sha256"])
+                self.assertEqual(reopened["preview"]["pixel_sha256"], crop["pixel_sha256"])
+            clipped_mask = initial_artifacts["coverage-incoming_clipping-mask"]
+            mask_readback = await call("inspect_file", {
+                "root": "job", "path": clipped_mask["path"], "expected_sha256": clipped_mask["sha256"],
+                "pixels": [[0, 0], [1, 0], [0, 1], [1, 1]],
+            })
+            self.assertEqual(mask_readback["preview"]["pixel_sha256"], clipped_mask["pixel_sha256"])
+            self.assertEqual([sample["value"] for sample in mask_readback["image"]["samples"]],
+                             oracle["initial_clipped_mask"])
+
             refined = await call("build_edit_mask", {
                 **calls["refine_mask"], "prior_definition": {
                     "path": initial["evidence_path"], "sha256": initial["evidence_sha256"],
@@ -194,7 +231,7 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             prepared = await prepare(refined)
             self.assertEqual(prepared["regions"]["restored"]["pixels"], oracle["restored_pixels"])
             preview_result = await call("protected_edit", {
-                **prepared["next_call"]["arguments"], "save_review_receipt": True,
+                **prepared["next_call"]["arguments"], **coverage_args, "save_review_receipt": True,
                 "include_difference": True, "review_boxes": calls["review_boxes"],
                 "required_clear": calls["required_clear"],
             }, raw=True)
@@ -210,6 +247,22 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             review = await call("inspect_file", {
                 "root": "job", "path": receipt["path"], "expected_sha256": receipt["sha256"],
             })
+            report = preview["feature_coverage"]["independent"]
+            self.assertEqual(report["proposed_pixel_sha256"], oracle["pixel_sha256"])
+            self.assertEqual(report["inputs"]["inspection_roi"], inputs["inspection_roi"])
+            for role, pin in (("source_feature", outgoing_pin), ("donor_feature", incoming_pin)):
+                self.assertEqual(report["inputs"][role], {key: pin[key] for key in ("path", "sha256")})
+            self.assertEqual(report["geometry"]["restoration"]["pixels"], oracle["restored_pixels"])
+            self.assertEqual(report["geometry"]["nonzero_weight"]["pixels"], oracle["changed_rgb_pixels"])
+            self.assertEqual(report["geometry"]["full_weight"]["pixels"], oracle["changed_rgb_pixels"] - 1)
+            self.assertEqual(report["compositor_weight"]["denominator"], 65025)
+            self.assertEqual(report["compositor_weight"]["mode"], "I;16")
+            for finding in report["verified"].values():
+                self.assertEqual(finding["finding"]["pixels"], 0)
+                self.assertIsNone(finding["finding"]["bbox"])
+            self.assertEqual(report["suspected"]["color_remnants"]["finding"]["pixels"], 0)
+            self.assertEqual(review["json"]["coverage"]["features"]["independent"], report)
+            self.assertEqual(review["json"]["inputs"]["inspection_roi"], inputs["inspection_roi"])
             proposed = review["json"]["preview_artifacts"]["proposed"]
             samples = list(oracle["samples"].values())
             inspected = await call("inspect_fixture_file", {

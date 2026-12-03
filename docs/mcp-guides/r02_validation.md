@@ -7,6 +7,9 @@ relative to their respective roots. In the examples, replace each `$name` with
 the actual value from the named response. Replace an entire object placeholder
 with the object itself. Read structured content and retain the image blocks.
 
+Start a new run for this revision of the fixture. The manifest must include
+`calls.coverage_inspection` and `oracle.initial_clipped_box`.
+
 ## Discover and prepare the preview
 
 1. Initialize on the r02 bootstrap, list its tools, call `get_context`, then
@@ -39,15 +42,37 @@ with the object itself. Read structured content and retain the image blocks.
    `fixture.oracle.source_feature_pixels` and `donor_feature_pixels`. Review
    the mask pins, half-open boxes and zero mask values in the opening. The
    incoming result also supplies an inward matte for review.
-6. Demonstrate the deliberate omission using the preparation call in step 8
-   with the **initial** mask result in place of the refined one. Run its
-   `next_call` without saving a review receipt and verify that
+6. Build `coverage_args` from the independent selections and the fixture's
+   full-canvas ROI. Reopen `fixture.inputs.inspection_roi` and both
+   `artifacts.mask` refs with the pinned job `inspect_file` call in step 2.
+
+   <!-- example: independent_coverage protected_edit -->
+   ```json
+   {
+     "source_feature_path": "$outgoing.artifacts.mask.path",
+     "donor_feature_path": "$incoming.artifacts.mask.path",
+     "coverage_inspection": {
+       "roi": "$fixture.calls.coverage_inspection.roi",
+       "outgoing_sha256": "$outgoing.artifacts.mask.sha256",
+       "incoming_sha256": "$incoming.artifacts.mask.sha256",
+       "suspected_selector": "$fixture.calls.coverage_inspection.suspected_selector"
+     }
+   }
+   ```
+
+   Use the preparation call in step 8 with the **initial** mask. Merge
+   `coverage_args` into its `next_call.arguments` and preview without a
+   review receipt. Both the legacy
    `feature_coverage.regions.incoming_outside_effective_permission.pixels`
-   equals `fixture.oracle.initial_clipped_pixels`. Gate 5 integration uses the
-   final tool contract from `tools/list` and its MCP guide. Pass independently
-   observed geometry, the inspection ROI, original permission, exclusions,
-   preservation, restoration and proposed weight as appropriate. Record
-   verified out-of-permission samples separately from suspected remnants.
+   and `feature_coverage.independent.verified.incoming_clipping.finding.pixels`
+   must equal `fixture.oracle.initial_clipped_pixels`. Save the finding's
+   half-open `bbox` and compare it to `fixture.oracle.initial_clipped_box`.
+   Inspect both `coverage-incoming_clipping-mask` and
+   `coverage-incoming_clipping-proposed` in the preview's `artifacts` by job
+   path and `expected_sha256`. Compare each artifact's `box` to the finding
+   and its `pixel_sha256` to the reopened `preview.pixel_sha256`. The mask's
+   four crop-local samples in row-major order must match
+   `fixture.oracle.initial_clipped_mask`.
 7. Call `build_edit_mask` with `fixture.calls.refine_mask` plus
    `prior_definition` from step 4. Inspect the mask delta and verify hard
    exclusions remain excluded. Retain the inward opacity and selection matte
@@ -71,7 +96,8 @@ with the object itself. Read structured content and retain the image blocks.
    `fixture.oracle.restored_pixels`. Check the prepared donor and proposed
    native samples at the restored strand, neck, clothing and partial-alpha
    points in the oracle. Preserve the exact `next_call`.
-9. Send `next_call.arguments` to `protected_edit`, adding
+9. Merge `coverage_args` into the refined `next_call.arguments` and send
+   them to `protected_edit`, adding
    `save_review_receipt: true`, `include_proposed: true`, and
    `include_difference: true`. Supply `fixture.calls.review_boxes` as
    `review_boxes` and `fixture.calls.required_clear` as `required_clear`.
@@ -82,19 +108,71 @@ with the object itself. Read structured content and retain the image blocks.
    sealed proposed PNG's `{path,sha256}`, `comparison: "$fixture.oracle.ref"`
    and `box: "$fixture.oracle.box"`. Require `difference.exact_mismatch_count: 0`
    and an empty `feature_coverage.failures` list.
-10. Show the owner the original, proposed output, difference and native
-    crops from the sealed review. For gate 9 integration use the final
-    `review_images` schema and MCP guide to add the requested labeled native
-    crops, display controls and defect-box crops. Verify native offsets and
-    saved file pins. Existing comparison and crop blocks support developer
-    review while the new diagnostic modes are pending.
+   Check `feature_coverage.independent.inputs` against the pinned ROI,
+   incoming and outgoing masks, permission, exclusions and restoration.
+   Under `geometry`, restoration covers three pixels, nonzero weight covers
+   66, and full weight covers 65. Record the compositor weight pixel pin,
+   mode `I;16` and denominator 65025. Require all six `verified` findings
+   to have zero pixels and null boxes. Record `suspected.color_remnants`
+   separately as advisory. The receipt's `coverage.features.independent`
+   must match the response and its `inputs.inspection_roi` must match the
+   fixture pin. See the [independent coverage contract](protected_edit.md#independent-coverage).
+10. Use the sealed proposed PNG from step 9 and the historical clipping box
+    from step 6 to review the same boundary after refinement. Confirm
+    `tools/list` advertises `review_images.presentation` and select the
+    requested `detail-1` from that call. Output names are validated against
+    the requested artifacts at runtime. An endpoint without `presentation`
+    can show the sealed preview crops while diagnostic acceptance remains
+    pending.
+
+    <!-- example: r02_boundary review_images -->
+    ```json
+    {
+      "base_path": "$fixture.inputs.base.path",
+      "result_path": "$proposed.path",
+      "panels": [
+        {"label":"Original","path":"$fixture.inputs.base.path"},
+        {"label":"Aligned donor","path":"$normalized_ref.path"},
+        {"label":"Proposed","path":"$proposed.path"}
+      ],
+      "layout": "grid",
+      "native_crops": [
+        {"label":"Donor boundary","path":"$normalized_ref.path","box":"$clipping_box"}
+      ],
+      "views": ["overlay", "amplified_difference"],
+      "presentation": {
+        "native_scale": true,
+        "sheet_size": [256, 256],
+        "overlay_opacity": 0.35,
+        "difference_gain": 12,
+        "magnification": 6,
+        "grid": true,
+        "rulers": true,
+        "defect_boxes": [{"label":"Initial clipping boundary","box":"$clipping_box"}]
+      },
+      "image_output": "detail-1"
+    }
+    ```
+
+    Compare the returned input hashes to the original, normalized and sealed
+    proposed refs. Check panel order and scale 1, the native crop and paired
+    defect box against `clipping_box`, and the detail scale of 6. The detail
+    `panel_boxes` locate the two scaled panels within the PNG. Compare the
+    returned image block's decoded base64 byte hash to
+    `artifacts.details[0].sha256`. Reopen the comparison, panels, views,
+    crops, detail and `evidence` JSON with pinned job `inspect_file` calls.
+    Keep the diagnostic report and detail pins for optional QC export using
+    the [diagnostic review guide](review_images.md#bounded-boundary-review-and-export).
+    Show these images alongside the original, proposed output, difference
+    and native crops from the sealed review.
 
 ## Owner decision
 
 11. Stop before apply and request the actual owner's authorization for the
     disposable run and exact sealed review. Present the run ID, review ID,
     proposed decoded-pixel SHA-256, review receipt path and byte SHA-256,
-    coverage, comparison and native details. Retain the owner's verbatim
+    coverage, comparison and native details. Use only a decision explicitly
+    supplied by the owner after seeing that preview. Retain the owner's verbatim
     instruction with its source. If the owner requests changes, build a new
     preview and repeat this step for its new receipt. While the decision is
     pending, leave the run at its sealed review and report that state. The
@@ -103,7 +181,8 @@ with the object itself. Read structured content and retain the image blocks.
 ## Continue after authorization
 
 12. Copy the exact preview edit arguments. Set `stage: "apply"`, remove
-    preview presentation fields and `save_review_receipt`, and add these
+    preview presentation fields and `save_review_receipt`, keep the exact
+    `coverage_args` and `required_clear`, and add these
     fields. Keep this complete apply request for the retry.
 
     ```json

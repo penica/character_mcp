@@ -203,5 +203,7 @@ stopping its listener. Retain the r02 store for review or an authorized retry.
 
 The repository supplies configuration options and a local regression harness.
 Installing the HTTPS route and running deployed acceptance are subsequent
-operator actions. Gate 5 coverage and gate 9 diagnostics must be integrated
-before their matrix rows can pass.
+operator actions. Use an integrated build that includes gate 9 diagnostic
+packets. The runbook gives the exact gate 5 coverage arguments and the gate 9
+boundary call. See the [acceptance matrix](daisy-back-r02-acceptance-matrix.md)
+for developer results and deployed status.

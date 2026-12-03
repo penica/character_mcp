@@ -11,3 +11,18 @@ For equal dimensions, `verification` reports `total_pixels`, `changed_pixels`, `
 If a visible correction was requested and the count inside the effective mask is zero, report that the edit had no effect in that region. For reference-guided edits, review the result against the approved reference for likeness or fit and against the original base for preservation. Keep the output as a candidate until the owner approves it for its intended scope.
 
 Use the saved comparison and crop rows’ `sha256` for byte verification. The `pixel_sha256` uses `character-mcp-pixels-v1` and matches the decoded digest from `inspect_file` on a bound endpoint.
+
+
+## Diagnostic packets
+
+Load `get_tool_guide` with `{"tool_name":"review_images"}` for the current
+callable example. When `tools/list` advertises `presentation`, provide it to
+seal the comparison and its report as a replayable packet. Use native
+half-open boxes for labeled crops and pass verified upstream finding boxes
+for paired detail views. Output selectors such as `detail-1` refer to
+artifacts requested in the same call. Compare the returned image and saved
+file pins, and use the pinned report and detail PNGs in a QC export plan.
+
+The original request without `presentation` still supports the existing
+comparison and exact checks. Use its `artifacts.evidence_path` for readback.
+A sealed diagnostic packet supplies the report's `evidence` path and hash.

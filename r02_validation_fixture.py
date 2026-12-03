@@ -82,6 +82,7 @@ def provision_r02_fixture(staging, final, run_id):
         "donor": png(job, "donor-untagged", donor),
         "conflicting": png(job, "donor-conflicting", donor, srgb=True, conflicting=True),
         "external_restoration": png(job, "external-restoration", mask(outgoing_strand)),
+        "inspection_roi": png(job, "inspection-roi", mask(rectangle(0, 0, *SIZE))),
         "neck": png(job, "neck", mask(neck)),
         "clothing": png(job, "clothing", mask(clothing)),
     }
@@ -93,6 +94,8 @@ def provision_r02_fixture(staging, final, run_id):
         "changed_alpha_pixels": 0,
         "restored_pixels": 3,
         "initial_clipped_pixels": 3,
+        "initial_clipped_box": [15, 5, 17, 7],
+        "initial_clipped_mask": [255, 255, 0, 255],
         "source_feature_pixels": 62,
         "donor_feature_pixels": 63,
         "samples": {
@@ -137,6 +140,10 @@ def provision_r02_fixture(staging, final, run_id):
             "prepare": {
                 "base": inputs["base"], "restoration": "solid_color", "solid_color": "#14283C",
                 "external_restoration": inputs["external_restoration"], "strict": True,
+            },
+            "coverage_inspection": {
+                "roi": inputs["inspection_roi"],
+                "suspected_selector": {"kind": "exact", "color": list(OUTGOING[:3])},
             },
             "required_clear": [
                 "incoming_outside_effective_permission", "incoming_over_exclusions", "unresolved_old_only",
