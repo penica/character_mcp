@@ -54,8 +54,7 @@ their sealed member pixels. Both intents bind equivalent destinations,
 archive files and retirements. Their scoped project, sealed review and
 root binding pins differ as expected. All prior source pins still match.
 
-Continuation is **BLOCKED** pending four explicit owner decisions.
-Protected apply and recovery, lifecycle attestation and publication
-retry, and fresh readback are **NOT RUN**. The private handoff contains
-exact targets, input and image pins, and the archive maps. This scores
-the plan phase. P5 remains in progress.
+At the end of the plan phase, continuation was **BLOCKED** pending four
+explicit owner decisions. The private handoff contains exact targets,
+input and image pins, and the archive maps. The owner later approved
+all four targets. [Continuation scores](integrated-continuation.md)
