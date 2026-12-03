@@ -7,6 +7,7 @@ from shutil import copytree
 
 from PIL import Image
 
+from approval_set import OVERVIEW_NAME, _render_overview
 from pilot_validation_fixture import provision_pilot_fixture
 
 SIZE = (11, 9)
@@ -16,6 +17,7 @@ RELEASE = "Test Set"
 FIRST = "First Set"
 PROP = "Props/Travel Kit"
 PROP_WORK = "Working/Travel Kit"
+EXTERNAL = "External Overview Set"
 QC = "QC"
 
 
@@ -71,6 +73,47 @@ def _release(project, path, work, names, base, *, overview=False):
         "release_root": path, "candidates_root": work, "active_manifest": active,
         "members": members, "prior_overview": prior_overview, "old_candidate": old,
         "sidecars": sidecars, "untouched": untouched,
+    }
+
+
+def _external_overview_fixture(project, base):
+    candidates = f"{EXTERNAL}/Candidates"
+    prior_member = _png(project, f"{EXTERNAL}/badge_v.1.1.png", base)
+    prior_overview = _png(project, "Turnarounds/overview-v1.1.png", base.resize((22, 18)))
+    active = _json(project, f"{EXTERNAL}/SET_MANIFEST.json", {
+        "status": "approved_active",
+        "release_version": "v1.1",
+        "members": [{
+            "member_id": "badge", "published_filename": "badge_v.1.1.png",
+            "source_revision": "r01", "sha256": prior_member["sha256"],
+        }],
+        "derived_overview": prior_overview,
+    })
+    candidate = _png(project, f"{candidates}/badge_v.1.2-r02.png", Image.new("RGB", SIZE, PATCH_RGB))
+    panels = [{"member_id": "badge", "label": "Badge"}]
+    # Precompute the grant with the same renderer used to seal the review on this build.
+    # The published destination stays vacant until the approved write.
+    overview_bytes, _ = _render_overview(panels, {"badge": (project / candidate["path"]).read_bytes()})
+    return {
+        "active_manifest": active,
+        "prior_member": prior_member,
+        "prior_overview": prior_overview,
+        "candidate": candidate,
+        "review": {
+            "release_root": EXTERNAL, "release_version": "v1.2",
+            "expected_current_manifest_sha256": active["sha256"],
+            "expected_member_ids": ["badge"],
+            "selection": [{
+                "member_id": "badge", "source_path": candidate["path"], "sha256": candidate["sha256"],
+                "source_revision": "r02", "published_filename": "badge_v.1.2.png",
+            }],
+            "overview": panels,
+        },
+        "replacement": {
+            "role": "overview", "review_path": OVERVIEW_NAME,
+            "published_path": "Turnarounds/overview-v1.2.png",
+            "sha256": sha256(overview_bytes).hexdigest(),
+        },
     }
 
 
@@ -136,7 +179,7 @@ def _pixel_fixtures(project, job):
     }
 
 
-def provision_fixture(staging: Path, final: Path, run_id: str):
+def provision_fixture(staging: Path, final: Path, run_id: str, *, include_external_overview: bool = False):
     """Populate staging with disjoint job and project trees, ready for one rename."""
     project = staging / "project"
     job = staging / "job"
@@ -168,7 +211,7 @@ def provision_fixture(staging: Path, final: Path, run_id: str):
             "published_filename": "rear_v.1.2.png", "carry_forward": True,
         },
     ]
-    _json(staging, "fixture.json", {
+    fixture = {
         "schema_version": "1.0", "run_id": run_id, **fixtures,
         "pilot": provision_pilot_fixture(project, job, _png, _json),
         "asset_refs": {"travel_kit_case": {"asset_id": "props/case.png", **prop["members"][0]}},
@@ -201,8 +244,8 @@ def provision_fixture(staging: Path, final: Path, run_id: str):
             "wrong_sha256": "0" * 64, "missing_path": "fixtures/missing.png",
             "unsafe_paths": ["../fixture.json", "/fixtures/base.png", "fixtures/../fixtures/base.png"],
         },
-    })
-    _json(staging, "project.json", {
+    }
+    config = {
         "project_id": f"validation-{run_id}", "job_id": f"job-{run_id}",
         "project_root": str(final / "project"),
         "candidate_dirs": [f"{RELEASE}/Candidates", f"{FIRST}/Candidates", PROP_WORK],
@@ -215,4 +258,18 @@ def provision_fixture(staging: Path, final: Path, run_id: str):
                 "project_path": prop["members"][0]["path"], "sha256": prop["members"][0]["sha256"],
             },
         },
-    })
+    }
+    if include_external_overview:
+        external = _external_overview_fixture(project, base)
+        fixture["lifecycle"]["external_overview"] = external
+        config["candidate_dirs"].append(f"{EXTERNAL}/Candidates")
+        config["revision_roots"].append(EXTERNAL)
+        config["allow_project_lifecycle"] = True
+        config["external_release_derivatives"] = {
+            EXTERNAL: {
+                external["prior_overview"]["path"]: external["prior_overview"]["sha256"],
+                external["replacement"]["published_path"]: external["replacement"]["sha256"],
+            },
+        }
+    _json(staging, "fixture.json", fixture)
+    _json(staging, "project.json", config)

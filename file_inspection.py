@@ -1,7 +1,7 @@
 """Read-only, bounded inspection of files in an operator-bound project or job."""
 
 from base64 import b64encode
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from errno import ELOOP, ENOTDIR
 from hashlib import sha256
 from io import BytesIO
@@ -14,10 +14,11 @@ from PIL import Image
 from pydantic import JsonValue
 from typing_extensions import NotRequired, TypedDict
 
-from approval_set import _check_alias, _checked_directory, _path_parts
-from artifact_io import SnapshotChanged, SnapshotTooLarge, _read_file, _validate_sha256
+from approval_set import _basename, _check_alias, _checked_directory, _path_parts
+from artifact_io import SnapshotChanged, SnapshotTooLarge, _parts, _read_file, _validate_sha256
 from image_coordinates import NativeInteger
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
+from prepare_candidates import COMPLETE, INDEX, archive_record, parse_json, stamp
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -73,7 +74,7 @@ class InspectionResult(TypedDict):
     schema_version: Literal["1.0"]
     root: Literal["job", "project"]
     path: str
-    file_type: Literal["png", "json", "markdown"]
+    file_type: Literal["png", "json", "markdown", "archive_sidecar"]
     sha256: str
     byte_count: int
     image: NotRequired[ImageMetadata]
@@ -115,7 +116,8 @@ def inspection_result(result, png=None, *, error=False):
     return CallToolResult(content=content, structured_content=result, isError=error)
 
 
-def _snapshot(binding, parts, limit):
+@contextmanager
+def _inspection_directory(binding, parts):
     with ExitStack() as stack:
         try:
             root_fd = stack.enter_context(binding.open())
@@ -123,10 +125,9 @@ def _snapshot(binding, parts, limit):
             raise InspectionError("binding_unavailable", "Ask the operator to restore the requested binding.") from exc
         try:
             with _checked_directory(root_fd, parts[:-1]) as folder:
-                _check_alias(folder, parts[-1])
-                return _read_file(folder, parts[-1:], limit)
-        except SnapshotTooLarge as exc:
-            raise InspectionError("oversize", f"Select a file within {limit} bytes.") from exc
+                yield folder
+        except InspectionError:
+            raise
         except SnapshotChanged as exc:
             raise InspectionError("file_changed", "Retry after the file is stable and verify its pin.") from exc
         except FileNotFoundError as exc:
@@ -137,6 +138,72 @@ def _snapshot(binding, parts, limit):
             if exc.errno in {ELOOP, ENOTDIR}:
                 raise InspectionError("forbidden_path", "Choose a regular file without symbolic links.") from exc
             raise InspectionError("file_unavailable", "Ask the operator to check access to the file.") from exc
+
+
+def _read_snapshot(folder, name, limit):
+    _check_alias(folder, name)
+    try:
+        return _read_file(folder, [name], limit)
+    except SnapshotTooLarge as exc:
+        raise InspectionError("oversize", f"Select a file within {limit} bytes.") from exc
+
+
+def _snapshot(binding, parts, limit):
+    with _inspection_directory(binding, parts) as folder:
+        return _read_snapshot(folder, parts[-1], limit)
+
+
+def _sidecar_parts(path, candidate_dirs):
+    parts = _parts(path)
+    name = parts[-1]
+    if not (name.startswith("._") or PurePosixPath(name).suffix.lower() == ".xmp"):
+        return None
+    if len(parts) < 4 or parts[-3] != "Archive" or "/".join(parts[:-3]) not in candidate_dirs:
+        raise ValueError
+    _path_parts("/".join(parts[:-1]))
+    stamp(parts[-2])
+    if len(name.encode("utf-8")) > 255:
+        raise ValueError
+    _basename(name[2:] if name.startswith("._") else name)
+    return parts
+
+
+def _sidecar_snapshot(binding, parts):
+    blocker = (
+        "Use an exact archived_path from a completed prepare_candidates receipt or ask the operator "
+        "to restore its index and completion marker."
+    )
+    name = parts[-1]
+    archive_path = "/".join(parts[-3:-1])
+    with _inspection_directory(binding, parts) as folder:
+        try:
+            index_raw = _read_snapshot(folder, INDEX, MAX_BYTES)
+            marker_raw = _read_snapshot(folder, COMPLETE, MAX_TEXT_BYTES)
+        except FileNotFoundError as exc:
+            raise InspectionError("archive_sidecar_unverified", blocker) from exc
+        try:
+            index, marker = parse_json(index_raw), parse_json(marker_raw)
+            if (
+                marker != {"archive_index_sha256": sha256(index_raw).hexdigest()}
+                or not isinstance(index, dict)
+                or index.get("tool") != "prepare_candidates"
+                or index.get("schema_version") != 1
+                or index.get("archive_path") != archive_path
+                or index.get("timestamp_local") != parts[-2]
+                or not isinstance(index.get("files"), list)
+            ):
+                raise ValueError
+            row, = (
+                entry for entry in index["files"]
+                if isinstance(entry, dict) and entry.get("filename") == name
+            )
+            digest, size = row.get("source_sha256"), row.get("bytes")
+            _validate_sha256(digest)
+            if type(size) is not int or size < 0 or row != archive_record(name, digest, size, archive_path):
+                raise ValueError
+        except (ValueError, RecursionError) as exc:
+            raise InspectionError("archive_sidecar_unverified", blocker) from exc
+        return _read_snapshot(folder, name, MAX_BYTES), digest, size
 
 
 def _image_metadata(image, pixels):
@@ -190,12 +257,16 @@ def _preview(image, crop, magnification):
     }, png
 
 
-def inspect_bound_file(binding, path, *, expected_sha256=None, pixels=(), crop=None, magnification=1, preview=True):
+def inspect_bound_file(
+    binding, path, *, expected_sha256=None, pixels=(), crop=None, magnification=1,
+    preview=True, candidate_dirs=(),
+):
     """Read one snapshot, verify the optional byte pin, and derive all evidence from it."""
     try:
         if len(path.encode("utf-8")) > 4096:
             raise ValueError
-        parts = _path_parts(path)
+        sidecar_parts = _sidecar_parts(path, candidate_dirs) if candidate_dirs else None
+        parts = sidecar_parts or _path_parts(path)
         if len(parts) > 64:
             raise ValueError
     except (ValueError, UnicodeError) as exc:
@@ -207,7 +278,12 @@ def inspect_bound_file(binding, path, *, expected_sha256=None, pixels=(), crop=N
         except ValueError as exc:
             raise InspectionError("invalid_pin", str(exc)) from exc
 
-    kind = FILE_TYPES.get(PurePosixPath(parts[-1]).suffix.lower())
+    kind = "archive_sidecar" if sidecar_parts else FILE_TYPES.get(PurePosixPath(parts[-1]).suffix.lower())
+    if sidecar_parts and (preview or pixels or crop is not None or magnification != 1):
+        raise InspectionError(
+            "archive_sidecar_metadata_only",
+            "Set preview to false, omit pixels and crop, and use magnification 1 for archive sidecar readback.",
+        )
     if kind is None:
         raise InspectionError("unsupported_type", "Choose a PNG, JSON, or Markdown file.")
     if len(pixels) > MAX_SAMPLES:
@@ -219,11 +295,18 @@ def inspect_bound_file(binding, path, *, expected_sha256=None, pixels=(), crop=N
     if crop is not None and not preview:
         raise InspectionError("invalid_region", "Enable the preview to receive a crop.")
 
-    data = _snapshot(binding, parts, MAX_BYTES if kind == "png" else MAX_TEXT_BYTES)
+    if sidecar_parts:
+        data, archive_digest, archive_size = _sidecar_snapshot(binding, parts)
+    else:
+        data = _snapshot(binding, parts, MAX_BYTES if kind == "png" else MAX_TEXT_BYTES)
     digest = sha256(data).hexdigest()
+    if sidecar_parts and (digest != archive_digest or len(data) != archive_size):
+        raise InspectionError("hash_mismatch", "Restore the archived sidecar bytes recorded in the archive index.")
     if expected_sha256 is not None and digest != expected_sha256:
         raise InspectionError("hash_mismatch", "The file SHA-256 differs from the pin. Restore the intended bytes.")
     result = {"schema_version": "1.0", "path": path, "file_type": kind, "sha256": digest, "byte_count": len(data)}
+    if sidecar_parts:
+        return result, None
     try:
         if kind == "json":
             value = json.loads(data.decode("utf-8"))
@@ -261,13 +344,16 @@ def register_inspect_file(mcp, config):
 
         Optionally verify the file SHA-256. PNGs support native (x,y) samples and a
         half-open (left,top,right,bottom) crop, optionally enlarged without interpolation.
-        PNG previews arrive as native MCP image blocks.
+        PNG previews arrive as native MCP image blocks. For an exact indexed AppleDouble
+        or XMP path in a completed project candidate archive, set preview=false and
+        omit pixel options to read only byte count and SHA-256.
         """
         binding = config.job_root if root == "job" else config.project_root
         try:
             result, png = inspect_bound_file(
                 binding, path, expected_sha256=expected_sha256, pixels=pixels or (),
                 crop=crop, magnification=magnification, preview=preview,
+                candidate_dirs=config.candidate_dirs if root == "project" else (),
             )
         except InspectionError as exc:
             return inspection_result({"code": exc.code, "message": str(exc)}, error=True)

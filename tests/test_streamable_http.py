@@ -1248,6 +1248,103 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(context["capabilities"]["discovery"]["available"])
             self.assertTrue(context["job_retention"]["reason"])
 
+    async def test_t19_completed_archive_sidecar_readback(self):
+        for extension in ("json", "xmp"):
+            with self.subTest(extension=extension), TemporaryDirectory() as directory:
+                await self.check_archive_sidecar_readback(Path(directory), extension)
+
+    async def check_archive_sidecar_readback(self, root, extension):
+        provision_fixture(root, root, "tcp-archive")
+        config_path = root / "project.json"
+        config = json.loads(config_path.read_bytes())
+        project, job = Path(config["project_root"]), root / "job"
+        work = "Working/Travel Kit"
+        asset = "old_v.1.1-r03.png"
+        apple = "._" + asset
+        ordinary_sidecar = f"{asset}.{extension}"
+        if extension == "xmp":
+            (project / work / f"{asset}.json").unlink()
+            (project / work / ordinary_sidecar).write_bytes(b"<metadata>opaque XMP</metadata>")
+        initial = {
+            name: (project / work / name).read_bytes() for name in (asset, apple, ordinary_sidecar)
+        }
+
+        async with self.session("--edit-root", str(job), "--project-config", str(config_path)) as session:
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            self.assertEqual(set(tools), ROOT_TOOLS | BOUND_TOOLS)
+            self.assertIn("archive_sidecar", tools["inspect_file"].output_schema["properties"]["file_type"]["enum"])
+
+            async def call(tool, **arguments):
+                response = await session.call_tool(tool, arguments)
+                self.assertFalse(response.is_error, response)
+                return response
+
+            plan = (await call(
+                "prepare_candidates", project_id=config["project_id"], release_root="Props/Travel Kit",
+                candidates_root=work, archive_names=[asset],
+            )).structured_content
+            self.assertEqual(plan["status"], "planned")
+            completed = (await call("prepare_candidates", **plan["write_arguments"])).structured_content
+            self.assertEqual((completed["status"], completed["verification"]), ("completed", "verified"))
+            self.assertEqual(completed["verified_archive_count"], 3)
+            rows = {row["filename"]: row for row in completed["files"]}
+            self.assertEqual(set(rows), set(initial))
+            archive = completed["archive_path"]
+            for name, row in rows.items():
+                with self.subTest(name=name):
+                    path = row["archived_path"]
+                    digest = sha256(initial[name]).hexdigest()
+                    self.assertEqual((path, row["source_sha256"]), (f"{archive}/{name}", digest))
+                    self.assertFalse((project / row["source_path"]).exists())
+                    result = await call(
+                        "inspect_file", root="project", path=path, expected_sha256=digest, preview=False,
+                    )
+                    data = result.structured_content
+                    self.assertEqual((data["path"], data["sha256"], data["byte_count"]),
+                                     (path, digest, len(initial[name])))
+                    if name == apple or (extension == "xmp" and name == ordinary_sidecar):
+                        self.assertEqual(data["file_type"], "archive_sidecar")
+                        self.assertEqual(set(data), {"schema_version", "root", "path", "file_type", "sha256", "byte_count"})
+                        self.assertEqual([block.type for block in result.content], ["text"])
+
+            async def blocked(code, **arguments):
+                response = await session.call_tool("inspect_file", {
+                    "root": "project", "path": rows[apple]["archived_path"], "preview": False, **arguments,
+                })
+                self.assertTrue(response.is_error, response)
+                self.assertEqual(response.structured_content["code"], code)
+                self.assertTrue(response.structured_content["message"])
+
+            (project / archive / ".hidden.png").write_bytes(initial[asset])
+            (project / archive / "._unindexed.png").write_bytes(initial[apple])
+            (project / work / apple).write_bytes(initial[apple])
+            (job / archive).mkdir(parents=True)
+            (job / archive / apple).write_bytes(initial[apple])
+            for arguments, code in (
+                ({"preview": True}, "archive_sidecar_metadata_only"),
+                ({"pixels": [[0, 0]]}, "archive_sidecar_metadata_only"),
+                ({"crop": [0, 0, 1, 1]}, "archive_sidecar_metadata_only"),
+                ({"expected_sha256": "0" * 64}, "hash_mismatch"),
+                ({"path": f"{archive}/.hidden.png"}, "forbidden_path"),
+                ({"path": f"{archive}/._unindexed.png"}, "archive_sidecar_unverified"),
+                ({"path": f"{work}/{apple}"}, "forbidden_path"),
+                ({"path": f"{archive}/../{apple}"}, "forbidden_path"),
+                ({"root": "job"}, "forbidden_path"),
+            ):
+                await blocked(code, **arguments)
+
+            archived = project / rows[apple]["archived_path"]
+            archived.write_bytes(b"changed")
+            await blocked("hash_mismatch")
+            archived.unlink()
+            archived.symlink_to(project / work / apple)
+            await blocked("forbidden_path")
+            archived.unlink()
+            archived.write_bytes(initial[apple])
+            marker = project / archive / "PREPARE_COMPLETE.json"
+            marker.write_text("{}", encoding="utf-8")
+            await blocked("archive_sidecar_unverified")
+
     async def test_t02_t03_t20_bound_inspection(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1408,7 +1505,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         result = await call(**context["guides"][selector]["call"])
                         self.assertEqual(result.structured_content["status"], "available")
                     self.assertEqual(context["capabilities"]["record"]["tool"], "record_edit")
-                    self.assertIsNone(context["path_bases"]["publish_approved_set.with_project_id"])
+                    self.assertEqual(context["path_bases"]["publish_approved_set.with_project_id"], "project_root")
                     fixture = values["F"] = (await call("get_fixture_manifest", {})).structured_content
                     self.assertEqual(fixture["run_id"], run["run_id"])
                     output = await self.check_travel_kit_pilot(call, values, examples)
@@ -1711,6 +1808,134 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
         provenance = (await inspect("job", latest))["json"]["provenance"]
         self.assertEqual(provenance["export_pins"], list(refs.values()))
         self.assertEqual(provenance["next_action"]["action"], "request-owner-review")
+
+    async def test_t17_external_overview_over_validation_tcp(self):
+        with TemporaryDirectory() as directory:
+            async with asyncio.timeout(20), self.server_url(
+                "--storage-root", directory, entrypoint=SERVER.with_name("validation_server.py"),
+            ) as url:
+                bootstrap = url.removesuffix("/mcp") + "/character-validation/mcp"
+                async with streamable_http_client(bootstrap) as (read, write), ClientSession(read, write) as session:
+                    await session.initialize()
+                    boot = await session.call_tool("get_context", {})
+                    self.assertFalse(boot.is_error, boot)
+                    opened = await session.call_tool(**boot.structured_content["first_call"])
+                    self.assertFalse(opened.is_error, opened)
+                run = opened.structured_content
+
+                async with streamable_http_client(run["endpoint"]) as (read, write), ClientSession(read, write) as session:
+                    await session.initialize()
+
+                    async def call(name, arguments, *, error=None):
+                        result = await session.call_tool(name, arguments)
+                        if error is not None:
+                            self.assertTrue(result.is_error, result)
+                            self.assertIn(error, result.content[0].text)
+                        else:
+                            self.assertFalse(result.is_error, result)
+                            return result.structured_content
+
+                    async def inspect(ref):
+                        result = await call("inspect_file", {
+                            "root": "project", "path": ref["path"], "expected_sha256": ref["sha256"],
+                        })
+                        self.assertEqual(result["sha256"], ref["sha256"])
+                        return result
+
+                    async def absent(path):
+                        result = await session.call_tool("inspect_file", {"root": "project", "path": path})
+                        self.assertTrue(result.is_error, result)
+                        self.assertEqual(result.structured_content["code"], "file_unavailable")
+
+                    context = await call(**run["first_call"])
+                    fixture = await call("get_fixture_manifest", {})
+                    self.assertEqual(fixture["run_id"], run["run_id"])
+                    external = fixture["lifecycle"]["external_overview"]
+                    previous = external["active_manifest"]
+                    old_overview = external["prior_overview"]
+                    replacement = external["replacement"]
+                    destination = replacement["published_path"]
+                    prior = await inspect(previous)
+                    self.assertEqual(prior["json"]["derived_overview"], old_overview)
+                    await inspect(old_overview)
+                    await inspect(external["prior_member"])
+                    await inspect(external["candidate"])
+                    await absent(destination)
+
+                    review = {"project_id": context["project_id"], **external["review"]}
+                    plan = await call("prepare_approval_set", review)
+                    self.assertEqual(plan["state"], "planned")
+                    seal = await call("prepare_approval_set", plan["write_arguments"])
+                    self.assertEqual(seal["state"], "completed")
+                    sealed_ref = {"path": seal["review_manifest_path"], "sha256": seal["review_manifest_sha256"]}
+                    sealed = (await inspect(sealed_ref))["json"]
+                    self.assertEqual(sealed["state"], "pending_owner_review")
+                    overview = sealed["overview"]
+                    self.assertEqual((overview["path"], overview["sha256"]),
+                                     (replacement["review_path"], replacement["sha256"]))
+                    await inspect({"path": f'{seal["packet_path"]}/{overview["path"]}', "sha256": overview["sha256"]})
+
+                    publish = {
+                        "project_id": review["project_id"], "release_root": review["release_root"],
+                        "release_version": review["release_version"], "publication_kind": "supersession",
+                        "review_manifest_path": sealed_ref["path"], "review_manifest_sha256": sealed_ref["sha256"],
+                        "expected_current_manifest_sha256": previous["sha256"], "derived_files": [replacement],
+                    }
+                    await call("publish_approved_set", publish, error="owner_approval")
+                    publish["owner_approval"] = {
+                        "mode": "caller_attested", "review_manifest_sha256": sealed_ref["sha256"],
+                        "release_version": review["release_version"], "date": "2026-01-01",
+                        "scope": "Synthetic external overview fixture supersession", "intended_use": "Automated testing",
+                        "limitations": ["Disposable fixture only"], "evidence_reference": "test-harness:T17",
+                    }
+                    ungranted = destination + ".extra.png"
+                    await call("publish_approved_set", {**publish, "derived_files": [
+                        {**replacement, "published_path": ungranted},
+                    ]}, error="explicitly configured as an external derivative for this release")
+                    member, = sealed["members"]
+                    await call("publish_approved_set", {**publish, "derived_files": [
+                        {**replacement, "review_path": member["review_copy_path"], "sha256": member["sha256"]},
+                    ]}, error="operator-authorized external derivative SHA-256")
+                    self.assertEqual(await inspect(previous), prior)
+                    await inspect(old_overview)
+                    await absent(ungranted)
+                    await absent(destination)
+
+                    plan = await call("publish_approved_set", publish)
+                    self.assertEqual(plan["state"], "planned")
+                    archive = plan["archive"]
+                    self.assertEqual(archive["archived_manifest_sha256"], previous["sha256"])
+                    archived_overview = archive["archived_files"][old_overview["path"]]
+                    self.assertEqual(archived_overview, {
+                        "archived_path": f'{archive["archive_path"]}/_project_relative/{old_overview["path"]}',
+                        "sha256": old_overview["sha256"],
+                    })
+                    await absent(destination)
+                    receipt = await call("publish_approved_set", plan["write_arguments"])
+                    self.assertEqual(receipt["state"], "completed")
+                    self.assertEqual(receipt["archive"], archive)
+                    active = (await inspect({
+                        "path": receipt["manifest_path"], "sha256": receipt["new_manifest_sha256"],
+                    }))["json"]
+                    self.assertEqual((active["status"], active["release_version"]), ("approved_active", "v1.2"))
+                    self.assertEqual(active["derived_files"], [replacement])
+                    published_member, = active["members"]
+                    self.assertEqual(published_member["sha256"], external["candidate"]["sha256"])
+                    await inspect({
+                        "path": f'{review["release_root"]}/{published_member["published_filename"]}',
+                        "sha256": published_member["sha256"],
+                    })
+                    await inspect({"path": destination, "sha256": replacement["sha256"]})
+                    archived = await inspect({"path": archive["archived_manifest_path"], "sha256": previous["sha256"]})
+                    self.assertEqual(archived["json"], prior["json"])
+                    for original in (old_overview, external["prior_member"]):
+                        record = archive["archived_files"][original["path"]]
+                        self.assertEqual(record["sha256"], original["sha256"])
+                        await inspect({"path": record["archived_path"], "sha256": original["sha256"]})
+                        await absent(original["path"])
+                    await inspect(external["candidate"])
+                    await inspect(sealed_ref)
+                    self.assertEqual(await call("publish_approved_set", plan["write_arguments"]), receipt)
 
     async def test_t20_legacy_inspection_over_validation_tcp(self):
         with TemporaryDirectory() as directory:

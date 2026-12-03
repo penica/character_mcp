@@ -37,3 +37,7 @@ The synthetic project has Release/SET_MANIFEST.json with active v1.0 and one pin
 ~~~
 
 If a write returns resume_required, use prepare_write.write_arguments instead to resume that interrupted batch. If a write returns completed, a repeat checks the completion record and current files.
+
+For independent project archive readback, pass each completed row's `archived_path`
+and `source_sha256` to [inspect_file](inspect_file.md). Set `preview: false` for
+indexed AppleDouble or XMP sidecars.

@@ -6,9 +6,13 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Fixed
 
+- Verify exact archived AppleDouble and XMP sidecars through project `inspect_file` with `preview: false`, returning byte count and SHA-256 against the completed candidate archive index.
+
 - Accept whole-valued JSON numbers in alignment placement, mask points and review crop coordinates. Return file SHA-256 pins for saved review comparison and crop PNGs.
 
 ### Added
+
+- Fresh validation runs include a dedicated T17 external-overview release with pinned review inputs and exact grants for supersession and external archive readback through the normal MCP bootstrap.
 
 - Fresh validation runs include synthetic Travel Kit inputs and independent pixel expectations, with MCP-only Phase 4 acceptance calls for T01–T20 and a pinned synthetic Asset mapping.
 

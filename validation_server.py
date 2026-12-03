@@ -206,7 +206,7 @@ def create_validation_app(
                 final = storage / run_id
                 with TemporaryDirectory(prefix=".staging-", dir=storage) as temporary:
                     staging = Path(temporary)
-                    provision_fixture(staging, final, run_id)
+                    provision_fixture(staging, final, run_id, include_external_overview=True)
                     staging.rename(final)
 
             # A disconnected client must not leave the in-memory and persisted inventories out of sync.
