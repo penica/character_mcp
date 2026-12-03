@@ -2,8 +2,10 @@
 
 from typing import Literal
 
-from PIL import Image, ImageChops
-from typing_extensions import TypedDict
+from PIL import Image, ImageChops, ImageMath
+from typing_extensions import NotRequired, TypedDict
+
+from pixel_digest import decoded_pixel_sha256
 
 CoverageCondition = Literal[
     "incoming_outside_effective_permission",
@@ -39,16 +41,91 @@ class CoverageRegion(TypedDict):
     bbox: tuple[int, int, int, int] | None
 
 
+class PinnedRegion(CoverageRegion):
+    pixel_sha256: str
+
+
+class Observation(TypedDict):
+    scope: PinnedRegion
+    finding: PinnedRegion
+
+
+class IndependentCoverage(TypedDict):
+    geometry: dict[str, PinnedRegion]
+    inputs: dict[str, dict[str, str]]
+    suspected_selector: dict | None
+    proposed_pixel_sha256: str
+    compositor_weight: dict[str, str | int]
+    verified: dict[str, Observation]
+    suspected: dict[str, Observation]
+
+
 class FeatureCoverage(TypedDict):
     version: Literal[1]
     regions: dict[str, CoverageRegion]
     warnings: list[CoverageCondition]
     required_clear: list[CoverageCondition]
     failures: list[CoverageCondition]
+    independent: NotRequired[IndependentCoverage]
 
 
 def region_summary(mask):
     return {"pixels": mask.histogram()[255], "bbox": mask.getbbox()}
+
+
+def pinned_region(mask):
+    return {**region_summary(mask), "pixel_sha256": decoded_pixel_sha256(mask)}
+
+
+def measure_independent(roi, regions, restoration, alpha, opacity, result, suspected_mask):
+    intersect, subtract = ImageChops.darker, ImageChops.subtract
+    source, incoming = regions["S"], regions["D"]
+    editable, exclusions, preservation = (regions[key] for key in ("effective_permission", "E", "K"))
+    changed = regions["changed"]
+    outgoing_only = regions["old_only"]
+    background = subtract(roi, ImageChops.lighter(source, incoming))
+    empty = Image.new("L", roi.size)
+    if restoration is None:
+        restoration = empty
+    unresolved = subtract(outgoing_only, regions.get("restored_old_only", empty))
+    full = Image.new("L", roi.size, 255)
+    weight = ImageMath.lambda_eval(
+        lambda args: args["alpha"] * args["opacity"] * (args["editable"] / 255),
+        alpha=full if alpha is None else alpha, opacity=full if opacity is None else opacity,
+        editable=editable,
+    ).convert("I;16")
+    geometry = {
+        "roi": roi, "outgoing": source, "incoming": incoming, "permission": regions["P"],
+        "effective_permission": editable, "hard_exclusions": exclusions, "preservation": preservation,
+        "restoration": restoration, "nonzero_weight": regions["W"], "full_weight": regions["full_weight"],
+    }
+    masks = {}
+
+    def observe(name, scope, finding):
+        scope = intersect(roi, scope)
+        masks[name] = intersect(scope, finding)
+        return {"scope": pinned_region(scope), "finding": pinned_region(masks[name])}
+
+    verified = {
+        "incoming_clipping": observe("incoming_clipping", incoming, subtract(incoming, editable)),
+        "incoming_exclusion_overlap": observe("incoming_exclusion_overlap", incoming, exclusions),
+        "outgoing_exclusion_overlap": observe("outgoing_exclusion_overlap", subtract(source, preservation), exclusions),
+        "unresolved_outgoing": observe("unresolved_outgoing", outgoing_only, unresolved),
+        "unchanged_outgoing_samples": observe("unchanged_outgoing_samples", outgoing_only, subtract(outgoing_only, changed)),
+        "background_drift": observe("background_drift", background, changed),
+    }
+    suspected = {}
+    if suspected_mask is not None:
+        scope = subtract(subtract(roi, ImageChops.lighter(incoming, preservation)),
+                         masks["unchanged_outgoing_samples"])
+        suspected["color_remnants"] = observe("color_remnants", scope, suspected_mask)
+    return {
+        "geometry": {name: pinned_region(mask) for name, mask in geometry.items()},
+        "proposed_pixel_sha256": decoded_pixel_sha256(result),
+        "compositor_weight": {"pixel_sha256": decoded_pixel_sha256(weight), "mode": "I;16", "denominator": 65025},
+        "verified": verified,
+        "suspected": suspected,
+    }, masks
 
 
 def measure_coverage(source, donor_feature, permission, exclusions, editable, preservation,

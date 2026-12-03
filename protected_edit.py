@@ -25,6 +25,7 @@ from typing_extensions import NotRequired, TypedDict
 from artifact_io import canonical_json, plan_sha256, publish_packet
 from feature_coverage import (
     COVERAGE_COLORS, CoverageCondition, CoverageRegion, FeatureCoverage, coverage_overlay, measure_coverage,
+    measure_independent,
 )
 from image_coordinates import NativeBox
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
@@ -38,6 +39,7 @@ MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 8_000_000
 MAX_REVIEW_BOXES = 4
 MAX_REVIEW_EDGE = 768
+MAX_COVERAGE_CROP_EDGE = 256
 MAX_INLINE_EDGE = 1560
 MAX_INLINE_BYTES = 2 * 1024 * 1024
 REVIEW_CONTRACT_VERSION = 3
@@ -61,6 +63,7 @@ class EditInputHashes(TypedDict):
     source_feature: NotRequired[str]
     preserve_feature: NotRequired[str]
     restoration: NotRequired[str]
+    inspection_roi: NotRequired[str]
 
 
 class UnavailableCoverage(TypedDict):
@@ -321,7 +324,8 @@ def inline_overlay(overlay):
     return MCPImage(data=buffer.getvalue(), format="png").to_image_content()
 
 
-def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks, coverage_image=None, *, durable=False):
+def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks,
+                 coverage_image=None, *, durable=False, independent_masks=None):
     from review_images import save_pair
 
     for left, top, right, bottom in boxes:
@@ -341,7 +345,9 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
             nonlocal remaining
             path = packet / f"{role}.png"
             if image is not None:
-                options = png_color_options(base) if role in {"original", "proposed"} or box else {}
+                options = png_color_options(base) if role in {"original", "proposed"} or (
+                    box and image.mode == base.mode
+                ) else {}
                 image.save(path, format="PNG", **options)
             else:
                 with Image.open(path, formats=["PNG"]) as saved:
@@ -378,6 +384,17 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
             record(f"detail-{index}-proposed", result.crop(box), box=box)
         if coverage_image is not None:
             record("coverage_overlay", coverage_image)
+        for name, mask in (independent_masks or {}).items():
+            bounds = mask.getbbox()
+            if bounds is not None:
+                left, top, right, bottom = bounds
+                if right - left > MAX_COVERAGE_CROP_EDGE or bottom - top > MAX_COVERAGE_CROP_EDGE:
+                    first_row = mask.crop((left, top, right, top + 1)).getbbox()
+                    left += first_row[0]
+                box = (left, top, min(right, left + MAX_COVERAGE_CROP_EDGE),
+                       min(bottom, top + MAX_COVERAGE_CROP_EDGE))
+                record(f"coverage-{name}-mask", mask.crop(box), box=box)
+                record(f"coverage-{name}-proposed", result.crop(box), box=box)
         if durable:
             for artifact in packet.iterdir():
                 sync_path(artifact)
@@ -541,6 +558,8 @@ def edit_response(metadata, blocks=()):
 
 
 def register_protected_edit(mcp, root: Path, *, server_version="unversioned", contract_version="1.0"):
+    from feature_selection import CoverageInspection, predicate_mask
+
     @mcp.tool()
     def protected_edit(
         stage: Literal["preview", "apply"],
@@ -567,6 +586,7 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         review_receipt: ReceiptPin | None = None,
         apply_key: ApplyKey | None = None,
         owner_approval: Approval | None = None,
+        coverage_inspection: CoverageInspection | None = None,
     ) -> Annotated[CallToolResult, EditResult]:
         """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
 
@@ -584,6 +604,8 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         and verifies that all channels outside effective permission are unchanged.
         Set save_review_receipt on preview to pin full proposed evidence. For durable
         apply, supply its review_receipt and apply_key plus owner_approval for that pin.
+        Set coverage_inspection with a pinned ROI and explicit incoming and outgoing
+        mask hashes for independent native findings and optional color-based suspects.
         """
         try:
             color = normalize_edit_color(donor_path, color)
@@ -607,6 +629,8 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
             raise ActionableToolError("Supply explicit donor_feature_path with restoration_path.")
         if "unresolved_old_only" in required_clear and restoration_path is None:
             raise ActionableToolError("Supply restoration_path to require unresolved_old_only to be clear.")
+        if coverage_inspection is not None and (source_feature_path is None or donor_feature_path is None):
+            raise ActionableToolError("Supply explicit source_feature_path and donor_feature_path for coverage_inspection.")
         use_receipt = any(value is not None for value in (review_receipt, apply_key, owner_approval))
         if (stage == "preview" and use_receipt) or (stage == "apply" and save_review_receipt):
             raise ActionableToolError("Use save_review_receipt on preview and receipt, key and approval on apply.")
@@ -615,11 +639,15 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
             "opacity": opacity_path, "donor_feature": donor_feature_path, "source_feature": source_feature_path,
             "preserve_feature": preserve_feature_path, "restoration": restoration_path,
         }
+        if coverage_inspection is not None:
+            paths["inspection_roi"] = coverage_inspection.roi["path"]
         edit_arguments = {
             "paths": {role: path for role, path in paths.items() if path is not None},
             "color": color, "donor_blend": donor_blend, "coverage_threshold": coverage_threshold,
             "required_clear": required_clear,
         }
+        if coverage_inspection is not None:
+            edit_arguments["coverage_inspection"] = coverage_inspection.model_dump(mode="json", exclude_none=True)
         if use_receipt or save_review_receipt:
             try:
                 validate_input_paths(edit_arguments["paths"])
@@ -667,6 +695,15 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                 )
                 if donor_geometry is None:
                     raise ActionableToolError("Supply donor_feature_path for bidirectional coverage with an opaque donor.")
+            if coverage_inspection is not None:
+                roi, hashes["inspection_roi"] = load_mask(root, paths["inspection_roi"], base.size)
+                for role, expected in (
+                    ("inspection_roi", coverage_inspection.roi["sha256"]),
+                    ("source_feature", coverage_inspection.outgoing_sha256),
+                    ("donor_feature", coverage_inspection.incoming_sha256),
+                ):
+                    if hashes[role] != expected:
+                        raise ExpectedJobError(f"{role} SHA-256 differs from the requested pin.")
         except ExpectedJobError as exc:
             raise ActionableToolError(str(exc)) from exc
         result = compose_edit(base, donor, editable, use_alpha=use_alpha, alpha=alpha, opacity=opacity)
@@ -683,11 +720,26 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
             "donor_blend": donor_blend,
             "coverage_threshold": coverage_threshold,
         }
+        independent_masks = None
         if source_feature_path is not None:
             report, coverage_regions = measure_coverage(
                 source, donor_geometry, permission, excluded if excluded is not None else empty,
                 editable, preservation, alpha, opacity, base, result, required_clear, restoration,
             )
+            if coverage_inspection is not None:
+                try:
+                    selector = coverage_inspection.suspected_selector
+                    suspects = predicate_mask(result, selector) if selector is not None else None
+                except ValueError as exc:
+                    raise ActionableToolError(str(exc)) from exc
+                independent, independent_masks = measure_independent(
+                    roi, coverage_regions, restoration, alpha, opacity, result, suspects,
+                )
+                independent["inputs"] = {
+                    role: {"path": paths[role], "sha256": digest} for role, digest in hashes.items()
+                }
+                independent["suspected_selector"] = selector.model_dump(mode="json") if selector else None
+                report["independent"] = independent
             review["feature_coverage"] = {
                 "source_path": source_feature_path,
                 "preserve_path": preserve_feature_path, "report": report,
@@ -727,11 +779,14 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                 }
             if save_review_receipt:
                 include_proposed = True
-            if include_proposed or include_difference or review_boxes or coverage_image is not None:
+            if include_proposed or include_difference or review_boxes or coverage_image is not None or (
+                independent_masks and any(mask.getbbox() for mask in independent_masks.values())
+            ):
                 try:
                     metadata["artifacts"] = save_preview(
                         root, base, result, overlay, include_proposed, include_difference,
                         review_boxes or [], blocks, coverage_image, durable=save_review_receipt,
+                        independent_masks=independent_masks,
                     )
                 except ExpectedJobError as exc:
                     raise ActionableToolError(str(exc)) from exc

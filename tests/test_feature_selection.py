@@ -9,6 +9,7 @@ import unittest
 
 from jsonschema import Draft202012Validator
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image, ImageDraw
 
 from feature_selection import register_feature_selection
@@ -193,3 +194,125 @@ class FeatureSelectionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((empty["status"], empty["count"], empty["bbox"], empty["handoff"]), ("empty", 0, None, {}))
         (self.root / empty["artifacts"]["mask"]["path"]).write_bytes(b"tampered")
         await self.call({**args, "selector": {"kind": "exact", "color": [0, 0, 0]}}, error="packet conflicts")
+
+    async def test_independent_coverage_pins_missed_strands_restoration_and_drift(self):
+        size = (300, 4)
+        background, hair, new_hair = (220, 210, 200), (20, 30, 40), (60, 70, 80)
+        base = Image.new("RGB", size, background)
+        for x in (2, 4, 6, 8, 290):
+            base.putpixel((x, 1), hair)
+        donor = Image.new("RGBA", size, (*background, 255))
+        for x in (1, 2):
+            donor.putpixel((x, 1), (*new_hair, 255))
+        donor.putpixel((10, 1), (*hair, 255))
+        donor.putpixel((11, 1), (12, 13, 14, 128))
+        base_ref = self.pin("coverage-base.png", base)
+        donor_ref = self.pin("coverage-donor.png", donor)
+        roi_marks = rectangle(1, 0, 298, 2)
+        outgoing = await self.call({"source": base_ref, "roi": roi_marks, "exclusions": [],
+                                    "selector": {"kind": "exact", "color": list(hair)}})
+        incoming = await self.call({"source": donor_ref, "roi": roi_marks, "exclusions": [],
+                                    "selector": {"kind": "exact", "color": list(new_hair)}})
+
+        def mask(name, xs):
+            image = Image.new("L", size)
+            for x in xs:
+                image.putpixel((x, 1), 255)
+            return self.pin(name, image)
+
+        roi = outgoing["artifacts"]["roi"]
+        inspection = {
+            "roi": {key: roi[key] for key in ("path", "sha256")},
+            "outgoing_sha256": outgoing["artifacts"]["mask"]["sha256"],
+            "incoming_sha256": incoming["artifacts"]["mask"]["sha256"],
+            "suspected_selector": {"kind": "exact", "color": list(hair)},
+        }
+        opacity = Image.new("L", size, 255)
+        opacity.putpixel((11, 1), 127)
+        arguments = {
+            "base_path": base_ref["path"], "donor_path": donor_ref["path"], "donor_blend": "alpha",
+            "mask_path": mask("coverage-permission.png", (2, 4, 8, 10, 11))["path"],
+            "exclusions_path": mask("coverage-exclusions.png", (2,))["path"],
+            "preserve_feature_path": mask("coverage-preservation.png", (6,))["path"],
+            "restoration_path": mask("coverage-restoration.png", (4,))["path"],
+            "opacity_path": self.pin("coverage-opacity.png", opacity)["path"],
+            **outgoing["handoff"]["source_feature"]["protected_edit"],
+            **incoming["handoff"]["donor_feature"]["protected_edit"],
+            "coverage_inspection": inspection,
+        }
+
+        async def edit(stage, **overrides):
+            return await self.server.call_tool("protected_edit", {**arguments, "stage": stage, **overrides})
+
+        reply = await edit("preview", save_review_receipt=True)
+        self.assertFalse(reply.is_error, reply)
+        preview = reply.structured_content
+        report = preview["feature_coverage"]["independent"]
+        self.assertEqual(report["inputs"]["inspection_roi"], inspection["roi"])
+        self.assertEqual(report["geometry"]["roi"]["bbox"], (1, 0, 299, 3))
+        self.assertEqual(report["geometry"]["restoration"]["bbox"], (4, 1, 5, 2))
+        self.assertEqual(report["geometry"]["preservation"]["pixels"], 1)
+        self.assertEqual(report["geometry"]["outgoing"]["pixels"], 5)
+        self.assertEqual(report["geometry"]["incoming"]["pixels"], 2)
+        self.assertEqual(report["geometry"]["effective_permission"]["pixels"], 4)
+
+        def check(group, name, xs):
+            observation = report[group][name]
+            self.assertEqual(observation["finding"]["pixels"], len(xs))
+            self.assertEqual(observation["finding"]["bbox"], (min(xs), 1, max(xs) + 1, 2))
+            expected = Image.new("L", size)
+            for x in xs:
+                expected.putpixel((x, 1), 255)
+            self.assertEqual(observation["finding"]["pixel_sha256"], decoded_pixel_sha256(expected))
+
+        check("verified", "incoming_clipping", (1, 2))
+        check("verified", "incoming_exclusion_overlap", (2,))
+        check("verified", "outgoing_exclusion_overlap", (2,))
+        check("verified", "unresolved_outgoing", (8, 290))
+        check("verified", "unchanged_outgoing_samples", (290,))
+        check("verified", "background_drift", (10, 11))
+        check("suspected", "color_remnants", (10,))
+
+        weight = Image.new("I;16", size)
+        for x, value in ((4, 65025), (8, 65025), (10, 65025), (11, 128 * 127)):
+            weight.putpixel((x, 1), value)
+        self.assertEqual(report["compositor_weight"]["pixel_sha256"], decoded_pixel_sha256(weight))
+        artifacts = {artifact["role"]: artifact for artifact in preview["artifacts"]}
+        crop = artifacts["coverage-unresolved_outgoing-mask"]
+        self.assertEqual(crop["box"], (8, 1, 264, 2))
+        self.assertEqual(self.png(crop).tobytes(), bytes([255]) + bytes(255))
+        proposed_crop = self.png(artifacts["coverage-background_drift-proposed"])
+        self.assertEqual(proposed_crop.getpixel((0, 0)), hair)
+        proposed = self.png(artifacts["proposed"])
+        self.assertEqual(proposed.getpixel((4, 1)), background)
+        self.assertEqual(proposed.getpixel((6, 1)), hair)
+        self.assertEqual(proposed.getpixel((290, 1)), hair)
+
+        receipt_ref = preview["review_receipt"]
+        raw = (self.root / receipt_ref["path"]).read_bytes()
+        self.assertEqual(sha256(raw).hexdigest(), receipt_ref["sha256"])
+        receipt = json.loads(raw)
+        self.assertEqual(receipt["coverage"]["features"]["independent"], json.loads(json.dumps(report)))
+        self.assertEqual(receipt["preview_artifacts"][crop["role"]]["sha256"], crop["sha256"])
+        apply_args = {
+            "confirmed": True, "review_id": preview["review_id"],
+            "review_receipt": receipt_ref, "apply_key": preview["apply_key"],
+            "owner_approval": {"scope": "reviewed_protected_edit", "review_sha256": receipt_ref["sha256"],
+                               "evidence": "Synthetic fixture acceptance"},
+        }
+        applied = await edit("apply", **apply_args)
+        self.assertFalse(applied.is_error, applied)
+        self.assertEqual(applied.structured_content["output_pixel_sha256"], report["proposed_pixel_sha256"])
+        self.assertEqual((await edit("apply", **apply_args)).content[0].text, applied.content[0].text)
+
+        with self.assertRaisesRegex(ToolError, "donor_feature SHA-256"):
+            await edit("preview", coverage_inspection={**inspection, "incoming_sha256": "0" * 64})
+        empty_roi = mask("empty-roi.png", ())
+        empty = await edit("preview", coverage_inspection={**inspection, "roi": empty_roi})
+        self.assertFalse(empty.is_error, empty)
+        zero = empty.structured_content["feature_coverage"]["independent"]
+        empty_pin = {"pixels": 0, "bbox": None, "pixel_sha256": decoded_pixel_sha256(Image.new("L", size))}
+        self.assertEqual(zero["inputs"]["inspection_roi"], empty_roi)
+        self.assertEqual(zero["verified"]["background_drift"], {"scope": empty_pin, "finding": empty_pin})
+        self.assertEqual(zero["suspected"]["color_remnants"]["scope"], empty_pin)
+        self.assertFalse(any(item["role"].startswith("coverage-") for item in empty.structured_content["artifacts"]))

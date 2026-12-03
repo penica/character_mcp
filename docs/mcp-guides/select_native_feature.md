@@ -80,6 +80,8 @@ omits the matte. Feathering leaves the binary mask unchanged.
   is the intended edit permission. The fragments use each downstream tool's
   actual argument names and require the remaining base, donor, and mask inputs
   for that workflow. Bidirectional coverage in `protected_edit` needs a donor.
+  For [independent coverage](protected_edit.md#independent-coverage), pass both
+  mask file hashes and a separate inspection ROI pin.
 - Use `handoff.optional_matte` only where the feather should affect the blend.
   When `prepare_donor` already multiplied donor alpha by the matte, use its
   returned protected preview arguments without adding the matte again.
