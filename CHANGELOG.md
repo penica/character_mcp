@@ -38,6 +38,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Changed
 
+- Share local schema definitions for repeated mask and feature selection inputs, and advertise edit-record placement crops as fixed-length integer arrays. Runtime validation continues to enforce each tool's existing geometry rules.
+
 - Native image analysis supports full pinned PNGs with exact tiled coverage, global components across tile edges, and optional pinned JSON reports.
 - Add a disposable 1024 × 1536 r03 coordinator rehearsal with an exact owner review stop and a separate post-apply developer mode using synthetic test consent.
 - Recover sealed protected previews by job-bound request ID after a reconnect, with bounded inline delivery and pinned inspection calls.

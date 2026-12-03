@@ -342,9 +342,11 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 [Issue #85](https://github.com/penica/character_mcp/issues/85). Implement in the order P1 → P2 → P3 → P5. Decide P4 after reviewing the P5 traces. Track repository-validation parity separately under #80.
 
-- `[]` P1 · De-duplicate advertised geometry, color and selector schemas.
+- `[x]` P1 · De-duplicate advertised geometry, color and selector schemas.
   - Start from the completed geometry experiment. Share points, boxes, shapes, shape lists, color arrays and selector variants using local `$defs` and `$ref` where each tool actually uses the same contract. Cover `select_native_feature`, `build_edit_mask` and applicable `record_edit` fields. Preserve accepted inputs, discriminator routing, and server-side validation.
   - Compare raw `tools/list` and rendered client declaration sizes before and after. Verify reference resolution, numeric geometry, and matching valid and invalid fixture outcomes through supported clients. Capture the expected schema fingerprint change. If a client cannot consume references, evaluate a compatible expansion path before shipping.
+  - Finishing notes. Added local schema references and verified 34 matched fixtures through direct Streamable HTTP and Codex app-server. The raw inventory shrank by 2,593 bytes. The local Responses capture measured all three tools and exposed pre-existing Codex rendering omissions. An inline expansion probe preserved validation outcomes and still lost nested detail in Codex. [Measurements, fingerprint and client caveats](docs/handoffs/mcp-schema-deduplication.md)
+
 - `[]` P2 · Consolidate the duplicate context guide listings.
   - Make `guide_calls` the canonical callable map. Check repository consumers and supported clients for `guides` dependencies. Choose a thin compatibility pointer or a documented migration based on that inventory. Verify that every advertised guide remains reachable and record the context size reduction.
 - `[]` P3 · Default to compact discovery after the guide migration.
