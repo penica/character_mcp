@@ -102,3 +102,24 @@ checksum updates have separate developer coverage. The guide expects a client
 that supports dynamic Streamable HTTP connections and renders native MCP
 image content. Production compatibility and deployed verification require
 separate evidence.
+
+## Coordinator checkpoint
+
+The disposable private HTTPS route was verified on build `0b807ea` with
+Character contract `1.0`. The client discovered the fixture, staged exact
+inputs, received three native MCP review image blocks, sealed both review
+packets, verified the overview pins and obtained publication intents. A
+fresh session recomputed both intent digests unchanged.
+
+| Operation | Disposable HTTPS result |
+| --- | --- |
+| Discover, stage, review and seal Turnaround v1.2 and Kit v1.0 | PASS |
+| Independent intent readback and matching digests | PASS |
+| Record owner decisions, publish, and retry | BLOCKED pending explicit authorization for both exact intents |
+| Independently read back publication, archive, governance and validation | NOT RUN |
+
+The private run and both exact intents are retained for review. GitHub
+Actions and the HP Z4 local hook run the same synthetic acceptance entry
+point. [GitHub disposable run](https://github.com/penica/character_mcp/actions/runs/47181690335).
+The local acceptance run on merged main `5a04e27` recorded PASS. No Daisy
+production data or configuration was changed.
