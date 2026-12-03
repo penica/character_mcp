@@ -325,10 +325,13 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 [Issue #80](https://github.com/penica/character_mcp/issues/80) · [Readiness and verification plan](docs/handoffs/daisy-production-lifecycle-readiness.md).
 
-- `[o]` Enable scoped Master Body derivative, documentation, registry and validation grants. Verify current pins, preflight the exact configuration, and verify live read-only discovery and plans.
-- `[o]` Record publication-backed approval registry entries. Preserve protected-document boundaries and derive append-only records from the exact committed release and owner decision. Verify shortened or stale pins, unrelated release grants, retry, and absence of unauthorized changes using disposable MCP.
+- `[x]` Enable scoped Master Body derivative, documentation, registry and validation grants.
+  - Finishing notes: Production exposes 29 tools. Verified the prior overview pin, eight candidate pins and the seven-panel replacement hash in a fresh read-only plan. The exact production documentation dry run preserved the original file pin. Protected publication records and completeness of historical validation are tracked separately.
+- `[x]` Record publication-backed approval registry entries. Preserve protected-document boundaries and derive append-only records from the exact committed release and owner decision.
+  - Disposable Streamable HTTP verified exact target and release grants, rejected owner decisions, stale and shortened pins, tampered evidence, byte-preserving append, receipt readback and retry after restart.
+- `[x]` Finish Daisy-shaped registry and checksum compatibility and complete the disposable governance exercise.
+  - Read-only inspection confirmed spaced legacy view IDs, the existing JSON registry schema and GNU-style checksum entries. The synthetic successor verified eight registry transitions, archived-proof removal of a retired overview checksum, and a separate reviewed append for the new overview. Existing derivative grants remain exact per version. Recurring derivative policy is a follow-up design.
 - `[o]` Handle bounded validation of historical Daisy data. Production read-only validation identified four historical ZIPs over the per-file limit, exhaustion of the repository scan byte budget, and a legacy v1.0 archive manifest without a trusted manifest pin. Add streamed hashing with bounded operator-defined work and explicit legacy archive pins, with default limits preserved. Test oversize input, budget exhaustion and mutation on disposable data.
-- `[]` Finish Daisy-shaped registry and checksum compatibility and complete the disposable end-to-end readiness exercise. Consider recurring derivative grants using a constrained policy that keeps both an approved, pinned intent and a safe retirement check.
 
 ## Task Log
 

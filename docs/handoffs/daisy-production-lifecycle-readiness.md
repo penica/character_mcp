@@ -22,23 +22,26 @@ documentation, and approval records are read-only during this work.
   candidate pins and overview. Exercise production only with read-only
   calls and plans. Use disposable fixtures for every lifecycle write test.
 
-## Remaining implementation
+## Disposable governance verification
 
-The approval registry is protected from arbitrary document editing. Add a
-narrow, append-only operation that derives its record from an exact active
-publication manifest and its sealed owner decision. Preserve existing
-entries. The operation must require an allowlisted target and release, the
-prior document hash, plan pin and verified append receipt. A caller cannot
-supply an approval statement or grant artwork authority through this tool.
-Test rejection, changed manifests, retries and restart.
+Read-only Daisy metadata inspection confirmed literal spaced view labels in the
+legacy Body manifest, an array-based asset registry with list-valued approval
+and relationship fields, and GNU-style checksum rows for all eight active
+members and the external overview.
 
-Check that the legacy Body manifest's view IDs and checksum inventory shape
-can complete the successor registry updates. When removing a superseded
-checksum entry, require that a committed publication proves the archived
-bytes and that the caller has the exact inventory grants. Preserve unrelated
-rows. Use a legacy-shaped synthetic release to verify the complete sequence.
+The disposable Streamable HTTP test seals and publishes a successor from a
+legacy-shaped eight-view manifest, then verifies six predecessor/successor
+pairs and two carry-forwards. It exercises the exact approval registry grant,
+a rejected owner decision, missing or tampered completion and decision
+evidence, stale manifest and target pins, receipt readback, and restart retry.
+For the inventory it verifies the archived overview bytes, removes the exact
+old row, and adds a separately reviewed successor row. Existing approval text
+and unrelated inventory bytes are preserved. See the [governance guide](../mcp-guides/govern_project.md#publication-backed-approval-and-checksum-retirement)
+for the request and configuration contract.
 
-Consider version-derived overview grants in a follow-up design only if they
+## Remaining rollout
+
+Production configuration and read-only smoke checks remain open. Consider version-derived overview grants in a follow-up design only if they
 can restrict root, basename pattern, canonical next version and selected
 sealed bytes, and bind retirement and replacement to the exact reviewed
 intent. Exact per-version grants remain the active configuration rule.
