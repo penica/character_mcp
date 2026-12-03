@@ -368,7 +368,8 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Validation reports pending registration separately from absent or conflicting registry mappings. Archived manifests use their recorded policy when present.
 - `[x]` Exercise disposable eight-member publication with external seven-panel derivative, exact approval, archive, registry, documents, checksums, restart and retries. Verify stale intent rejection and historical receipts.
   - The disposable MCP fixture covers a first publication and a mixed eight-member supersession with a native seven-panel overview, governance and registry readback, policy mismatch, stale intent and restart recovery.
-- `[]` Review, merge, deploy with rollback, and rerun both production plans against the original sealed review. Require all eight expected IDs, new intent digest, unchanged review and active manifest pins, and passing release validation. No production approval or publication.
+- `[x]` Review, merge, deploy with rollback, and rerun both production plans against the original sealed review. Require all eight expected IDs, new intent digest, unchanged review and active manifest pins, and passing release validation. No production approval or publication.
+  - Finishing notes. Both planners returned all eight canonical successor IDs over production HTTPS on `d79f0ab`. The active release validation passed, all 22 checked file pins matched, and the original review stayed sealed. See the [verification report](docs/handoffs/publication-identity-fix.md).
 
 ## Task Log
 
