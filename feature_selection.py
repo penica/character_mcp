@@ -16,6 +16,7 @@ from file_inspection import inspection_result, png_bytes
 from image_coordinates import NativeInteger
 from image_region_analysis import Box, ImageRef, NativePin, Pin, flood, native_pin
 from native_image import MAX_PIXELS, open_pinned_png
+from protected_receipts import Digest, ReceiptPin
 
 MAX_STEPS = 16
 MAX_SEEDS = 64
@@ -49,6 +50,15 @@ class ColorDistance(SelectionInput):
     kind: Literal["distance"]
     color: Color
     max_distance: Annotated[NativeInteger, Field(ge=0, le=510)]
+
+
+class CoverageInspection(SelectionInput):
+    roi: ReceiptPin
+    outgoing_sha256: Digest
+    incoming_sha256: Digest
+    suspected_selector: Annotated[
+        ExactColor | ColorRange | ColorDistance, Field(discriminator="kind")
+    ] | None = None
 
 
 class AlignedDifference(SelectionInput):

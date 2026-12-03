@@ -19,6 +19,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Measure independent feature coverage in protected previews using pinned native geometry, exact proposed samples, advisory color matches, and bounded evidence crops.
+
 - Select native feature masks inside a pinned ROI with hard exclusions, ordered refinements, and optional matte and overlay evidence.
 
 - Inspect PNG IHDR, alpha representation and color declarations. Use bounded header or hash mode for oversized encoded PNGs without decoding pixels.

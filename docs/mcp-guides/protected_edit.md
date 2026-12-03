@@ -174,6 +174,72 @@ restoration. It has no effect on compositing.
 Without a restoration mask, existing coverage reports, warnings and
 strict conditions retain their behavior.
 
+## Independent coverage
+
+Add `coverage_inspection` to a donor preview with explicit
+`source_feature_path` and `donor_feature_path`. Select outgoing geometry from
+the base and incoming geometry from the aligned donor independently. Use the
+binary `artifacts.mask` pins from [native feature selection](select_native_feature.md)
+for those roles, and use an independently chosen binary inspection ROI such as
+`artifacts.roi`. The ROI limits these observations and leaves compositing and
+the legacy coverage fields unchanged.
+
+```json
+{
+  "coverage_inspection": {
+    "roi": {"path": "inspection-roi.png", "sha256": "<ROI file SHA-256>"},
+    "outgoing_sha256": "<source feature file SHA-256>",
+    "incoming_sha256": "<donor feature file SHA-256>",
+    "suspected_selector": {"kind": "distance", "color": [20, 30, 40], "max_distance": 8}
+  }
+}
+```
+
+All three pins must match the native-size binary L-mode masks. Keep
+`mask_path`, `exclusions_path`, `preserve_feature_path`, `restoration_path`,
+and any opacity PNG in their existing roles. The independent report records
+encoded file pins under `inputs` and full-canvas binary pixel pins under
+`geometry`. Omitted hard exclusions, preservation, and restoration have
+empty geometry. The exact compositor-weight pin hashes full-canvas `I;16`
+samples using the standard decoded pixel digest. Each numerator is zero
+outside effective permission and otherwise donor alpha times opacity, with
+unused factors set to 255. The denominator is 65025.
+
+In `feature_coverage.independent.verified`:
+
+| Finding | Scope and measurement |
+| --- | --- |
+| `incoming_clipping` | Incoming geometry outside effective permission. Check the separately pinned nonzero and full weight geometry for blend gaps. |
+| `incoming_exclusion_overlap` | Incoming geometry on hard exclusions. |
+| `outgoing_exclusion_overlap` | Outgoing geometry on hard exclusions after removing preservation. |
+| `unresolved_outgoing` | Old-only geometry after removing preservation and declared restoration with full compositor weight. |
+| `unchanged_outgoing_samples` | Exact unchanged proposed samples on old-only geometry after removing preservation. This verifies persistence of the stored samples at those coordinates. |
+| `background_drift` | Exact proposed sample changes outside the union of incoming and outgoing geometry. |
+
+Every observation intersects its scope with the ROI. Both `scope` and
+`finding` carry a count, native half-open bounding box, and full-canvas binary
+pixel pin. A zero count has a null box and the empty mask digest. Check the
+scope count and pin to see what the measurement covered. `proposed_pixel_sha256`
+binds the observations to the exact proposed composite.
+
+The optional `suspected_selector` accepts the same stored-sample `exact`,
+`range`, and `distance` predicates as native feature selection. It evaluates
+the proposed composite within the ROI, skipping incoming, preserved, and
+verified unchanged outgoing samples. The `suspected.color_remnants` observation
+is advisory. A color match may also be background or another object. Omit the
+selector to skip this observation. The existing `required_clear` conditions
+retain their original behavior.
+
+For each nonempty finding the preview saves a native binary crop and the
+corresponding proposed image crop, named `coverage-<finding>-mask` and
+`coverage-<finding>-proposed`. Each artifact has its own file and pixel pins
+and a half-open `box` on the canvas. Crops are at most 256 pixels per edge.
+For larger findings the crop begins at the first matching pixel in row-major
+order. Use the full finding count and box to assess the entire finding.
+Repeat the exact inspection arguments on apply. Durable review receipts keep
+the independent report under `coverage.features.independent`, the ROI under
+`inputs.inspection_roi`, and the crop pins under `preview_artifacts`.
+
 ## Pinned review and durable apply
 
 Add `"save_review_receipt": true` to a preview request to save a review receipt and full-size original and proposed PNGs. The tool also pins the comparison and any generated overlay, difference or detail crops. This implies `include_proposed: true`. The usual returned image size and inline byte limits still apply. The response includes the pinned `review_receipt` and a server-generated `apply_key`. Show the proposed edit with its coverage evidence and obtain explicit owner approval for that exact receipt SHA-256. A preview is pending review. The receipt and key carry no approval.
