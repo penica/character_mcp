@@ -69,3 +69,12 @@ the call's 128 MiB source budget. If the tool returns
 `invalid_protected_evidence`, restore the pinned files or use the receipt pair
 and candidate returned together by the intended edit. Send the original
 `write_arguments` after an interrupted write.
+
+### Reference an exported evidence bundle
+
+On a new version, copy the exact `bundle_ref` returned by
+`export_job_results` into `provenance.bundle_refs`. Supply up to eight distinct
+refs. An exported phase accepts compact refs in place of per-file
+`export_pins`. Record creation checks the pinned project index and its
+members. Older record versions keep their original bytes and pins.
+[Bundle verification and recovery](export_job_results.md#verify-and-recover-a-portable-bundle)

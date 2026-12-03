@@ -40,6 +40,17 @@ class FileRef(RecordModel):
         return value
 
 
+class BundleRef(RecordModel):
+    bundle_id: Identifier
+    index: FileRef
+
+    @model_validator(mode="after")
+    def require_project_index(self):
+        if self.index.root != "project":
+            raise ValueError("Use a project-relative bundle index pin.")
+        return self
+
+
 class Authority(RecordModel):
     role: Identifier
     ref: FileRef
@@ -133,6 +144,7 @@ class EditProvenance(RecordModel):
     visual_findings: list[Text] = Field(default_factory=list, max_length=32)
     corrections: list[Text] = Field(default_factory=list, max_length=32)
     export_pins: list[FileRef] = Field(default_factory=list, max_length=32)
+    bundle_refs: list[BundleRef] = Field(default_factory=list, max_length=8)
     superseded_by: FileRef | None = None
     next_action: NextAction
 
@@ -142,6 +154,8 @@ class EditProvenance(RecordModel):
         for field in ("review_receipt", "apply_receipt"):
             if data.get(field) is None:
                 data.pop(field, None)
+        if not data["bundle_refs"]:
+            data.pop("bundle_refs")
         return data
 
     @model_validator(mode="after")
@@ -154,8 +168,10 @@ class EditProvenance(RecordModel):
             raise ValueError("Pin the applied candidate for this phase.")
         if self.phase == "verified" and self.technical.state != "passed":
             raise ValueError("Record passing independent verification for the verified phase.")
-        if self.phase == "exported" and not self.export_pins:
-            raise ValueError("Pin the exported project files for the exported phase.")
+        if self.phase == "exported" and not (self.export_pins or self.bundle_refs):
+            raise ValueError("Pin exported project files or an evidence bundle for the exported phase.")
+        if len({ref.bundle_id.casefold() for ref in self.bundle_refs}) != len(self.bundle_refs):
+            raise ValueError("Use distinct evidence bundle IDs.")
         if any(ref.root != "project" for ref in self.export_pins):
             raise ValueError("Use project-relative export pins.")
         if (self.phase == "superseded") != (self.superseded_by is not None):
@@ -235,7 +251,7 @@ def _includes_instruction(value, instruction):
 def _file_refs(value):
     if isinstance(value, FileRef):
         yield value
-    elif isinstance(value, BaseModel):
+    elif isinstance(value, BaseModel) and not isinstance(value, BundleRef):
         for _, child in value:
             yield from _file_refs(child)
     elif isinstance(value, list):
@@ -254,7 +270,7 @@ class RecordResult(TypedDict):
 def register_record_edit(mcp, config: ProjectConfig):
     from project_export import (
         MAX_MEMBER_BYTES, MAX_TOTAL_BYTES, ProjectLockBusy, _block, _destination_hash, _install_verified,
-        _read_at, project_directory_lock,
+        _read_at, project_directory_lock, verify_bundle,
     )
 
     @mcp.tool(structured_output=True)
@@ -341,6 +357,15 @@ def register_record_edit(mcp, config: ProjectConfig):
                     refs = {(ref.root, ref.path, ref.sha256) for ref in _file_refs(provenance)}
                     decision = provenance.artistic.owner_decision
                     with config.project_root.open() as project_fd:
+                        for bundle_ref in provenance.bundle_refs:
+                            verified = verify_bundle(config, project_fd, bundle_ref, remaining)
+                            if verified["status"] != "complete":
+                                result["blockers"].append(_block(
+                                    "unverified_bundle", "Reconcile the pinned project bundle before recording it.",
+                                    path=bundle_ref.index.path,
+                                ))
+                                return result
+                            remaining -= verified["bytes_checked"]
                         for root, ref_path, ref_pin in sorted(refs):
                             owner_evidence = decision is not None and (root, ref_path, ref_pin) == (
                                 decision.evidence.root, decision.evidence.path, decision.evidence.sha256,

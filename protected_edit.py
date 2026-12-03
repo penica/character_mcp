@@ -22,7 +22,7 @@ from PIL import Image, ImageChops, ImageMath, PngImagePlugin
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
-from artifact_io import canonical_json, plan_sha256, publish_packet
+from artifact_io import canonical_json, plan_sha256, publish_packet, read_pinned
 from feature_coverage import (
     COVERAGE_COLORS, MAX_COVERAGE_CROP_EDGE, CoverageCondition, CoverageRegion, FeatureCoverage,
     coverage_overlay, measure_coverage,
@@ -32,8 +32,9 @@ from image_coordinates import NativeBox
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
 from protected_receipts import (
     APPLY_FAMILY, OUTPUT_LIMIT, RECEIPT_VERSION, REVIEW_FAMILY, ApplyKey, Approval, ReceiptPin,
-    apply_identity, completed_apply, load_review, packet_path, pin, publish_review, receipt_json, reserve_apply,
-    validate_input_paths, verify_review_artifacts,
+    apply_identity, completed_apply, completed_preview, load_review, lock_preview, packet_path, pin, preview_intent,
+    preview_key, publish_review, receipt_json, reserve_apply, reserve_preview, validate_input_paths,
+    verify_review_artifacts,
 )
 
 MAX_BYTES = 32 * 1024 * 1024
@@ -103,20 +104,21 @@ class PreviewArtifact(TypedDict):
     content_index: int | None
     box: NotRequired[tuple[int, int, int, int]]
     scale: NotRequired[float]
+    inspect: NotRequired[dict]
 
 
 class EditResult(TypedDict):
-    review_id: str
-    input_sha256: EditInputHashes
-    color: str | None
-    review_contract_version: int
-    pixel_digest_version: str
-    proposed_pixel_sha256: str
-    counts: ChangeCounts
+    review_id: NotRequired[str]
+    input_sha256: NotRequired[EditInputHashes]
+    color: NotRequired[str | None]
+    review_contract_version: NotRequired[int]
+    pixel_digest_version: NotRequired[str]
+    proposed_pixel_sha256: NotRequired[str]
+    counts: NotRequired[ChangeCounts]
     output_pixel_sha256: NotRequired[str]
     artifacts: NotRequired[list[PreviewArtifact]]
 
-    status: Literal["awaiting_review", "verified"]
+    status: Literal["awaiting_review", "verified", "missing", "pending", "conflict"]
     overlay: NotRequired[EditOverlay]
     donor_coverage: NotRequired[MeasuredCoverage | UnavailableCoverage]
     feature_coverage: NotRequired[FeatureCoverage]
@@ -128,6 +130,16 @@ class EditResult(TypedDict):
     apply_key: NotRequired[ApplyKey]
     review_receipt: NotRequired[ReceiptPin]
     apply_receipt: NotRequired[ReceiptPin]
+    request_id: NotRequired[str]
+    recovery_status: NotRequired[Literal["missing", "pending", "completed", "conflict"]]
+    message: NotRequired[str]
+    inspect_receipt: NotRequired[dict]
+    delivery: NotRequired[dict]
+
+
+PreviewRequestId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
+PreviewMode = Literal["all", "selected", "metadata"]
+PreviewRoles = Annotated[list[Annotated[str, Field(min_length=1, max_length=80)]], Field(max_length=32)]
 
 
 def load_png(root, name, modes):
@@ -137,7 +149,7 @@ def load_png(root, name, modes):
     directories = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
         with ExitStack() as stack:
-            fd = os.open(root, directories)
+            fd = os.dup(root) if isinstance(root, int) else os.open(root, directories)
             stack.callback(os.close, fd)
             for part in parts[:-1]:
                 fd = os.open(part, directories, dir_fd=fd)
@@ -324,17 +336,23 @@ def inline_overlay(overlay):
     return MCPImage(data=buffer.getvalue(), format="png").to_image_content()
 
 
-def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks,
-                 coverage_image=None, *, durable=False, independent_masks=None, compositor_weight=None):
-    from review_images import save_pair
-
+def validate_preview_boxes(boxes, width, height):
     for left, top, right, bottom in boxes:
-        if not (0 <= left < right <= base.width and 0 <= top < bottom <= base.height):
+        if not (0 <= left < right <= width and 0 <= top < bottom <= height):
             raise ExpectedJobError("Use nonempty native review boxes within the base dimensions.")
         if max(right - left, bottom - top) > MAX_REVIEW_EDGE:
             raise ExpectedJobError("Use review boxes at most 768 pixels on each edge.")
 
+
+def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks,
+                 coverage_image=None, *, durable=False, independent_masks=None, compositor_weight=None,
+                 sealed_key=None, sealed_files=None):
+    from review_images import save_pair
+
+    validate_preview_boxes(boxes, *base.size)
+
     job_name = f"character-mcp-preview-{uuid4().hex}"
+    artifact_dir = packet_path(REVIEW_FAMILY, sealed_key) if sealed_key else job_name
     artifacts = []
     remaining = MAX_INLINE_BYTES
     with TemporaryDirectory(prefix=".character-mcp-", dir=root) as temporary:
@@ -354,12 +372,16 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
                     image = saved.copy()
             raw = path.read_bytes()
             content_index = None
-            if inline and len(raw) <= remaining and max(image.size) <= MAX_INLINE_EDGE:
+            if sealed_files is not None:
+                if len(raw) > OUTPUT_LIMIT:
+                    raise ExpectedJobError("A preview artifact exceeds the receipt output size limit.")
+                sealed_files[path.name] = raw
+            elif inline and len(raw) <= remaining and max(image.size) <= MAX_INLINE_EDGE:
                 content_index = len(blocks) + 1
                 blocks.append(MCPImage(data=raw, format="png").to_image_content())
                 remaining -= len(raw)
             artifact = {
-                "role": role, "path": f"{job_name}/{path.name}", "sha256": sha256(raw).hexdigest(),
+                "role": role, "path": f"{artifact_dir}/{path.name}", "sha256": sha256(raw).hexdigest(),
                 "pixel_sha256": decoded_pixel_sha256(image), "size": image.size,
                 "mode": image.mode, "content_index": content_index,
             }
@@ -367,6 +389,8 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
                 artifact["box"] = box
             if scale is not None:
                 artifact["scale"] = scale
+            if sealed_key:
+                artifact["inspect"] = preview_inspect(artifact, png=True)
             artifacts.append(artifact)
 
         if include_proposed:
@@ -397,6 +421,8 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
                        min(bottom, top + MAX_COVERAGE_CROP_EDGE))
                 record(f"coverage-{name}-mask", mask.crop(box), box=box)
                 record(f"coverage-{name}-proposed", result.crop(box), box=box)
+        if sealed_files is not None:
+            return artifacts
         if durable:
             for artifact in packet.iterdir():
                 sync_path(artifact)
@@ -473,9 +499,10 @@ def save_verified(root, base, result, editable, excluded=None, *,
         return f"{job_name}/result.png", digest, saved_digest, counts
 
 
-def save_review_receipt_document(root, metadata, build, edit_arguments, presentation):
+def save_review_receipt_document(root, metadata, build, edit_arguments, presentation, *,
+                                 key=None, intent=None, sealed_files=()):
     paths = edit_arguments["paths"]
-    key = token_hex(32)
+    key = key or token_hex(32)
     donor_report = metadata.get("donor_coverage")
     warnings = []
     if donor_report is not None:
@@ -503,7 +530,9 @@ def save_review_receipt_document(root, metadata, build, edit_arguments, presenta
                             "coverage": metadata.get("coverage_overlay_legend")},
         "warnings": warnings,
     }
-    return key, publish_review(root, key, document)
+    if intent is not None:
+        document["preview_request"] = plan_sha256(intent)
+    return key, publish_review(root, key, document, sealed_files)
 
 
 def commit_receipted_edit(root, base, result, editable, excluded, *, metadata, build, intent, preserve_alpha):
@@ -559,14 +588,99 @@ def edit_response(metadata, blocks=()):
     )
 
 
-def register_protected_edit(mcp, root: Path, *, server_version="unversioned", contract_version="1.0"):
+def preview_inspect(ref, *, png=False):
+    arguments = {"root": "job", "path": ref["path"], "expected_sha256": ref["sha256"], "preview": False}
+    if png:
+        arguments["mode"] = "hash"
+    return {"tool": "inspect_file", "arguments": arguments}
+
+
+def preview_outcome(request_id, status, message):
+    return edit_response({"status": status, "request_id": request_id, "recovery_status": status, "message": message})
+
+
+def deliver_preview(root_fd, request_id, review, ref, mode, roles, policy):
+    """Build the existing image reply within the serialized result and block budgets."""
+    artifacts = [{"role": role, **artifact, "content_index": None}
+                 for role, artifact in review["preview_artifacts"].items()]
+    by_role = {artifact["role"]: artifact for artifact in artifacts}
+    # The receipt is canonical JSON with sorted keys. Keep the primary review images first.
+    if mode == "all":
+        primary = ["original", "overlay", "proposed", "comparison", "difference"]
+        roles = [role for role in primary if role in by_role] + sorted(set(by_role) - set(primary))
+        roles = [role for role in roles if role != "compositor_weight"]
+    elif mode == "selected" and set(roles) - by_role.keys():
+        raise ValueError("Select artifact roles from the sealed review. Recover in metadata mode to list roles.")
+    delivery = {
+        "mode": mode, "compact": False, "omitted_images": len(roles),
+        "max_response_bytes": policy.max_response_bytes, "max_image_blocks": policy.max_image_blocks,
+    }
+    core = {
+        "status": "awaiting_review", "recovery_status": "completed", "request_id": request_id,
+        "review_id": review["review_id"], "apply_key": review["apply_key"], "review_receipt": ref,
+        "inspect_receipt": preview_inspect(ref), "delivery": delivery,
+    }
+    metadata = {
+        **core, "artifacts": artifacts, "input_sha256": {role: item["sha256"] for role, item in review["inputs"].items()},
+        "color": review["edit_arguments"]["color"], "counts": review["counts"],
+        **{field: review[field] for field in ("review_contract_version", "pixel_digest_version",
+                                              "proposed_pixel_sha256")},
+    }
+    for field, value in {
+        "overlay": review["overlay_legends"]["permission"],
+        "coverage_overlay_legend": review["overlay_legends"]["coverage"],
+        "donor_coverage": review["coverage"]["donor"], "feature_coverage": review["coverage"]["features"],
+    }.items():
+        if value is not None:
+            metadata[field] = value
+
+    def serialized_size(reply):
+        return len(reply.model_dump_json(by_alias=True, exclude_unset=True).encode("utf-8"))
+
+    remaining = policy.max_response_bytes - serialized_size(edit_response(metadata))
+    if remaining < 0:
+        delivery["compact"] = True
+        return edit_response(core)
+
+    blocks = []
+    for role in roles:
+        if len(blocks) >= policy.max_image_blocks:
+            break
+        artifact = by_role[role]
+        raw = read_pinned(root_fd, artifact["path"], artifact["sha256"], OUTPUT_LIMIT)
+        if 4 * ((len(raw) + 2) // 3) > remaining:
+            continue
+        block = MCPImage(data=raw, format="png").to_image_content()
+        artifact["content_index"] = len(blocks) + 1
+        delivery["omitted_images"] -= 1
+        candidate_size = serialized_size(edit_response(metadata, [*blocks, block]))
+        if candidate_size <= policy.max_response_bytes:
+            blocks.append(block)
+            remaining = policy.max_response_bytes - candidate_size
+        else:
+            artifact["content_index"] = None
+            delivery["omitted_images"] += 1
+    return edit_response(metadata, blocks)
+
+
+def recover_preview(root_fd, key, request_id, mode, roles, policy):
+    intent = preview_intent(root_fd, key)
+    if intent is None:
+        return preview_outcome(request_id, "missing", "Submit the original preview request to create a review.")
+    sealed = completed_preview(root_fd, key, intent)
+    if sealed is None:
+        return preview_outcome(request_id, "pending", "Retry the same preview request with its original inputs.")
+    return deliver_preview(root_fd, request_id, *sealed, mode, roles, policy)
+
+
+def register_protected_edit(mcp, root: Path, *, server_version="unversioned", contract_version="1.0", config=None):
     from feature_selection import CoverageInspection, predicate_mask
 
     @mcp.tool()
     def protected_edit(
-        stage: Literal["preview", "apply"],
-        base_path: str,
-        mask_path: str,
+        stage: Literal["preview", "apply", "recover_preview"],
+        base_path: str | None = None,
+        mask_path: str | None = None,
         exclusions_path: str | None = None,
         donor_path: str | None = None,
         color: str | None = None,
@@ -589,6 +703,9 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         apply_key: ApplyKey | None = None,
         owner_approval: Approval | None = None,
         coverage_inspection: CoverageInspection | None = None,
+        request_id: PreviewRequestId | None = None,
+        preview_mode: PreviewMode = "all",
+        preview_roles: PreviewRoles | None = None,
     ) -> Annotated[CallToolResult, EditResult]:
         """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
 
@@ -606,9 +723,33 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         and verifies that all channels outside effective permission are unchanged.
         Set save_review_receipt on preview to pin full proposed evidence. For durable
         apply, supply its review_receipt and apply_key plus owner_approval for that pin.
+        On a configured job, a caller request_id seals a recoverable preview.
+        Use stage=recover_preview and request_id to reopen it without edit inputs.
+        Control inline delivery with preview_mode=metadata or selected and preview_roles.
         Set coverage_inspection with a pinned ROI and explicit incoming and outgoing
         mask hashes for independent native findings and optional color-based suspects.
         """
+        if request_id is not None and (
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", request_id) or config is None or stage == "apply"
+        ):
+            raise ActionableToolError("Use a portable request_id on preview or recover_preview with a configured job.")
+        if request_id is None and (stage == "recover_preview" or preview_mode != "all" or preview_roles is not None):
+            raise ActionableToolError("Supply request_id to recover a preview or control its delivery.")
+        roles = preview_roles or []
+        if (preview_mode == "selected") != bool(roles) or len(roles) != len(set(roles)):
+            raise ActionableToolError("Use selected mode with a nonempty list of distinct preview roles.")
+        key = preview_key(config.project_id, config.job_id, request_id) if request_id else None
+        if stage == "recover_preview":
+            try:
+                with config.job_root.open() as fd:
+                    return recover_preview(fd, key, request_id, preview_mode, roles, config.protected_preview)
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                raise ActionableToolError(f"Unable to recover the preview. {exc}" if isinstance(exc, ValueError)
+                                          else "The preview packet is invalid. Inspect job storage.") from exc
+        if base_path is None or mask_path is None:
+            raise ActionableToolError("Supply base_path and mask_path for preview or apply.")
+        if key:
+            save_review_receipt = True
         try:
             color = normalize_edit_color(donor_path, color)
         except ExpectedJobError as exc:
@@ -655,6 +796,13 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                 validate_input_paths(edit_arguments["paths"])
             except ValueError as exc:
                 raise ActionableToolError(str(exc)) from exc
+        presentation = {
+            "include_overlay": include_overlay, "include_proposed": True,
+            "include_difference": include_difference, "review_boxes": review_boxes or [],
+        }
+        request_arguments = (
+            json.loads(canonical_json({"edit": edit_arguments, "presentation": presentation})) if key else None
+        )
         build = {"server_version": server_version, "contract_version": contract_version}
         if use_receipt:
             if not (review_receipt and apply_key and owner_approval and confirmed and review_id):
@@ -678,165 +826,207 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                 verify_review_artifacts(root, pinned_review)
             except (ValueError, KeyError, TypeError) as exc:
                 raise ActionableToolError(f"Check the pinned review and retry. {exc}") from exc
-        restoration = None
         try:
-            base, donor, permission, editable, excluded, opacity, feature, alpha, use_alpha, hashes = load_edit_inputs(
-                partial(load_png, root), base_path, mask_path, exclusions_path, donor_path,
-                opacity_path, color, donor_blend, donor_feature_path,
-            )
-            if source_feature_path is not None:
-                source, hashes["source_feature"] = load_mask(root, source_feature_path, base.size)
-                empty = Image.new("L", base.size)
-                preservation = empty
-                if preserve_feature_path is not None:
-                    preservation, hashes["preserve_feature"] = load_mask(root, preserve_feature_path, base.size)
-                if restoration_path is not None:
-                    restoration, hashes["restoration"] = load_mask(root, restoration_path, base.size)
-                donor_geometry = feature if feature is not None else meaningful_donor(
-                    donor, None, coverage_threshold,
-                )
-                if donor_geometry is None:
-                    raise ActionableToolError("Supply donor_feature_path for bidirectional coverage with an opaque donor.")
-            if coverage_inspection is not None:
-                roi, hashes["inspection_roi"] = load_mask(root, paths["inspection_roi"], base.size)
-                for role, expected in (
-                    ("inspection_roi", coverage_inspection.roi["sha256"]),
-                    ("source_feature", coverage_inspection.outgoing_sha256),
-                    ("donor_feature", coverage_inspection.incoming_sha256),
-                ):
-                    if hashes[role] != expected:
-                        raise ExpectedJobError(f"{role} SHA-256 differs from the requested pin.")
-        except ExpectedJobError as exc:
-            raise ActionableToolError(str(exc)) from exc
-        result = compose_edit(base, donor, editable, use_alpha=use_alpha, alpha=alpha, opacity=opacity)
-        proposed_digest = decoded_pixel_sha256(result)
-        counts = change_counts(base, result, editable, excluded)
-        review = {
-            "contract": REVIEW_CONTRACT_VERSION,
-            "pixel_digest_version": PIXEL_DIGEST_VERSION,
-            "proposed_pixel_sha256": proposed_digest,
-            "counts": counts,
-            "inputs": hashes,
-            "paths": [base_path, mask_path, exclusions_path, donor_path, opacity_path, donor_feature_path],
-            "color": color,
-            "donor_blend": donor_blend,
-            "coverage_threshold": coverage_threshold,
-        }
-        independent_masks = compositor_weight = None
-        if source_feature_path is not None:
-            report, coverage_regions = measure_coverage(
-                source, donor_geometry, permission, excluded if excluded is not None else empty,
-                editable, preservation, alpha, opacity, base, result, required_clear, restoration,
-            )
-            if coverage_inspection is not None:
+            with ExitStack() as stack:
+                input_root = root
+                previous_intent = None
+                if key:
+                    input_root = stack.enter_context(config.job_root.open())
+                    locked = stack.enter_context(lock_preview(input_root, key))
+                    if not locked:
+                        return preview_outcome(request_id, "pending", "A preview writer holds this request. Retry shortly.")
+                    previous_intent = preview_intent(input_root, key)
+                    if previous_intent is not None and previous_intent["arguments"] != request_arguments:
+                        return preview_outcome(request_id, "conflict", "Use the original arguments or a new request_id.")
+                restoration = None
                 try:
-                    selector = coverage_inspection.suspected_selector
-                    suspects = predicate_mask(result, selector) if selector is not None else None
-                except ValueError as exc:
-                    raise ActionableToolError(str(exc)) from exc
-                independent, independent_masks, compositor_weight = measure_independent(
-                    roi, coverage_regions, restoration, alpha, opacity, result, suspects,
-                )
-                independent["inputs"] = {
-                    role: {"path": paths[role], "sha256": digest} for role, digest in hashes.items()
-                }
-                independent["suspected_selector"] = selector.model_dump(mode="json") if selector else None
-                report["independent"] = independent
-            review["feature_coverage"] = {
-                "source_path": source_feature_path,
-                "preserve_path": preserve_feature_path, "report": report,
-            }
-            if restoration_path is not None:
-                review["feature_coverage"]["restoration_path"] = restoration_path
-        expected_id = sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
-        if use_receipt and expected_id != review_id:
-            raise ActionableToolError("The reviewed inputs or composite changed. Restore the pins or obtain a fresh review.")
-        metadata = {
-            "review_id": expected_id, "input_sha256": hashes, "color": color,
-            "review_contract_version": REVIEW_CONTRACT_VERSION,
-            "pixel_digest_version": PIXEL_DIGEST_VERSION,
-            "proposed_pixel_sha256": proposed_digest, "counts": counts,
-        }
-        if source_feature_path is not None:
-            metadata["feature_coverage"] = report
-        blocks = []
-        if stage == "preview":
-            legend = {"editable": "cyan", "excluded": "magenta"}
-            clipped = None
-            if donor_path is not None:
-                metadata["donor_coverage"], clipped = donor_coverage(
-                    donor, editable, excluded, feature, coverage_threshold,
-                )
-                if clipped is not None:
-                    legend["clipped_donor"] = "orange"
-            metadata["status"] = "awaiting_review"
-            overlay = edit_overlay(base, editable, excluded, clipped) if include_overlay else None
-            if overlay is not None:
-                metadata["overlay"] = legend
-            coverage_image = None
-            if source_feature_path is not None and include_overlay:
-                coverage_image = coverage_overlay(base, coverage_regions)
-                metadata["coverage_overlay_legend"] = {
-                    name: color for name, color in COVERAGE_COLORS.items() if name in coverage_regions
-                }
-            if save_review_receipt:
-                include_proposed = True
-            if include_proposed or include_difference or review_boxes or coverage_image is not None or (
-                independent_masks and any(mask.getbbox() for mask in independent_masks.values())
-            ):
-                try:
-                    metadata["artifacts"] = save_preview(
-                        root, base, result, overlay, include_proposed, include_difference,
-                        review_boxes or [], blocks, coverage_image, durable=save_review_receipt,
-                        independent_masks=independent_masks,
-                        compositor_weight=compositor_weight if save_review_receipt else None,
+                    base, donor, permission, editable, excluded, opacity, feature, alpha, use_alpha, hashes = load_edit_inputs(
+                        partial(load_png, input_root), base_path, mask_path, exclusions_path, donor_path,
+                        opacity_path, color, donor_blend, donor_feature_path,
                     )
+                    if source_feature_path is not None:
+                        source, hashes["source_feature"] = load_mask(input_root, source_feature_path, base.size)
+                        empty = Image.new("L", base.size)
+                        preservation = empty
+                        if preserve_feature_path is not None:
+                            preservation, hashes["preserve_feature"] = load_mask(input_root, preserve_feature_path, base.size)
+                        if restoration_path is not None:
+                            restoration, hashes["restoration"] = load_mask(input_root, restoration_path, base.size)
+                        donor_geometry = feature if feature is not None else meaningful_donor(
+                            donor, None, coverage_threshold,
+                        )
+                        if donor_geometry is None:
+                            raise ExpectedJobError("Supply donor_feature_path for bidirectional coverage with an opaque donor.")
+                    if coverage_inspection is not None:
+                        roi, hashes["inspection_roi"] = load_mask(input_root, paths["inspection_roi"], base.size)
+                        for role, expected in (
+                            ("inspection_roi", coverage_inspection.roi["sha256"]),
+                            ("source_feature", coverage_inspection.outgoing_sha256),
+                            ("donor_feature", coverage_inspection.incoming_sha256),
+                        ):
+                            if hashes[role] != expected:
+                                raise ExpectedJobError(f"{role} SHA-256 differs from the requested pin.")
                 except ExpectedJobError as exc:
+                    if previous_intent is not None:
+                        return preview_outcome(request_id, "conflict", "Restore the original pinned inputs or use a new request_id.")
                     raise ActionableToolError(str(exc)) from exc
-                except OSError as exc:
-                    raise ActionableToolError("Check free space and write access to the configured edit root.") from exc
-            elif overlay is not None:
-                blocks.append(inline_overlay(overlay))
-            if save_review_receipt:
-                try:
-                    key, receipt_ref = save_review_receipt_document(root, metadata, build, edit_arguments, {
-                        "include_overlay": include_overlay, "include_proposed": True,
-                        "include_difference": include_difference, "review_boxes": review_boxes or [],
-                    })
-                    metadata.update(apply_key=key, review_receipt=receipt_ref)
-                except ValueError as exc:
-                    raise ActionableToolError(str(exc)) from exc
-        else:
-            if not confirmed or review_id != expected_id:
-                raise ActionableToolError("Run a fresh preview and obtain owner confirmation before applying.")
-            if source_feature_path is not None and report["failures"]:
-                failures = ", ".join(report["failures"])
-                raise ActionableToolError(
-                    f"Required coverage conditions failed: {failures}. Resolve them and run a fresh preview."
-                )
-            if use_receipt:
-                reviewed_inputs = {role: {"path": paths[role], "sha256": digest} for role, digest in hashes.items()}
-                if pinned_review["inputs"] != reviewed_inputs:
-                    raise ActionableToolError("Input pins differ from the pinned review. Restore them or preview again.")
-                try:
-                    applied = commit_receipted_edit(
-                        root, base, result, editable, excluded, metadata=metadata,
-                        build=build, intent=intent, preserve_alpha=use_alpha or color is not None,
+                if key:
+                    intent = {
+                        "version": RECEIPT_VERSION, "request_id": request_id, "arguments": request_arguments,
+                        "inputs": {role: {"path": paths[role], "sha256": digest} for role, digest in hashes.items()},
+                    }
+                    if previous_intent is not None:
+                        if intent != previous_intent:
+                            return preview_outcome(request_id, "conflict", "Restore the original inputs or use a new request_id.")
+                        if sealed := completed_preview(input_root, key, intent):
+                            return deliver_preview(input_root, request_id, *sealed, preview_mode, roles, config.protected_preview)
+                    else:
+                        validate_preview_boxes(review_boxes or [], *base.size)
+                        reserve_preview(input_root, key, intent)
+
+                result = compose_edit(base, donor, editable, use_alpha=use_alpha, alpha=alpha, opacity=opacity)
+                proposed_digest = decoded_pixel_sha256(result)
+                counts = change_counts(base, result, editable, excluded)
+                review = {
+                    "contract": REVIEW_CONTRACT_VERSION,
+                    "pixel_digest_version": PIXEL_DIGEST_VERSION,
+                    "proposed_pixel_sha256": proposed_digest,
+                    "counts": counts,
+                    "inputs": hashes,
+                    "paths": [base_path, mask_path, exclusions_path, donor_path, opacity_path, donor_feature_path],
+                    "color": color,
+                    "donor_blend": donor_blend,
+                    "coverage_threshold": coverage_threshold,
+                }
+                independent_masks = compositor_weight = None
+                if source_feature_path is not None:
+                    report, coverage_regions = measure_coverage(
+                        source, donor_geometry, permission, excluded if excluded is not None else empty,
+                        editable, preservation, alpha, opacity, base, result, required_clear, restoration,
                     )
-                    return edit_response(applied)
-                except (ValueError, OSError) as exc:
-                    raise ActionableToolError(str(exc) if isinstance(exc, ValueError) else
-                                              "Check job storage and retry the identical apply call.") from exc
-            try:
-                output, digest, saved_digest, saved_counts = save_verified(
-                    root, base, result, editable, excluded, proposed_digest=proposed_digest,
-                    proposed_counts=counts, preserve_alpha=use_alpha or color is not None,
-                )
-            except ExpectedJobError as exc:
-                raise ActionableToolError(str(exc)) from exc
-            except OSError as exc:
-                raise ActionableToolError("Check free space and write access to the configured edit root.") from exc
-            metadata.update(status="verified", confirmation="caller_attestation", output_path=output,
-                            output_sha256=digest, output_pixel_sha256=saved_digest, counts=saved_counts,
-                            changed_pixels_outside=saved_counts["changed_pixels_outside"])
-        return edit_response(metadata, blocks)
+                    if coverage_inspection is not None:
+                        try:
+                            selector = coverage_inspection.suspected_selector
+                            suspects = predicate_mask(result, selector) if selector is not None else None
+                        except ValueError as exc:
+                            raise ActionableToolError(str(exc)) from exc
+                        independent, independent_masks, compositor_weight = measure_independent(
+                            roi, coverage_regions, restoration, alpha, opacity, result, suspects,
+                        )
+                        independent["inputs"] = {
+                            role: {"path": paths[role], "sha256": digest} for role, digest in hashes.items()
+                        }
+                        independent["suspected_selector"] = selector.model_dump(mode="json") if selector else None
+                        report["independent"] = independent
+                    review["feature_coverage"] = {
+                        "source_path": source_feature_path,
+                        "preserve_path": preserve_feature_path, "report": report,
+                    }
+                    if restoration_path is not None:
+                        review["feature_coverage"]["restoration_path"] = restoration_path
+                expected_id = sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
+                if key or (use_receipt and "preview_request" in pinned_review):
+                    expected_id = plan_sha256({"review_id": expected_id, "apply_key": key or apply_key})
+                if use_receipt and expected_id != review_id:
+                    raise ActionableToolError("The reviewed inputs or composite changed. Restore the pins or obtain a fresh review.")
+                metadata = {
+                    "review_id": expected_id, "input_sha256": hashes, "color": color,
+                    "review_contract_version": REVIEW_CONTRACT_VERSION,
+                    "pixel_digest_version": PIXEL_DIGEST_VERSION,
+                    "proposed_pixel_sha256": proposed_digest, "counts": counts,
+                }
+                if source_feature_path is not None:
+                    metadata["feature_coverage"] = report
+                blocks = []
+                if stage == "preview":
+                    legend = {"editable": "cyan", "excluded": "magenta"}
+                    clipped = None
+                    if donor_path is not None:
+                        metadata["donor_coverage"], clipped = donor_coverage(
+                            donor, editable, excluded, feature, coverage_threshold,
+                        )
+                        if clipped is not None:
+                            legend["clipped_donor"] = "orange"
+                    metadata["status"] = "awaiting_review"
+                    overlay = edit_overlay(base, editable, excluded, clipped) if include_overlay else None
+                    if overlay is not None:
+                        metadata["overlay"] = legend
+                    coverage_image = None
+                    if source_feature_path is not None and include_overlay:
+                        coverage_image = coverage_overlay(base, coverage_regions)
+                        metadata["coverage_overlay_legend"] = {
+                            name: color for name, color in COVERAGE_COLORS.items() if name in coverage_regions
+                        }
+                    if save_review_receipt:
+                        include_proposed = True
+                    sealed_files = {} if key else None
+                    if include_proposed or include_difference or review_boxes or coverage_image is not None or (
+                        independent_masks and any(mask.getbbox() for mask in independent_masks.values())
+                    ):
+                        try:
+                            metadata["artifacts"] = save_preview(
+                                Path(f"/proc/self/fd/{input_root}") if key else root,
+                                base, result, overlay, include_proposed, include_difference,
+                                review_boxes or [], blocks, coverage_image, durable=save_review_receipt,
+                                independent_masks=independent_masks,
+                                compositor_weight=compositor_weight if save_review_receipt else None,
+                                sealed_key=key, sealed_files=sealed_files,
+                            )
+                        except ExpectedJobError as exc:
+                            raise ActionableToolError(str(exc)) from exc
+                        except OSError as exc:
+                            raise ActionableToolError("Check free space and write access to the configured edit root.") from exc
+                    elif overlay is not None:
+                        blocks.append(inline_overlay(overlay))
+                    if save_review_receipt:
+                        try:
+                            applied_key, receipt_ref = save_review_receipt_document(
+                                input_root, metadata, build, edit_arguments, presentation,
+                                key=key, intent=intent if key else None, sealed_files=sealed_files or (),
+                            )
+                            if key:
+                                return recover_preview(input_root, key, request_id, preview_mode, roles, config.protected_preview)
+                            metadata.update(apply_key=applied_key, review_receipt=receipt_ref)
+                        except ValueError as exc:
+                            raise ActionableToolError(str(exc)) from exc
+                else:
+                    if not confirmed or review_id != expected_id:
+                        raise ActionableToolError("Run a fresh preview and obtain owner confirmation before applying.")
+                    if source_feature_path is not None and report["failures"]:
+                        failures = ", ".join(report["failures"])
+                        raise ActionableToolError(
+                            f"Required coverage conditions failed: {failures}. Resolve them and run a fresh preview."
+                        )
+                    if use_receipt:
+                        reviewed_inputs = {role: {"path": paths[role], "sha256": digest} for role, digest in hashes.items()}
+                        if pinned_review["inputs"] != reviewed_inputs:
+                            raise ActionableToolError("Input pins differ from the pinned review. Restore them or preview again.")
+                        try:
+                            applied = commit_receipted_edit(
+                                root, base, result, editable, excluded, metadata=metadata,
+                                build=build, intent=intent, preserve_alpha=use_alpha or color is not None,
+                            )
+                            return edit_response(applied)
+                        except (ValueError, OSError) as exc:
+                            raise ActionableToolError(str(exc) if isinstance(exc, ValueError) else
+                                                      "Check job storage and retry the identical apply call.") from exc
+                    try:
+                        output, digest, saved_digest, saved_counts = save_verified(
+                            root, base, result, editable, excluded, proposed_digest=proposed_digest,
+                            proposed_counts=counts, preserve_alpha=use_alpha or color is not None,
+                        )
+                    except ExpectedJobError as exc:
+                        raise ActionableToolError(str(exc)) from exc
+                    except OSError as exc:
+                        raise ActionableToolError("Check free space and write access to the configured edit root.") from exc
+                    metadata.update(status="verified", confirmation="caller_attestation", output_path=output,
+                                    output_sha256=digest, output_pixel_sha256=saved_digest, counts=saved_counts,
+                                    changed_pixels_outside=saved_counts["changed_pixels_outside"])
+                return edit_response(metadata, blocks)
+        except ActionableToolError:
+            raise
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            if key is None:
+                raise
+            raise ActionableToolError(f"Unable to complete the preview. {exc}" if isinstance(exc, ValueError)
+                                      else "Inspect job storage and retry the same preview request.") from exc

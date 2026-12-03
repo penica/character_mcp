@@ -1,7 +1,7 @@
 """Public policy projection and fingerprint for the live MCP tool inventory."""
 
 from mcp.types import Tool
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import plan_sha256
 from project_config import ProjectConfig
@@ -27,6 +27,7 @@ class PublicPolicies(TypedDict):
     lifecycle: LifecyclePolicy
     export: ExportPolicy
     asset_mappings_available: bool
+    protected_preview: NotRequired[dict[str, int]]
 
 
 def describe_policies(tools: list[str], config: ProjectConfig | None) -> PublicPolicies:
@@ -54,6 +55,8 @@ def describe_policies(tools: list[str], config: ProjectConfig | None) -> PublicP
             "evidence_bundles_enabled": bundles is not None,
             "generated_markdown_enabled": bool(bundles and bundles.generated_markdown),
         },
+        **({"protected_preview": config.protected_preview.model_dump()}
+           if config and "protected_edit" in tools else {}),
         "asset_mappings_available": bool(config and config.assets and "discover_artifacts" in tools),
     }
 

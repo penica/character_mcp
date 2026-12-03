@@ -16,3 +16,8 @@ No earlier Daisy Back r03 plan was found in the repository task log, indexed han
 8. **Acceptance.** Use a registered disposable HTTPS MCP binding on the integrated build. Run one continuous 1024 × 1536 protected-edit workflow using only MCP, including generation, alignment, normalization, compact masks, recovery of the sealed preview, explicit owner approval, apply, retry, replay, evidence export, project-only recovery and fixture governance. Report build, schemas, guide calls, oracle pins and separate developer/HTTPS verdicts. Count MCP calls, manual geometry, manual path/hash copies, transport failures recovered, and export/verification calls. List any unsupported operations and keep existing validation runs available.
 
 The two P0 gates are independent. Diagnostics build on native geometry and preview recovery. Evidence and governance have independent write scopes. Workflow recovery and the measured acceptance run depend on the callable contracts above.
+
+
+## Gate 6 implementation reference
+
+The [governance guide](../mcp-guides/govern_project.md) covers the typed operations, operator grants, exact byte plans, receipt recovery, and disposable MCP fixture. The project-style fixture draws on the structure and boundaries of Daisy's root and Master instructions, Hard Rules HR-1, HR-4, HR-5 and HR-6, Approval Process, Development Status, Decision Log, and master asset registry. The source documents were read-only and the fixture is synthetic. Integrated HTTPS acceptance remains part of gate 8.

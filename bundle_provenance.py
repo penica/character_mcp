@@ -49,13 +49,13 @@ def _record_edges(provenance):
         yield "verification", "independent-verification", provenance.technical.independent_verification
 
 
-def collect_outputs(config, job_fd, project_fd, bundle):
+def collect_outputs(config, job_fd, project_fd, bundle, dependencies=None):
     """Expand only typed, anchored edges. Keep project files verification-only."""
     namespace = config.evidence_bundles
-    if namespace is None or not namespace.automatic or not GROUPS <= namespace.groups.keys():
+    if bundle.automatic and (namespace is None or not namespace.automatic or not GROUPS <= namespace.groups.keys()):
         raise ValueError("Ask the operator to enable automatic bundles and configure all six groups.")
     if bundle.record_ref is None or bundle.record_ref.root != "job":
-        raise ValueError("Automatic bundles require a pinned job edit record.")
+        raise ValueError("Evidence collection requires a pinned job edit record.")
 
     remaining = MAX_TOTAL_BYTES
     seen_pins = {}
@@ -79,6 +79,10 @@ def collect_outputs(config, job_fd, project_fd, bundle):
         return raw
 
     def add(group, role, ref, prefix):
+        if dependencies is not None:
+            dependencies[(ref.root, ref.path, ref.sha256)] = len(seen_pins[(ref.root, ref.path)][1])
+        if not bundle.automatic:
+            return
         suffix = PurePosixPath(ref.path).suffix.lower()
         member = (group, role, ref.path, ref.sha256)
         if ref.root != "job" or suffix not in {".png", ".json"} or member in seen_members:
@@ -100,6 +104,10 @@ def collect_outputs(config, job_fd, project_fd, bundle):
         prefix = f"v{record.version}-" if depth else ""
         if depth:
             add("records", f"record-{record.version:06d}", ref, "")
+        for bundle_ref in record.provenance.bundle_refs if dependencies is not None else ():
+            index = bundle_ref.index
+            index_data = read(index.root, index.path, index.sha256, MAX_TEXT_BYTES)
+            dependencies[(index.root, index.path, index.sha256)] = len(index_data)
         for group, role, edge in _record_edges(record.provenance):
             if edge.root == "job" and _name_key(edge.path.split("/")[0]) == "edit-records":
                 raise ValueError("Record links must use the pinned predecessor field. Evidence cannot point into edit-records.")
@@ -110,9 +118,13 @@ def collect_outputs(config, job_fd, project_fd, bundle):
         decision = record.provenance.artistic.owner_decision
         if decision:
             read(decision.evidence.root, decision.evidence.path, decision.evidence.sha256, MAX_TEXT_BYTES)
+            if dependencies is not None:
+                add("verification", "owner-decision", decision.evidence, prefix)
         successor = record.provenance.superseded_by
         if successor:
             data = read(successor.root, successor.path, successor.sha256, MAX_MEMBER_BYTES)
+            if dependencies is not None:
+                dependencies[(successor.root, successor.path, successor.sha256)] = len(data)
             if successor.root == "job" and _name_key(successor.path.split("/")[0]) == "edit-records":
                 successor_record = decode_version(data, config, successor.path)
                 if successor_record.record_id == record.record_id:
