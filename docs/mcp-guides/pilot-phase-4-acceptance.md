@@ -601,6 +601,8 @@ TCP, developer harness and deployed MCP evidence separate.
 
 ## Verdicts
 
+See the [completed deployed T01–T20 matrix](../handoffs/pilot-deployed-acceptance.md) for the recorded acceptance run.
+
 Duplicate the matrix for each tested build. Assign PASS only when all
 applicable checks in that row have observed evidence. An expected rejection
 needs both the error and the preserved state. Use FAIL for a discrepancy,
