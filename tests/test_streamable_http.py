@@ -189,7 +189,11 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_default_has_discovery_tools(self):
         async with self.session() as session:
-            self.assertEqual({tool.name for tool in (await session.list_tools()).tools}, DISCOVERY_TOOLS)
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            self.assertEqual(tools.keys(), DISCOVERY_TOOLS)
+            for tool in tools.values():
+                annotations = tool.model_dump(by_alias=True, exclude_none=True)["annotations"]
+                self.assertIs(annotations["readOnlyHint"], True)
 
     async def test_workflow_guide_discovery(self):
         canonical = SERVER.parent / "skills" / SKILL_NAME
@@ -220,6 +224,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result.structured_content["status"], "unavailable")
                     self.assertIsNone(result.structured_content["markdown"])
                     self.assertNotIn(str(SERVER.parent), result.content[0].text)
+
     async def test_t02_t03_t20_bound_inspection(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -576,6 +581,171 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(evidence["inputs"]["result"]["pixel_sha256"], pin)
                 for artifact in [evidence["artifacts"]["comparison"], *evidence["artifacts"]["crops"]]:
                     self.assertEqual(await inspect(artifact["path"], artifact["sha256"]), artifact["pixel_sha256"])
+
+    async def test_bidirectional_feature_coverage(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = Image.new("RGBA", (10, 3), (10, 20, 30, 77))
+            donor = Image.new("RGBA", base.size)
+            for x, pixel in {
+                1: (210, 220, 230, 255), 2: (210, 220, 230, 128),
+                3: (210, 220, 230, 1), 4: (40, 50, 60, 255),
+                5: (210, 220, 230, 255), 6: (210, 220, 230, 255),
+                8: (10, 20, 30, 255),
+            }.items():
+                donor.putpixel((x, 1), pixel)
+            opacity = Image.new("L", base.size, 255)
+            opacity.putpixel((3, 1), 1)
+            for name, image in (("base", base), ("donor", donor), ("opacity", opacity)):
+                image.save(root / f"{name}.png")
+
+            def mask(name, xs):
+                image = Image.new("L", base.size)
+                for x in xs:
+                    image.putpixel((x, 1), 255)
+                image.save(root / f"{name}.png")
+
+            mask("permission", [1, 2, 3, 4, 5, 7, 8])
+            mask("excluded", [5])
+            mask("source", range(1, 9))
+            mask("feature", [1, 2, 3])
+            mask("preserve", [8])
+            args = dict(stage="preview", base_path="base.png", donor_path="donor.png",
+                        donor_blend="alpha", opacity_path="opacity.png", mask_path="permission.png",
+                        exclusions_path="excluded.png", donor_feature_path="feature.png")
+            coverage = dict(source_feature_path="source.png", preserve_feature_path="preserve.png")
+            async with self.session("--edit-root", directory) as session:
+                tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                self.assertEqual(set(tools), ROOT_TOOLS)
+                schema = tools["protected_edit"].input_schema
+                self.assertEqual(schema["properties"]["coverage_threshold"]["default"], 16)
+                protected_edit = tools["protected_edit"].model_dump(by_alias=True, exclude_none=True)
+                self.assertFalse(protected_edit.get("annotations", {}).get("readOnlyHint", False))
+
+                async def call(**overrides):
+                    return await session.call_tool("protected_edit", args | overrides)
+
+                legacy = await call()
+                self.assertFalse(legacy.is_error, legacy)
+                self.assertEqual([block.type for block in legacy.content], ["text", "image"])
+                self.assertNotIn("feature_coverage", legacy.structured_content)
+                self.assertEqual(legacy.structured_content["donor_coverage"], {
+                    "threshold": 16, "available": True, "meaningful_pixels": 2,
+                    "outside_permission": {"pixels": 0, "bbox": None},
+                    "over_exclusions": {"pixels": 0, "bbox": None},
+                })
+
+                explicit_default = await call(coverage_threshold=16)
+                self.assertFalse(explicit_default.is_error, explicit_default)
+                self.assertEqual(explicit_default.structured_content, legacy.structured_content)
+
+                preview = await call(**coverage, include_proposed=True)
+                self.assertFalse(preview.is_error, preview)
+                data = preview.structured_content
+                report = data["feature_coverage"]
+                self.assertEqual(report["version"], 1)
+                self.assertEqual(report["required_clear"], [])
+                self.assertEqual(report["failures"], [])
+                expected = {
+                    "S": (8, 1, 9), "D": (3, 1, 4), "P": (7, 1, 9),
+                    "E": (1, 5, 6), "W": (5, 1, 9), "K": (1, 8, 9),
+                    "effective_permission": (6, 1, 9), "full_weight": (3, 1, 9),
+                    "changed": (3, 1, 5),
+                    "outgoing_outside_permission": (1, 6, 7),
+                    "outgoing_blocked_by_exclusions": (1, 5, 6),
+                    "absent_effective_replacement": (4, 4, 8),
+                    "partial_effective_replacement": (2, 2, 4),
+                    "old_only": (4, 4, 8),
+                    "preservation_intersects_edit": (1, 8, 9),
+                }
+                empty = {"pixels": 0, "bbox": None}
+                self.assertEqual(report["regions"], {
+                    **{name: {"pixels": count, "bbox": [left, 1, right, 2]}
+                       for name, (count, left, right) in expected.items()},
+                    "incoming_outside_effective_permission": empty,
+                    "incoming_over_exclusions": empty,
+                    "preservation_changed": empty,
+                })
+                self.assertEqual(set(report["warnings"]), set(expected) - {
+                    "S", "D", "P", "E", "W", "K", "effective_permission", "full_weight", "changed",
+                })
+                artifact = next(a for a in data["artifacts"] if a["role"] == "coverage_overlay")
+                raw = (root / artifact["path"]).read_bytes()
+                self.assertEqual(sha256(raw).hexdigest(), artifact["sha256"])
+                self.assertEqual(b64decode(preview.content[artifact["content_index"]].data), raw)
+                self.assertEqual(data["coverage_overlay_legend"]["old_only"], "#ff6688")
+                with Image.open(BytesIO(raw)) as overlay:
+                    self.assertEqual(overlay.getpixel((4, 1)), (255, 102, 136, 255))
+
+                # With no explicit D, the legacy threshold infers geometry from alpha.
+                inferred = await call(**coverage, donor_feature_path=None, include_overlay=False)
+                self.assertFalse(inferred.is_error, inferred)
+                regions = inferred.structured_content["feature_coverage"]["regions"]
+                self.assertEqual(regions["incoming_outside_effective_permission"],
+                                 {"pixels": 2, "bbox": [5, 1, 7, 2]})
+                self.assertEqual(regions["incoming_over_exclusions"],
+                                 {"pixels": 1, "bbox": [5, 1, 6, 2]})
+                invalid = await call(required_clear=["unknown"])
+                self.assertTrue(invalid.is_error)
+                invalid = await call(required_clear=["old_only"])
+                self.assertTrue(invalid.is_error)
+
+                strict = ["old_only", "preservation_intersects_edit"]
+                blocked = await call(**coverage, required_clear=strict, include_overlay=False)
+                self.assertFalse(blocked.is_error, blocked)
+                blocked_data = blocked.structured_content
+                self.assertEqual(blocked_data["feature_coverage"]["failures"], strict)
+                self.assertNotIn("artifacts", blocked_data)
+                apply = dict(stage="apply", confirmed=True, review_id=blocked_data["review_id"])
+                failure = await call(**coverage, required_clear=strict, **apply)
+                self.assertTrue(failure.is_error)
+                self.assertIn("Required coverage conditions failed: old_only", failure.content[0].text)
+                for conditions in ([], ["old_only"]):
+                    stale = await call(**coverage, required_clear=conditions, **apply)
+                    self.assertTrue(stale.is_error)
+                    self.assertIn("fresh preview", stale.content[0].text)
+                self.assertEqual(list(root.glob("character-mcp-edit-*")), [])
+
+                clear = ["incoming_outside_effective_permission", "incoming_over_exclusions"]
+                allowed = await call(**coverage, required_clear=clear)
+                self.assertFalse(allowed.is_error, allowed)
+                allowed_data = allowed.structured_content
+                self.assertEqual(allowed_data["feature_coverage"]["failures"], [])
+                apply["review_id"] = allowed_data["review_id"]
+                for name, replacement in (("source", [1, 2, 3]), ("preserve", [7])):
+                    path = root / f"{name}.png"
+                    original = path.read_bytes()
+                    mask(name, replacement)
+                    stale = await call(**coverage, required_clear=clear, **apply)
+                    self.assertTrue(stale.is_error)
+                    self.assertIn("fresh preview", stale.content[0].text)
+                    path.write_bytes(original)
+
+                saved = await call(**coverage, required_clear=clear[::-1], **apply)
+                self.assertFalse(saved.is_error, saved)
+                output = saved.structured_content
+                self.assertEqual(output["proposed_pixel_sha256"], data["proposed_pixel_sha256"])
+                self.assertEqual(output["output_pixel_sha256"], data["proposed_pixel_sha256"])
+                self.assertEqual(output["feature_coverage"], allowed_data["feature_coverage"])
+                self.assertEqual(output["counts"], dict(
+                    changed_rgb_pixels=3, changed_pixels_outside=0,
+                    changed_exclusion_pixels=0, changed_alpha_pixels=0,
+                ))
+                expected_pixels = base.copy()
+                expected_pixels.putpixel((1, 1), (210, 220, 230, 77))
+                expected_pixels.putpixel((2, 1), (110, 120, 130, 77))
+                expected_pixels.putpixel((4, 1), (40, 50, 60, 77))
+                path = root / output["output_path"]
+                self.assertEqual(sha256(path.read_bytes()).hexdigest(), output["output_sha256"])
+                with Image.open(path) as decoded:
+                    self.assertEqual(decoded.tobytes(), expected_pixels.tobytes())
+
+                legacy_apply = await call(stage="apply", confirmed=True,
+                                          review_id=legacy.structured_content["review_id"])
+                self.assertFalse(legacy_apply.is_error, legacy_apply)
+                self.assertNotIn("feature_coverage", legacy_apply.structured_content)
+                self.assertEqual(legacy_apply.structured_content["output_pixel_sha256"],
+                                 output["output_pixel_sha256"])
 
     async def test_artifact_packets(self):
         with TemporaryDirectory() as directory:

@@ -51,3 +51,9 @@ After owner approval, copy the exact preview `review_id` and reuse its edit argu
 ```
 
 Retain the preview's `donor_coverage` with the apply response's `output_path`, `output_sha256`, and `changed_pixels_outside`. To review containment separately, pass the original `base_path`, the verified `output_path` as `result_path`, and the effective `mask_path` to `review_images`.
+
+## Check outgoing feature coverage
+
+On donor edits, pass a native binary `source_feature_path` to measure the original feature and optional `preserve_feature_path` to identify deliberate preservation. Pass an explicit `donor_feature_path` when donor alpha includes background. During preview, show the `coverage_overlay` artifact with `coverage_overlay_legend` and inspect `feature_coverage.regions.old_only` for original feature geometry outside the donor and deliberate-preservation masks. Use exclusions for write protection. Look at the exact proposed composite to evaluate the pixels.
+
+Coverage warnings are advisory by default. To require a clear region, include its name in `required_clear`, such as `["old_only"]`, before review. Resolve any `feature_coverage.failures` before applying and obtain approval of the fresh preview. Repeat the same selection and inputs on apply. Use `get_tool_guide` for `protected_edit` to get all condition names and region formulas.

@@ -53,8 +53,13 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Integrated T01, T02, T03, T08, T12 and T20 developer and local MCP checks cover bound discovery, valid schemas, read-only inspection, native crop pixels, stale confirmation, exact apply, and review readback. Deployed MCP remains NOT RUN. The loopback check used disposable ports because 8876 was occupied. GitHub Actions already runs the full suite.
   - Full suite on released MCP SDK 2.3.0 and upstream pin `77001c96f9507be0f4d009b83210a384a5e08bda` ran 163 tests each with 162 passing and one SDK-specific skip on each. The pin exercised SEP-2640 with the expanded bound inventory. Ruff and both Git whitespace checks passed.
   - Next, compare deployed declarations and run the applicable acceptance rows on an isolated deployed binding.
-- `[]` P0 · Measure incoming and outgoing feature coverage.
-  - Start after the exact-preview contract is stable.
+- `[x]` P0 · Measure incoming and outgoing feature coverage.
+  - Started from exact-preview commit `36e317e`. Read issue #33 and scoped implementation to Phase 2 item 4.
+  - Added version 1 feature regions, strict conditions bound to reviewed inputs, and a native diagnostic overlay. Preserved the legacy incoming report and exact-preview composition.
+  - Finishing notes: T04, T05, applicable T12 and T20 passed over actual local Streamable HTTP. Ruff and the full suite passed with 153 tests run and one Skills SDK skip. Deployed MCP remains NOT RUN. See the [fixture, MCP calls, and region handoff](docs/handoffs/bidirectional-feature-coverage.md).
+  - Lesson learned: A pixel on an old-only silhouette can receive full blend weight and change to donor background. Keep restoration geometry separate from blend and readback evidence.
+  - Integrated source commit `9ba3117` onto Phase 1 `a27011e`. Preserved coordinate and shared pixel-evidence checks and verified both discovery annotations through TCP MCP. Released SDK 2.3.0 and upstream pin `77001c96f9507be0f4d009b83210a384a5e08bda` each ran 164 tests with one SDK-specific skip. The final focused coverage regression passed on both SDKs.
+  - Downstream branches should use the combined integration base and the [donor and downstream handoff](docs/handoffs/bidirectional-feature-coverage.md#donor-preparation-and-downstream-integration). Prepared donor inputs and deployed acceptance remain open.
 - `[]` P0 · Prepare donors and restore older silhouettes.
   - Start after the coverage regions and matte semantics are specified.
 - `[]` P1 · Refine existing edit masks and add inward feathering.
