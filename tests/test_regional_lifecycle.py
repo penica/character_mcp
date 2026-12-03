@@ -139,6 +139,7 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
             config["candidate_dirs"].append(f"{BODY}/Candidates")
             config["validation"]["release_roots"].append(BODY)
             registry = fixture["registry"]["path"]
+            config["registry_paths"] = [registry, fixture["status"]["path"]]
             body = fixture["body"]
             config["governance"]["targets"]["record_release_transition"] = [registry]
             config["governance"]["release_registries"] = {registry: [
@@ -158,6 +159,14 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
                     await session.initialize()
                     ctx = await self.call(session, "get_context", {"detail": "full"})
                     self.assertEqual(ctx["policies"]["lifecycle"]["authorized_release_roots"], [REGION, BODY])
+                    self.assertTrue(ctx["capabilities"]["discovery"]["scopes"]["registry"]["available"])
+                    page = await self.call(session, "discover_artifacts", {"scope": "registry", "limit": 1})
+                    self.assertEqual(page["entries"][0]["sha256"], fixture["registry"]["sha256"])
+                    next_page = await self.call(session, "discover_artifacts", {
+                        "scope": "registry", "offset": page["next_offset"],
+                    })
+                    self.assertEqual(next_page["entries"][0]["path"], fixture["status"]["path"])
+                    self.assertIsNone(next_page["next_offset"])
                     await self.validate(session, BODY)
                     blocked = await self.call(session, "govern_project", {
                         **fixture["selector"], "expected_before_sha256": fixture["registry"]["sha256"],

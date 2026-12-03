@@ -44,6 +44,7 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
         "qc": bool(config and config.qc_dirs),
         "job": has_job_root,
         "asset": bool(config and config.assets),
+        "registry": bool(config and config.registry_paths),
     }
     discover["scopes"] = {
         scope: {
