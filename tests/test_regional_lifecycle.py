@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops
 
 from lifecycle_validation_fixture import ASSET_PREFIX, TURNAROUND, _row
 from regional_generation import png_bytes
