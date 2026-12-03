@@ -13,6 +13,7 @@ from comfy_generation import (
 )
 from discovery_capabilities import describe_capabilities
 from discovery_policies import PublicPolicies, describe_policies, tool_schema_sha256
+from flux_text_to_image import describe_recipe
 from project_config import ProjectConfig
 from skill_catalog import SKILL_FILES, SKILL_NAME, read_packaged_file
 
@@ -86,6 +87,13 @@ class Workflow(TypedDict):
     optional_inputs: list[str]
     defaults: dict[str, int | str]
     limits: dict[str, int]
+    recipe_version: NotRequired[str]
+    template_sha256: NotRequired[str]
+    output_format: NotRequired[Literal["PNG"]]
+    dependency_codes: NotRequired[list[str]]
+    node_classes: NotRequired[list[str]]
+    model_files: NotRequired[dict[str, str]]
+    validation_evidence: NotRequired[dict[str, str]]
 
 
 class Guide(TypedDict):
@@ -361,6 +369,7 @@ def register_discovery(
                     "required_inputs": ["action", "submission_key", "workflow_id", "target_path"],
                     "optional_inputs": [], "defaults": {}, "limits": {"output_bytes": PNG_LIMIT},
                 }} if "r03_fixture" in enabled_workflows else {}),
+                **({"text_to_image": describe_recipe()} if "text_to_image" in enabled_workflows else {}),
                 "qwen_reference": {
                     "enabled": qwen_enabled,
                     "runtime_state": "unchecked" if qwen_enabled else "not_applicable",

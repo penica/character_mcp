@@ -37,7 +37,7 @@ from workflow_resume import register_resume_workflow
 
 
 def create_server(
-    edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False,
+    edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False, enable_text_to_image=False,
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
     serve_skills=False, r02_validation=False, r03_validation=False, lifecycle_validation=False,
@@ -60,6 +60,8 @@ def create_server(
         raise ValueError("--project-config requires --edit-root")
     if enable_qwen_reference and (edit_root is None or comfy_url is None):
         raise ValueError("--enable-qwen-reference requires --edit-root and --comfy-url")
+    if enable_text_to_image and (edit_root is None or comfy_url is None):
+        raise ValueError("--enable-text-to-image requires --edit-root and --comfy-url")
     if comfy_url is not None and edit_root is None:
         raise ValueError("--comfy-url requires --edit-root")
     if serve_skills:
@@ -99,6 +101,8 @@ def create_server(
     workflows = [] if comfy_url is None else ["solid_color"]
     if enable_qwen_reference:
         workflows.append("qwen_reference")
+    if enable_text_to_image:
+        workflows.append("text_to_image")
     if r03_validation and comfy_url:
         workflows.append("r03_fixture")
     register_discovery(
@@ -121,6 +125,8 @@ def create_server(
     if comfy_url is not None:
         try:
             options = {"enable_qwen_reference": True} if enable_qwen_reference else {}
+            if enable_text_to_image:
+                options["enable_text_to_image"] = True
             if r03_validation:
                 options["enable_r03_fixture"] = True
             register_comfy(mcp, root, comfy_url, **options)
@@ -152,6 +158,10 @@ if __name__ == "__main__":
         "--enable-qwen-reference", action="store_true",
         help="Enable the Qwen reference workflow (requires --edit-root and --comfy-url)",
     )
+    parser.add_argument(
+        "--enable-text-to-image", action="store_true",
+        help="Enable FLUX.2 Klein text-to-image (requires --edit-root and --comfy-url)",
+    )
     parser.add_argument("--serve-skills", action="store_true", help="Serve the bundled skill via SEP-2640")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
@@ -160,6 +170,7 @@ if __name__ == "__main__":
         mcp = create_server(
             args.edit_root, project_config=args.project_config,
             comfy_url=args.comfy_url, enable_qwen_reference=args.enable_qwen_reference,
+            enable_text_to_image=args.enable_text_to_image,
             server_version=args.server_version, validation_url=args.validation_url,
             serve_skills=args.serve_skills,
         )

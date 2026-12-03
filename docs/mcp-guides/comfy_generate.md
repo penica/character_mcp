@@ -30,6 +30,47 @@ For `qwen_reference`, supply `target_path`, exactly two ordered `reference_paths
 }
 ```
 
+## FLUX.2 Klein text-to-image
+
+Use `text_to_image` to generate one raw PNG from a positive prompt on local ComfyUI. The operator enables the recipe on a job endpoint with an idle, authorized backend.
+
+```bash
+python server.py --edit-root /path/to/disposable-job \
+  --comfy-url http://127.0.0.1:8188 --enable-text-to-image
+```
+
+Check `get_context({"detail":"full"})` for `workflows.text_to_image`. It lists the bundled recipe version, graph template pin, required nodes, exact model filenames, defaults, limits and qualification evidence. The recipe is `flux2_klein_9b_v1`. Its graph uses the 9B base FP8 model, the Qwen 3 8B FP8mixed text encoder, and the full-encoder small-decoder VAE. Euler, Flux2Scheduler, CFG 5, empty negative conditioning, and batch size 1 are fixed. The submission checks the current node registry and exact weight selectors. It records the backend-reported version and devices. Selector resolution establishes availability. A completed job additionally verifies backend history for the submitted graph and checks the raw PNG's format and dimensions.
+
+```json
+{
+  "action": "submit",
+  "submission_key": "df7f500a-937b-4393-9c95-abf2c51a37fc",
+  "workflow_id": "text_to_image",
+  "prompt": "A teal ceramic cube on a neutral tabletop",
+  "width": 512,
+  "height": 512,
+  "steps": 12,
+  "seed": 42
+}
+```
+
+Generate a fresh UUID for each new request. Width and height must each be integers from 256 through 1024 in multiples of 16. Both default to 512. Steps must be an integer from 1 through 20 and defaults to 12. Seed is an unsigned 64-bit integer and defaults to 0. The nonblank prompt may contain up to 8192 UTF-8 bytes. The tool accepts only these recipe settings. The job output is a single RGB or RGBA PNG of at most 32 MiB.
+
+```json
+{
+  "action": "status",
+  "submission_key": "df7f500a-937b-4393-9c95-abf2c51a37fc"
+}
+```
+
+On `dependency_error`, ask the operator to resolve the named `node_missing`, `model_missing` or `incompatible_runtime` blocker, then retry with the same UUID and settings. A busy queue or a preflight connectivity error can also be retried with that UUID. Character MCP writes the graph and backend prompt UUID to `character-mcp-comfy-<uuid>/job.json` before calling ComfyUI. If the prompt response is lost, poll by submission key. The server can recover matching history by the saved prompt UUID even after an MCP restart. An identical submit also checks that history and never issues a second POST. If history stays absent, inspect the backend queue and history for the recorded prompt UUID before authorizing a fresh request. A terminal `failed_validation` requires operator inspection of the backend. An `output_error` can be polled again after the reported history or output problem is resolved.
+
+On `completed`, keep the job record and the original bytes at `outputs[0].path`. Verify the PNG with `outputs[0].sha256` and use the receipt verification call below to check its graph and raw file pin. The record includes `recipe_version`, `template_sha256`, `graph_sha256`, backend evidence, normalized settings and the graph sent to ComfyUI. Retain the job root when changing server flags so status still works. A completed result is a raw candidate. For placement on an existing approved image, use the [protected edit workflow](protected_edit.md) and its owner-reviewed preview. Artistic and production approval are separate decisions. The supplied graph passed a simulated MCP run and one serialized disposable run on ComfyUI 0.47.0 with Intel Arc Pro B70. The local run used 256 × 256, six steps and seed 870. The saved RGB PNG hash and same-key retry were verified. This is recipe evidence for that runtime. Discovery continues to report each deployment as unchecked until it runs a job.
+
+The recipe comes from Daisy's preserved `08_ComfyUI/Workflows/Original_Templates/3d013ab8b5ea02fd/image_flux2_text_to_image_9b.api.json` (source SHA-256 `3d013ab8b5ea02fd1eb09cad1106b6c4b836db0908f06ee5951b120bc639a56e`). The bundled template removes editor metadata and sample prompt text. Submission binds the prompt, dimensions, steps, seed and job output prefix. It encodes CFG as a JSON float to match ComfyUI's validated history.
+
+## Status and receipt verification
+
 Poll with the returned key, omitting generation options and workflow selection (explicit default `solid_color` is accepted even when looking up a Qwen job). For Qwen use `${qwen.submission_key}` in place of the solid key.
 
 <!-- example: solid_status comfy_generate -->
@@ -40,7 +81,7 @@ Poll with the returned key, omitting generation options and workflow selection (
 }
 ```
 
-Read `structuredContent` or the matching JSON text block. Use `status` and `recovery` when present. A recorded job supplies `record_path`, normalized `settings`, `seed`, and `inputs` with each snapshot's file hash and role. A pending prompt has `status: "submitted"` and a `prompt_id`. On completion, `outputs[0].path` and `outputs[0].sha256` pin the retained raw PNG, and `graph` identifies the submitted graph. A status call may download and retain that output. There is no inline image block. Use the path as `align_reference.source_path` when placing a crop, and trace the raw, aligned and protected result hashes separately. Downloads are byte-exact. Size is verified for solid_color. Inspect Qwen output dimensions before selecting placement geometry.
+Read `structuredContent` or the matching JSON text block. Use `status` and `recovery` when present. A recorded job supplies `record_path`, normalized `settings`, `seed`, and `inputs` with each snapshot's file hash and role. A pending prompt has `status: "submitted"` and a `prompt_id`. On completion, `outputs[0].path` and `outputs[0].sha256` pin the retained raw PNG, and `graph` identifies the submitted graph. A status call may download and retain that output. There is no inline image block. Use the path as `align_reference.source_path` when placing a crop, and trace the raw, aligned and protected result hashes separately. Downloads are byte-exact. Size is verified for `solid_color` and `text_to_image`. Inspect Qwen output dimensions before selecting placement geometry.
 
 Retry busy queue or submit-time connectivity failures with the same key and arguments. During an upload interruption, retry submit with the same key, settings and PNG bytes. Poll for submitted jobs, including recoverable lookup or output errors. An ambiguous prompt submission is durable and never resubmitted with the same key. Inspect ComfyUI queue and history before authorizing a new UUID. Unknown means the job key has no local record. Failed means ComfyUI reported a terminal execution error. An identical completed submit or status reuses the recorded job. A Qwen submit retry checks original input pins even after completion, while status uses the record.
 
