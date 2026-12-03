@@ -39,12 +39,14 @@ def create_server(
     edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False,
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
-    serve_skills=False, r02_validation=False, r03_validation=False,
+    serve_skills=False, r02_validation=False, r03_validation=False, lifecycle_validation=False,
 ):
     if environment not in {"production", "validation"}:
         raise ValueError("environment must be production or validation")
     if r03_validation and (environment != "validation" or project_config is None):
         raise ValueError("r03_validation requires a disposable validation binding")
+    if lifecycle_validation and (environment != "validation" or project_config is None):
+        raise ValueError("lifecycle_validation requires a disposable validation binding")
     if validation_url is not None and bootstrap_url is not None and validation_url != bootstrap_url:
         raise ValueError("validation_url and bootstrap_url must designate the same entry point")
     entry_url = public_endpoint(
@@ -102,6 +104,7 @@ def create_server(
         mcp, config=config, has_job_root=edit_root is not None, workflows=workflows,
         server_version=server_version, environment=environment, validation_url=entry_url,
         lifecycle_project_root=lifecycle_project_root, r02_validation=r02_validation, r03_validation=r03_validation,
+        lifecycle_validation=lifecycle_validation,
     )
     if edit_root is None:
         return mcp

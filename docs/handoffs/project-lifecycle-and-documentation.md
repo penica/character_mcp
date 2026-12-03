@@ -387,3 +387,14 @@ Native strip coordinates and member pins come from the verified review packet.
 Governance accepts the pinned release approval's scope and preserves the
 inline approval contract for older callers. Gate 5 visual review and gate 6
 fresh-client acceptance and completion reporting remain open.
+
+## Gate 6 disposable fixture handoff
+
+The opt-in `validation_server.py --fixture-mode lifecycle` provisions an
+eight-member supersession and a separate three-member first release.
+The fresh-client guide loads from compact discovery and leads through the
+exact review and authorization checkpoint. The developer harness covers
+fresh sessions on both sides of that checkpoint with labeled synthetic
+consent and verifies current and archived native panels by exact crop
+digests. Deployed and separately operated acceptance remain pending.
+[Operator setup and verification matrix](lifecycle-validation-acceptance.md)

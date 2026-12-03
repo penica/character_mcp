@@ -13,6 +13,7 @@
 | [Asset lifecycle](handoffs/asset-lifecycle.md) | Milestone 1 packet contract and milestone 2 manifest transaction | In progress |
 | [Project files and protected image jobs](handoffs/project-job-files.md) | Operator job binding, staging, export, crop placement and revision preparation | Implementation verified |
 | [Fresh-client MCP acceptance](handoffs/fresh-client-acceptance.md) | Context discovery, public contracts, validation fixtures and deployed acceptance | In progress |
+| [Project lifecycle acceptance](handoffs/lifecycle-validation-acceptance.md) | Gate 6 bootstrap, verification matrix and independent client procedure | Developer verification complete |
 | [Production protected-edit pilot follow-up](handoffs/production-pilot-improvements.md) | Pilot evidence map, phased implementation, and T01–T20 acceptance gates | Planned |
 | [Pilot deployed acceptance](handoffs/pilot-deployed-acceptance.md) | Public HTTPS evidence, 21 callable tools, and verified owner-approved outcomes | Complete |
 | [Daisy r02 tooling follow-up](handoffs/daisy-back-r02-tooling.md) | Color, selection, receipts, and independent MCP acceptance | In progress |

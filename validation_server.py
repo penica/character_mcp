@@ -31,6 +31,7 @@ from file_inspection import (
     MAX_BYTES, MAX_SAMPLES, MAX_TEXT_BYTES, PREVIEW_SIDE,
     check_png, inspection_result, pixel_samples, png_bytes,
 )
+from lifecycle_validation_fixture import provision_lifecycle_fixture
 from project_config import load_project_config
 from r02_validation_fixture import provision_r02_fixture
 from r03_validation_fixture import provision_r03_fixture
@@ -147,12 +148,14 @@ def create_validation_app(
     """Serve a bootstrap and at most max_runs persistent, independently bound MCP endpoints."""
     if not ROUTE_PREFIX.fullmatch(route_prefix):
         raise ValueError("Choose a slash-prefixed route with alphanumeric, hyphen or underscore segments.")
-    if fixture_mode not in {"default", "r02", "r03"}:
-        raise ValueError("Choose fixture mode default, r02, or r03.")
+    if fixture_mode not in {"default", "r02", "r03", "lifecycle"}:
+        raise ValueError("Choose fixture mode default, r02, r03, or lifecycle.")
     bootstrap_path = route_prefix + "/mcp"
     run_path = route_prefix + "/runs/{run_id}/mcp"
     if not 1 <= max_runs <= MAX_RUNS:
         raise ValueError(f"Choose max_runs between 1 and {MAX_RUNS}.")
+    if fixture_mode == "lifecycle" and comfy_url is not None:
+        raise ValueError("Lifecycle fixtures are self-contained and do not use ComfyUI.")
     if enable_qwen_reference and comfy_url is None:
         raise ValueError("Enabling Qwen requires a configured ComfyUI URL.")
     if comfy_url is not None:
@@ -184,9 +187,9 @@ def create_validation_app(
             raise ValueError("Choose storage dedicated to the configured fixture mode.")
         mcp = create_server(
             job, project_config=config, comfy_url=comfy_url, enable_qwen_reference=enable_qwen_reference,
-            server_version=server_version, environment="validation", lifecycle_project_root=True,
+            server_version=server_version, environment="validation", lifecycle_project_root=fixture_mode != "lifecycle",
             validation_url=origin + bootstrap_path, r02_validation=fixture_mode == "r02",
-            r03_validation=fixture_mode == "r03",
+            r03_validation=fixture_mode == "r03", lifecycle_validation=fixture_mode == "lifecycle",
         )
         _register_fixture_tools(mcp, fixture, binding)
         return transport(mcp, run_path.format(run_id=run_id))
@@ -224,6 +227,8 @@ def create_validation_app(
                         provision_r02_fixture(staging, final, run_id)
                     elif fixture_mode == "r03":
                         provision_r03_fixture(staging, final, run_id)
+                    elif fixture_mode == "lifecycle":
+                        provision_lifecycle_fixture(staging, final, run_id)
                     else:
                         provision_fixture(staging, final, run_id, include_external_overview=True)
                     staging.rename(final)
@@ -238,7 +243,11 @@ def create_validation_app(
                     apps[run_id] = app
                 except (OSError, ValueError) as exc:
                     raise ToolError("Ask the operator to check validation storage and configuration.") from exc
-        return {"run_id": run_id, "endpoint": origin + run_path.format(run_id=run_id), "first_call": FIRST_CALL}
+        first_call = (
+            {"name": "get_context", "arguments": {"detail": "compact"}}
+            if fixture_mode == "lifecycle" else FIRST_CALL
+        )
+        return {"run_id": run_id, "endpoint": origin + run_path.format(run_id=run_id), "first_call": first_call}
 
     boot_app = transport(bootstrap, bootstrap_path)
 
@@ -294,7 +303,7 @@ def main():
     parser.add_argument("--public-origin", help="Origin published in validation endpoint URLs")
     parser.add_argument("--route-prefix", default=DEFAULT_ROUTE_PREFIX, help="Path prefix for bootstrap and run URLs")
     parser.add_argument(
-        "--fixture-mode", choices=["default", "r02", "r03"], default="default",
+        "--fixture-mode", choices=["default", "r02", "r03", "lifecycle"], default="default",
         help="Synthetic dataset to provision in this instance's dedicated storage",
     )
     parser.add_argument("--max-runs", type=int, default=16)

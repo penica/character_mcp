@@ -4,6 +4,7 @@ import asyncio
 from builtins import ExceptionGroup
 from base64 import b64decode
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 from hashlib import sha256
 from inspect import signature
 from io import BytesIO
@@ -109,6 +110,227 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
         run = await self.call(client, BOOTSTRAP_PATH, bootstrap, "open_validation_run")
         path = urlsplit(run["endpoint"]).path
         return run, path, await self.connect(client, path)
+
+    async def test_lifecycle_fresh_client_stops_and_resumes_with_fixture_consent(self):
+        prepared = {}
+        sheets = {}
+        async with self.transport(fixture_mode="lifecycle") as client:
+            run, path, headers = await self.open_run(client)
+            call = partial(self.call, client, path, headers)
+            first = run["first_call"]
+            compact = await call(first["name"], first["arguments"])
+            full = await call("get_context")
+            self.assertEqual(full["binding"], compact["binding"])
+            self.assertEqual(full["binding"]["environment"], "validation")
+            self.assertEqual(compact["path_bases"]["prepare_approval_set"], "job_root")
+            self.assertEqual(compact["path_bases"]["prepare_approval_set.with_project_id"], "project_root")
+            self.assertEqual(compact["generation_workflows"], {})
+            for selector in ("lifecycle_validation", "get_fixture_manifest", "inspect_fixture_file"):
+                guide = full["guide_calls"][selector]
+                self.assertEqual((await call(guide["name"], guide["arguments"]))["status"], "available")
+            self.assertEqual(compact["first_call"], full["guide_calls"]["lifecycle_validation"])
+            fixture = await call("get_fixture_manifest")
+            self.assertEqual(fixture["fixture_mode"], "lifecycle")
+            self.assertEqual(fixture["run_id"], run["run_id"])
+
+            for key, count, panels in (("turnaround", 8, 7), ("kit", 3, 2)):
+                dataset = fixture["sets"][key]
+                review = dataset["review"]
+                selector = {field: review[field] for field in ("project_id", "release_root")}
+                grants = full["policies"]["lifecycle"]["external_release_derivatives"][review["release_root"]]
+                self.assertEqual(grants[dataset["expected_native_overview"]["path"]],
+                                 dataset["expected_native_overview"]["sha256"])
+                staged = await call("stage_project_inputs", dataset["stage"])
+                staged = await call("stage_project_inputs", staged["write_arguments"])
+                self.assertTrue(staged["byte_exact"])
+                paths = {item["role"]: item["job_path"] for item in staged["inputs"]}
+                sheets[key] = []
+                for group in dataset["review_sheet_groups"]:
+                    result = await call("review_images", {
+                        "base_path": paths[group[0]], "result_path": paths[group[-1]], "layout": "grid",
+                        "panels": [{"label": member, "path": paths[member]} for member in group],
+                        "image_output": "panels",
+                    }, raw=True)
+                    self.assertTrue(any(block["type"] == "image" for block in result["content"]))
+                    sheet = result["structuredContent"]["artifacts"]["panels"]
+                    self.assertEqual([panel["label"] for panel in sheet["panels"]], group)
+                    sheets[key].append(sheet)
+                sheet_pins = {sheet["sha256"] for sheet in sheets[key]}
+                self.assertEqual(len(sheet_pins), len(dataset["review_sheet_groups"]))
+
+                await call("prepare_approval_set", {**review, "release_version": "v2"}, error=True)
+                for selection in (review["selection"][:-1], [*review["selection"], review["selection"][0]]):
+                    await call("prepare_approval_set", {**review, "selection": selection}, error=True)
+                plan = await call("prepare_approval_set", review)
+                sealed = await call("prepare_approval_set", plan["write_arguments"])
+                self.assertEqual(sealed["state"], "completed")
+                native = sealed["manifest"]["native_overview"]
+                self.assertEqual(len(native["panels"]), panels)
+                self.assertEqual(len(sealed["manifest"]["members"]), count)
+                self.assertEqual(native["sha256"], dataset["expected_native_overview"]["sha256"])
+                self.assertNotIn(native["sha256"], sheet_pins)
+                self.assertNotEqual(sealed["manifest"]["overview"]["sha256"], native["sha256"])
+                if key == "turnaround":
+                    self.assertEqual({row["source_revision"] for row in review["selection"]}, {"r01", "r02", "r03"})
+                    self.assertEqual(sum(row["carry_forward"] for row in review["selection"]), 2)
+                discovery = {field: review[field] for field in (*selector, "candidates_path", "release_version")}
+                listed = await call("discover_project_reviews", discovery)
+                self.assertEqual([entry["selection_id"] for entry in listed["reviews"]], [sealed["selection_id"]])
+                exact = await call("discover_project_reviews", {
+                    **discovery, "selection_id": sealed["selection_id"],
+                    "expected_review_manifest_sha256": sealed["review_manifest_sha256"],
+                })
+                self.assertEqual(exact["reviews"][0]["manifest"], sealed["manifest"])
+                publication = {
+                    "review_manifest_path": sealed["review_manifest_path"],
+                    "review_manifest_sha256": sealed["review_manifest_sha256"],
+                    "release_version": review["release_version"], "publication_kind": dataset["publication_kind"],
+                    "expected_current_manifest_sha256": exact["active_manifest_sha256"],
+                    "derived_files": [{"review_path": native["path"], "sha256": native["sha256"],
+                                       "published_path": dataset["expected_native_overview"]["path"],
+                                       "role": "native overview"}],
+                }
+                request = {**selector, "publication": publication}
+                intent = await call("plan_publication_intent", request)
+                await call("publish_approved_set", {**selector, **publication, "execution": "write"}, error=True)
+                self.assertEqual((await call("get_project_owner_decision", {
+                    **selector, "request_id": "gate6-test",
+                }))["state"], "not_found")
+                self.assertEqual(exact["active_manifest_sha256"], review["expected_current_manifest_sha256"])
+                prepared[key] = (request, intent)
+
+            other, other_path, other_headers = await self.open_run(client)
+            self.assertNotEqual(other["run_id"], run["run_id"])
+            await self.call(client, other_path, other_headers, "plan_publication_intent",
+                            prepared["turnaround"][0], error=True)
+
+        completed = {}
+        # Restart the bootstrap and initialize a new MCP session for the same run.
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            ids = {field: full["binding"][field] for field in ("project_id", "job_id")}
+            for key, (request, intent) in prepared.items():
+                dataset = fixture["sets"][key]
+                selector = {field: request[field] for field in ("project_id", "release_root")}
+                self.assertEqual(await call("plan_publication_intent", request), intent)
+                decision_args = {
+                    **request, "publication_intent_sha256": intent["publication_intent_sha256"],
+                    "request_id": "gate6-test", "attestation": {
+                        "mode": "caller_attested", "decision": "approve", "scope": "release_and_derivatives",
+                        "owner": "Synthetic developer fixture", "date": "2026-01-03",
+                        "instruction": "Synthetic consent for this disposable developer test and its exact intent.",
+                    },
+                }
+                decision = await call("record_project_owner_decision", decision_args)
+                self.assertEqual(await call("record_project_owner_decision", decision_args), decision)
+                self.assertEqual((await call("get_project_owner_decision", {
+                    **selector, "request_id": decision_args["request_id"],
+                }))["decision_ref"], decision["decision_ref"])
+                publication = {**selector, **request["publication"], "decision_ref": decision["decision_ref"]}
+                await call("publish_approved_set", {**publication, "derived_files": []}, error=True)
+                plan = await call("publish_approved_set", publication)
+                self.assertEqual(plan["publication_review"], intent["publication_intent"])
+                result = await call("publish_approved_set", plan["write_arguments"])
+                self.assertEqual(await call("publish_approved_set", plan["write_arguments"]), result)
+                manifest = {"path": result["manifest_path"], "sha256": result["new_manifest_sha256"]}
+
+                async def govern(pin, **fields):
+                    plan = await call("govern_project", {
+                        **ids, "expected_before_sha256": pin["sha256"],
+                        "operation": {"target": pin["path"], **fields},
+                    })
+                    self.assertEqual(plan["status"], "planned")
+                    result = await call("govern_project", plan["write_arguments"])
+                    self.assertEqual(result["status"], "verified")
+                    self.assertEqual(await call("govern_project", plan["write_arguments"]), result)
+                    return result["readback"]
+
+                denied = await call("govern_project", {
+                    **ids, "expected_before_sha256": dataset["status"]["sha256"],
+                    "operation": {"target": dataset["status"]["path"], "kind": "update_markdown_section",
+                                  "heading": "Independent validation", "body": "Unauthorized section."},
+                })
+                self.assertEqual(denied["status"], "blocked")
+                status = await govern(dataset["status"], kind="update_markdown_section", heading="Publication",
+                                      body=f"Fixture published {publication['release_version']}.")
+                registry = dataset["registry"]
+                for transition in dataset["registry_transitions"]:
+                    registry = await govern(registry, kind="record_release_transition", manifest=manifest, **transition)
+                validation = await call("validate_project", dataset["validation"])
+                self.assertEqual(validation["status"], "pass")
+                self.assertEqual(validation["checks"]["release_panels"]["checked"],
+                                 1 + len(dataset["expected_native_overview"]["panels"]))
+                completed[key] = (manifest, status, registry, validation["evidence"], decision["decision_ref"])
+
+            # Independent readback gets a new MCP session and reads actual bytes.
+            read = partial(self.call, client, path, await self.connect(client, path))
+            for key, (manifest, status, registry, report, decision_ref) in completed.items():
+                dataset = fixture["sets"][key]
+
+                async def inspect(pin, root="project", **options):
+                    result = await read("inspect_file", {"root": root, "path": pin["path"],
+                                                         "expected_sha256": pin["sha256"], "preview": bool(options), **options})
+                    self.assertEqual(result["sha256"], pin["sha256"])
+                    return result
+
+                for sheet in sheets[key]:
+                    await inspect(sheet, "job")
+                active = (await inspect(manifest))["json"]
+                decision = await read("get_project_owner_decision", {
+                    "project_id": ids["project_id"], "release_root": active["release_root"],
+                    "request_id": decision_ref["request_id"],
+                })
+                self.assertEqual(decision["decision_ref"], decision_ref)
+                self.assertEqual(active["decision_ref"], decision_ref)
+                self.assertEqual(active["release_version"], dataset["review"]["release_version"])
+                self.assertEqual(len(active["members"]), len(dataset["registry_transitions"]))
+                rows = (await inspect(registry))["json"]
+                self.assertIn({"unrelated": "preserve"}, rows)
+                by_id = {row["asset_id"]: row for row in rows if "asset_id" in row}
+                for transition in dataset["registry_transitions"]:
+                    member = transition["member"]
+                    await inspect(member["artifact"])
+                    self.assertEqual(by_id[member["asset_id"]]["relative_path"], member["artifact"]["path"])
+                    if previous := transition.get("previous"):
+                        self.assertEqual(by_id[previous["asset_id"]]["superseded_by"], member["asset_id"])
+                markdown = (await inspect(status))["markdown"]
+                self.assertIn("Fixture published", markdown)
+                self.assertIn("## Independent validation\n\nPending.", markdown)
+
+                async def compare_panels(strip, member_pins, panels):
+                    for panel in panels:
+                        crop = await inspect(strip, crop=panel["box_xyxy"])
+                        member = await inspect(member_pins[panel["member_id"]])
+                        self.assertEqual(crop["preview"]["pixel_sha256"], member["image"]["pixel_sha256"])
+
+                member_pins = {member["member_id"]: transition["member"]["artifact"]
+                               for member, transition in zip(active["members"], dataset["registry_transitions"],
+                                                             strict=True)}
+                strip = dataset["expected_native_overview"]
+                await compare_panels(strip, member_pins, strip["panels"])
+                self.assertEqual((await inspect(report, "job"))["json"]["status"], "pass")
+                self.assertEqual((await read("validate_project", {**dataset["validation"],
+                                                                 "persist": False}))["status"], "pass")
+                if archive := active["supersedes"]:
+                    self.assertEqual(key, "turnaround")
+                    self.assertEqual(len(archive["archived_files"]), 9)
+                    self.assertEqual(archive["archived_manifest_sha256"], dataset["prior_manifest"]["sha256"])
+                    old = (await inspect({"path": archive["archived_manifest_path"],
+                                          "sha256": archive["archived_manifest_sha256"]}))["json"]
+                    for old_path, archived in archive["archived_files"].items():
+                        await inspect({"path": archived["archived_path"], "sha256": archived["sha256"]})
+                        await read("inspect_fixture_file", {"root": "project", "path": old_path}, error=True)
+
+                    def archived_pin(path):
+                        entry = archive["archived_files"][path]
+                        return {"path": entry["archived_path"], "sha256": entry["sha256"]}
+
+                    old_members = {row["member_id"]: archived_pin(f"{active['release_root']}/{row['published_filename']}")
+                                   for row in old["members"]}
+                    old_strip = dataset["prior_overview"]
+                    await compare_panels(archived_pin(old_strip["path"]), old_members, old_strip["panels"])
+                else:
+                    self.assertIsNone(dataset["prior_manifest"])
 
     async def test_compact_discovery_routes_a_fresh_client(self):
         async with self.transport(comfy_url="http://127.0.0.1:1") as client:
