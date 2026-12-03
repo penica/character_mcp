@@ -338,6 +338,18 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 - `[ ]` Reconcile whole-repository validation with the Daisy validator before declaring full project readiness. Classify checksum omissions and broken links, reconcile supported ZIP verification limits, and report unconfigured dependencies. Confirm parity on disposable fixtures before another read-only production run. Keep Daisy repairs separate. [Verification results](docs/handoffs/daisy-production-lifecycle-readiness.md#production-verification)
 
+## Local generative creation and protected regional editing
+
+[Issue #87](https://github.com/penica/character_mcp/issues/87) · [Implementation plan and discovery evidence](docs/handoffs/local-generation-expansion.md).
+
+- `[o]` Critical · Complete workflow and runtime discovery. Production MCP, runtime device, and selected graph dependencies verified read-only. Complete the graph inventory and dependency matrix before promoting a recipe.
+- `[]` Critical · Deliver a protected regional workflow using the existing local stack and prove it end to end on disposable fixtures.
+- `[]` Critical · Qualify and expose text-to-image with FLUX.2 Klein, with typed readiness and durable generation provenance.
+- `[]` Critical · Qualify native masked inpainting and then independent reference conditioning. Track and report missing dependencies without changing the stack.
+- `[]` High · Add qualified image-to-image, multiple-reference generation and bounded variations.
+- `[]` Medium · Qualify and implement outpaint, upscale, pose, depth and contour workflows.
+- `[]` Release gate · Complete MCP guides, regression and live validation matrices, fresh-client acceptance, rollout and rollback instructions.
+
 ## Task Log
 
 - `[x]` Define Zellij pane and tab placement for coding workers. [Issue #74](https://github.com/penica/character_mcp/issues/74)
