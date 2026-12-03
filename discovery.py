@@ -228,6 +228,7 @@ def register_discovery(
             "prepare_candidates": job_base,
             "prepare_donor": job_base,
             **({"generate_variations": job_base} if "generate_variations" in tools else {}),
+            "canvas_geometry": job_base,
             **({"regional_generation": job_base} if "regional_generation" in tools else {}),
             "normalize_image_color": job_base,
             "prepare_candidates.with_project_id": project_base,
@@ -241,7 +242,7 @@ def register_discovery(
                 "description": "Relative to the job root when the corresponding tool uses job_root.",
                 "consumers": [
                     "align_reference", "analyze_image_region", "artifact_source_packet", "artifact_stage_packet",
-                    "artifact_verify_replay", "build_edit_mask", "comfy_generate",
+                    "artifact_verify_replay", "build_edit_mask", "canvas_geometry", "comfy_generate",
                     "export_job_results", "prepare_approval_set", "prepare_candidates", "prepare_donor",
                     "normalize_image_color", "protected_edit", "publish_approved_set", "review_images", "select_native_feature",
                     *(["generate_variations"] if "generate_variations" in tools else []),
