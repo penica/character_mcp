@@ -36,7 +36,7 @@ SERVER = Path(__file__).resolve().parents[1] / "server.py"
 HAS_SKILLS = find_spec("mcp.server.skills") is not None
 DISCOVERY_TOOLS = {"get_context", "get_tool_guide"}
 ROOT_TOOLS = DISCOVERY_TOOLS | {
-    "protected_edit", "align_reference", "review_images", "build_edit_mask", "analyze_image_region",
+    "protected_edit", "align_reference", "review_images", "build_edit_mask", "analyze_image_region", "select_native_feature",
     "artifact_source_packet", "artifact_stage_packet", "artifact_verify_replay",
     "prepare_candidates", "prepare_approval_set", "publish_approved_set", "prepare_donor", "normalize_image_color",
 }

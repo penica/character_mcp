@@ -212,6 +212,7 @@ def register_discovery(
                 "inspect_file.job": job_base if config else None,
                 "inspect_file.project": project_base,
                 "analyze_image_region": job_base,
+                "select_native_feature": job_base,
                 "review_images": job_base,
                 "prepare_candidates": job_base,
                 "prepare_donor": job_base,
@@ -228,7 +229,7 @@ def register_discovery(
                         "align_reference", "analyze_image_region", "artifact_source_packet", "artifact_stage_packet",
                         "artifact_verify_replay", "build_edit_mask", "comfy_generate",
                         "export_job_results", "prepare_approval_set", "prepare_candidates", "prepare_donor",
-                        "normalize_image_color", "protected_edit", "publish_approved_set", "review_images",
+                        "normalize_image_color", "protected_edit", "publish_approved_set", "review_images", "select_native_feature",
                     ],
                 },
                 "project_relative": {

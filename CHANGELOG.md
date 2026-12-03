@@ -17,6 +17,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Select native feature masks inside a pinned ROI with hard exclusions, ordered refinements, and optional matte and overlay evidence.
+
 - Inspect PNG IHDR, alpha representation and color declarations. Use bounded header or hash mode for oversized encoded PNGs without decoding pixels.
 - Compare and normalize pinned job PNGs to a reference color declaration with explicit untagged sRGB assumptions, verified sample-preserving relabels or RGB ICC transforms, and byte-exact alpha preservation.
 - Analyze pinned native PNG regions with optional binary mask and aligned comparison, exact and tolerance counts, bounded components, and a verified job-local mismatch diagnostic.

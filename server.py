@@ -15,6 +15,7 @@ from discovery import (
 )
 from edit_mask import register_mask_builder
 from edit_record import register_record_edit
+from feature_selection import register_feature_selection
 from file_inspection import register_inspect_file
 from normalize_image_color import register_normalize_image_color
 from image_region_analysis import register_region_analysis
@@ -95,6 +96,7 @@ def create_server(
         return mcp
 
     register_region_analysis(mcp, root)
+    register_feature_selection(mcp, root)
     register_protected_edit(mcp, root, server_version=server_version, contract_version=CONTRACT_VERSION)
     register_prepare_donor(mcp, root)
     register_normalize_image_color(mcp, config.job_root if config else root)

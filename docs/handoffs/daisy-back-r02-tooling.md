@@ -95,3 +95,26 @@ MCP calls accepted both `[1, 1, 3, 3]` and `[1.0, 1, 3, 3]` for a native review
 crop and returned PNG image content in both cases. This verifies app-server
 discovery and tool calls. The model-facing rendered declaration still needs
 a separate capture to explain the reported `Array<string>` display.
+
+## Disposable hosting and production rollback boundaries
+
+The existing validation service has its own fixed bootstrap and run routes,
+its own persisted run store, and a loopback listener. Preserve all three so
+previous review links continue to resolve. Host the new fixture with a separate
+loopback instance, store and HTTPS route under the same restricted virtual host.
+Configure the bootstrap to return the new run route itself so no client-side
+URL rewrite is required. Validate the proxy configuration before reloading,
+then reopen an old validation run and the new bootstrap over HTTPS. Record the
+prior and staged service commands and the exact route to remove if staging must
+be rolled back. Production requests must still resolve to the original build.
+
+A later production rollout needs explicit owner authorization after
+independent acceptance. Stage the reviewed commit and dependency set alongside
+the active release. Before changing the service pointer, save the current
+service override, configuration hash, and exact old release path. Probe the
+staged build with production-style synthetic configuration on loopback.
+After an authorized switch, verify build, contract, inventory fingerprint,
+binding, effective policies, read-only inspections and the ComfyUI integration.
+If any mandatory probe fails, restore the saved service pointer and override,
+restart the production unit, and verify the prior build, fingerprint and
+read-only binding again. Report validation and production results separately.

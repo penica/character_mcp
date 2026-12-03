@@ -158,7 +158,10 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Disposable ext4 fixtures verified pre- and post-rename process exits, lost-response recovery, identical concurrent retries, conflicts, stale review/input/candidate pins, strict donor coverage, legacy calls, and independent candidate pixels.
   - Defined the exact pin roles and join checks in the [gate 6 handoff](docs/handoffs/daisy-back-r02-tooling.md#gate-3-receipts-and-gate-6-handoff). Gate 6 ingestion and integrated deployed acceptance remain tracked separately.
   - Finishing notes: Ruff and both Git whitespace checks passed. Both MCP SDK suites ran 188 tests with 187 passes and one SDK-specific skip each (released 2.3.0 and Skills pin `77001c96f9507be0f4d009b83210a384a5e08bda`). Loopback Streamable HTTP verified schemas and reconnect replay on disposable roots. The nominal port 8876 was occupied, so local checks used free ports. The directory rename is the apply commit point; completed replay verifies the sealed candidate and receipt independently of source and preview availability.
-- `[]` P0 Assisted native feature selection. See implementation gate 4 in the linked plan.
+- `[x]` P0 Assisted native feature selection. See implementation gate 4 in the linked plan.
+  - Added `select_native_feature` as a job-root registration module with pinned native RGB/RGBA inputs, hand-picked ROI and hard exclusions, a base predicate, ordered refinements, immutable evidence, and separate downstream feature, permission, and matte arguments. [Tool contract](docs/mcp-guides/select_native_feature.md)
+  - Finishing notes: Ruff passed. Each SDK ran 190 tests with one SDK-specific skip. The disposable loopback MCP probe verified discovery, native selection and identical retry. Focused fixtures also verified downstream prepare and preview arguments, immutable packet conflict detection, and source integrity.
+  - Lesson learned: Clamp each dilation pass to the allowed region so a multi-pixel dilation cannot jump a hard exclusion. Register the module and its guide in the integrated server before gate 11 deployed acceptance.
 - `[]` P0 Independent coverage. See implementation gate 5 in the linked plan.
 - `[]` P1 Evidence collection. See implementation gate 6 in the linked plan.
 - `[x]` P1 Effective policies. See implementation gate 7 in the linked plan.
