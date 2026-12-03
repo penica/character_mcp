@@ -13,6 +13,13 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## Task Log
 
+- `[o]` Implement client context discovery, guide transport and binding mismatch contract. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
+- `[o]` Publish client contracts and executable examples for staging, packets, replay, export and lifecycle tools. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
+- `[o]` Publish typed image/generation tool contracts, mode examples and tested field handoffs. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
+- `[o]` Build isolated per-run validation service, fixture and independent readback. [Plan](docs/handoffs/fresh-client-acceptance.md#validation-service)
+- `[]` Integrate public MCP runbook, deploy reviewed revision and verify ordered acceptance. [Plan](docs/handoffs/fresh-client-acceptance.md#ordered-acceptance)
+
+
 Project-file workflow tracking: [Issue #24](https://github.com/penica/character_mcp/issues/24).
 - `[x]` Implement project configuration and `stage_project_inputs`. [Contract](docs/handoffs/project-job-files.md#stage-project-inputs)
   - Inspected deployed discovery and verified all three Daisy back-trial input pins read-only. Add isolated fixture staging and prove source-packet interoperation before export.
