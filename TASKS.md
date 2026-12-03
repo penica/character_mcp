@@ -27,6 +27,7 @@ Fresh-client acceptance tracking: [Issue #25](https://github.com/penica/characte
 - `[o]` Integrate public MCP runbook, deploy reviewed revision and verify ordered acceptance. [Plan](docs/handoffs/fresh-client-acceptance.md#ordered-acceptance)
   - Produce the MCP-readable ordered runbook using the public fixture manifest, exact response references, independent pixel checks, negative expectations, two generation exercises, and owner-gated publication. Coordinator verifies the live route and writes only to the validation binding.
   - Correct conflicting unbound-inventory assertions in the new guide tests. The unbound server exposes only discovery tools. Keep existing server behavior and verify the combined suite.
+  - Deployed the GitHub-pinned build and verified 142 tests, discovery, isolation, revision/staging, packets, replay and both actual generation workflows. Preserve the exact pending preview and publication gates. [Deployed verification](docs/handoffs/fresh-client-deployed-verification.md)
 
 
 Project-file workflow tracking: [Issue #24](https://github.com/penica/character_mcp/issues/24).
