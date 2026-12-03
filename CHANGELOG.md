@@ -6,6 +6,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Let operators opt into all qualified generation workflows on disposable validation runs, including an exact Real-ESRGAN model path. [Issue #87](https://github.com/penica/character_mcp/issues/87)
+- Bundle the portable Z-Image Turbo Union API template and the experimental FLUX.2 comparison graph with validation replay instructions. [Issue #87](https://github.com/penica/character_mcp/issues/87)
 - Add opt-in Real-ESRGAN 4× detail enlargement with a pinned RGB source, model verification, bounded output geometry and recoverable generation receipts. [Issue #87](https://github.com/penica/character_mcp/issues/87)
 - Add opt-in Z-Image Turbo Union generation from one pinned pose, depth or contour map, with model and node preflight and recoverable output receipts. [Issue #87](https://github.com/penica/character_mcp/issues/87)
 - Add an offline FLUX.2 reference graph helper and document local pose, depth and contour readiness. [Issue #87](https://github.com/penica/character_mcp/issues/87)

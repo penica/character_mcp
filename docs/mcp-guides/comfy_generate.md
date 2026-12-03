@@ -30,6 +30,63 @@ For `qwen_reference`, supply `target_path`, exactly two ordered `reference_paths
 }
 ```
 
+## Disposable generation validation
+
+From the checkout you want to validate, use a fresh storage directory and a
+free loopback port. Set `COMFY_URL` to the authorized local ComfyUI instance
+and `UPSCALE_MODEL_PATH` to the actual approved file loaded by that instance
+for the `RealESRGAN_x4plus.safetensors` selector.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+validation_storage=$(mktemp -d)
+COMFY_URL=http://127.0.0.1:8188
+UPSCALE_MODEL_PATH=/absolute/path/to/RealESRGAN_x4plus.safetensors
+.venv/bin/python validation_server.py --storage-root "$validation_storage" \
+  --port 18876 --server-version "$(git rev-parse HEAD)" \
+  --comfy-url "$COMFY_URL" \
+  --enable-qwen-reference --enable-native-inpaint \
+  --enable-text-to-image --enable-image-to-image --enable-multi-reference-generate \
+  --enable-upscale-detail --upscale-model-path "$UPSCALE_MODEL_PATH" \
+  --enable-structure-control
+```
+
+1. In a fresh Streamable HTTP client, initialize at
+   `http://127.0.0.1:18876/character-validation/mcp`. Confirm that
+   `tools/list` returns `get_context` and `open_validation_run`. Call
+   `open_validation_run({})`.
+2. Initialize a new session at the returned `endpoint`. Call
+   `get_context({"detail":"full"})` and confirm
+   `binding.environment` is `validation`. Check that
+   `generation_workflows` and the `comfy_generate` workflow selector in
+   `tools/list` include `solid_color`, `qwen_reference`, `masked_inpaint`,
+   `reference_inpaint`, `text_to_image`, `image_to_image`,
+   `multi_reference_generate`, `upscale_detail`, and `structure_control`.
+   Discovery also lists `generate_variations`, `regional_generation`, and
+   `canvas_geometry`.
+3. Use `get_fixture_manifest({})` to confirm the run ID and identify the
+   disposable inputs. Discovery leaves backend readiness unchecked.
+   The upscale recipe verifies the exact model file and ComfyUI selector
+   during submission preflight.
+
+For comparison, start a separate validation instance on another free port.
+Without ComfyUI it advertises no generation workflows. With only
+`--comfy-url` it advertises the bundled `solid_color` probe. Lifecycle
+fixture mode remains self-contained.
+
+```bash
+.venv/bin/python validation_server.py --storage-root "$(mktemp -d)" --port 18877
+```
+
+For a synthetic check without a running ComfyUI instance, install
+`requirements-dev.txt` and run the validation suite.
+
+```bash
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m unittest discover -s tests -p test_validation_server.py -v
+```
+
 ## FLUX.2 Klein text-to-image
 
 For up to four serial candidates from the same prompt, see [generate_variations](generate_variations.md).
@@ -226,6 +283,11 @@ configuration, input bounds, dependency checks and receipt verification.
 
 ## Z-Image Turbo Union structure control
 
+On the generation-enabled default validation binding, call
+`get_tool_guide({"tool_name":"structure_control_fixture"})` for the
+ready-to-run paired fixture. `get_fixture_manifest({})` provides the
+pinned maps and complete `comfy_generate_arguments` for each variant.
+
 Discover `structure_control` in `get_context.workflows`. It is enabled
 per binding with `--enable-structure-control`. Submit a nonblank prompt
 and one already prepared, pinned, job-relative control PNG. Pose uses RGB.
@@ -235,14 +297,34 @@ in multiples of 16. The output retains the control map dimensions.
 Strength defaults to 1 and accepts values greater than 0 through 2.
 Steps default to 9 and accept 1–12. Seed defaults to 0.
 
-For example, after inspecting a staged pose and retaining its returned
-file SHA-256 as `pose_sha256`, call with a new UUID.
+For the saved Pose A fixture, stage the pinned RGB map as `pose-a.png`
+under the job root. Use a fresh UUID for each new request. For another
+map, replace the path and SHA-256 with its job-relative pin and choose the
+matching control kind.
 
 ```json
-{"action":"submit","workflow_id":"structure_control","submission_key":"46e44d7e-6877-43ae-8fa7-2e8045adc17f","prompt":"A white articulated mannequin against black","control":{"kind":"pose","path":"pose.png","sha256":"$pose_sha256","strength":1},"seed":42,"steps":9}
+{
+  "action": "submit",
+  "workflow_id": "structure_control",
+  "submission_key": "46e44d7e-6877-43ae-8fa7-2e8045adc17f",
+  "prompt": "A studio image of one full-body white articulated human mannequin facing the camera, with its entire body and both hands and feet visible, on a uniform black background.",
+  "control": {
+    "kind": "pose",
+    "path": "pose-a.png",
+    "sha256": "f590dde79c5cfb9e035193efd4e6409094555b67ba013d222a9f7a5721530321",
+    "strength": 1.0
+  },
+  "seed": 42,
+  "steps": 9
+}
 ```
 
-Poll `comfy_generate` with `action:"status"` and the same submission key.
+Poll `comfy_generate` with the same submission key.
+
+```json
+{"action":"status","submission_key":"46e44d7e-6877-43ae-8fa7-2e8045adc17f"}
+```
+
 For an uncertain response, keep polling the original UUID. On completion,
 use `outputs[0]` for the job-relative PNG pin and `record_ref` with the
 returned `prompt_id` for `artifact_verify_replay` live receipt verification.
@@ -256,3 +338,6 @@ Depth outputs showed overlap changes and retained extra interior edges.
 Inspect every output before protected placement or candidate export.
 See the [qualification report](../handoffs/structure-conditioning-readiness.md#disposable-public-mcp-qualification)
 for hashes and deployment prerequisites.
+
+See the [portable validation workflows](../../workflows/README.md) for the
+`fiqqf` frame mapping, local evidence pins, and operator graph bindings.
