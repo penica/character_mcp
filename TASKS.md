@@ -217,8 +217,12 @@ synthetic HTTPS acceptance remain pending.
 
 Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics on separate branches. Integrate the r03 mask contract before strand diagnostics. Develop evidence recovery and scoped governance against disposable project roots. Wire workflow resumption after these steps return stable receipts, then run the full real-size acceptance workflow. The Git-backed plugin follows the fresh Codex acceptance. Evaluate the owner-review app after the plugin works for reviewers.
 
-- `[]` P1: Report read-only PNG color diagnostics for ICC fallback declarations. [Issue #52](https://github.com/penica/character_mcp/issues/52)
+- `[x]` P1: Report read-only PNG color diagnostics for ICC fallback declarations. [Issue #52](https://github.com/penica/character_mcp/issues/52)
   - Reuse the structured color comparison response for a valid RGB ICC profile with gAMA or cHRM fallback metadata. Keep writes blocked for this unsupported combination. Preserve errors for malformed profiles and conflicting ICC+sRGB declarations. Verify mismatch fields, absence of write arguments, invalid declarations and existing conversion behavior. The prior prototype and regression case are pinned in issue #52.
+  - Adapted the color-only changes from [closed PR #51](https://github.com/penica/character_mcp/pull/51/commits/6ac4e3759fd722dba1d77a74d5b3be8c69c6aa43) and checked fallback handling against the [PNG specification](https://www.w3.org/TR/png-3/#11iCCP).
+  - Disposable Streamable HTTP fixtures cover gamma and chromaticity differences in either input position, identical fallback declarations, blocked writes, malformed and non-RGB profiles, invalid fallback values, conflicting declarations, and supported ICC conversion and retry.
+  - Finishing notes: Ruff and both Git whitespace checks passed. Python 3.11 and 3.14 each passed 208 tests with one SDK-specific skip, including CLI tool discovery and disposable PNG writes for supported conversions. The existing CI command discovers the regression case.
+  - Lesson learned: PNG permits fallback declarations that approximate the embedded profile. Validate their structure and expose their values while keeping normalization blocked. Local branch is ready for integration review.
 
 ## Daisy Back r03 follow-up
 

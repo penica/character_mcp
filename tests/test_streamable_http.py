@@ -1907,8 +1907,18 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     profile[position + 8:position + 12] = pack(">I", 16)
                     profile[offset:offset + 16] = pack(">4sIII", b"para", 0, 0, 65536)
             tagged = pin("linear.png", image, icc_profile=bytes(profile))
+            icc_gamma = pin("icc-gamma.png", image, icc_profile=bytes(profile), pnginfo=tags(gamma=100000))
+            icc_chrm = pin("icc-chrm.png", image, icc_profile=bytes(profile), pnginfo=tags(chromaticity=canonical))
+            icc_both = pin("icc-both.png", image, icc_profile=bytes(profile),
+                           pnginfo=tags(gamma=100000, chromaticity=canonical))
+            icc_bad_chrm = pin("icc-bad-chrm.png", image, icc_profile=bytes(profile),
+                               pnginfo=tags(chromaticity=(0,) * 8))
+            icc_bad_gamma = pin("icc-bad-gamma.png", image, icc_profile=bytes(profile), pnginfo=tags(gamma=0))
             broken_icc = pin("broken-icc.png", image, icc_profile=b"bad profile")
-            icc_png = (job / tagged["path"]).read_bytes()
+            broken_fallback = pin("broken-fallback.png", image, icc_profile=b"bad profile", pnginfo=tags(gamma=100000))
+            lab_profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("LAB")).tobytes()
+            lab_fallback = pin("lab-fallback.png", image, icc_profile=lab_profile, pnginfo=tags(gamma=100000))
+            icc_png = (job / icc_gamma["path"]).read_bytes()
             srgb_chunk = b"sRGB\0"
             mixed_png = icc_png[:33] + pack(">I", 1) + srgb_chunk + pack(">I", crc32(srgb_chunk)) + icc_png[33:]
             (job / "mixed.png").write_bytes(mixed_png)
@@ -1966,6 +1976,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     (unsupported, {}, "8-bit RGB"), (bad_cicp, {}, "valid range flag"),
                     (short_cicp, {}, "valid declaration chunk lengths"),
                     (broken_icc, {}, "valid RGB ICC"), (mixed, {}, "mixed ICC"),
+                    (broken_fallback, {}, "valid RGB ICC"), (lab_fallback, {}, "RGB color space"),
+                    (icc_bad_chrm, {}, "valid cHRM"), (icc_bad_gamma, {}, "positive gamma"),
                     ({**donor, "sha256": "0" * 64}, {}, "SHA-256"),
                 ):
                     failure = await session.call_tool("normalize_image_color", {
@@ -1976,6 +1988,9 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
 
                 for source_pin, target_pin, key, values, reason in (
                     (gamma_only, base, "gamma", (1.0, 0.45455), "standalone"),
+                    (icc_gamma, tagged, "gamma", (1.0, None), "ICC with gAMA/cHRM fallback"),
+                    (tagged, icc_chrm, "chromaticity", (None, header["chromaticity"]), "ICC with gAMA/cHRM fallback"),
+                    (icc_both, icc_both, None, None, "ICC with gAMA/cHRM fallback"),
                     (base, cicp, "cicp", (None, [12, 13, 0, 1]), "cICP"),
                     (cicp, cicp, None, None, "cICP"),
                 ):

@@ -15,10 +15,11 @@ declaration. Output dimensions, channel mode, and alpha come from the source.
 | Different supported RGB ICC profiles, or supported RGB ICC and sRGB | `icc_conversion` through Pillow ImageCms and Little CMS with relative colorimetric intent. RGB is converted even at transparent pixels. The alpha channel is copied exactly. |
 | Standalone gAMA/cHRM | Identical declaration tuples can pass through. Differing standalone declarations produce a read-only comparison. |
 | cICP | Valid declarations produce a read-only comparison. |
+| RGB ICC with gAMA or cHRM fallback | A fallback on either input produces a read-only comparison, even when the declarations match. [PNG specification](https://www.w3.org/TR/png-3/#11iCCP) |
 
 Use single-frame 8-bit RGB or RGBA, up to 16 MiB and 4,194,304 pixels
 per input and output. Use explicit RGBA for transparency. Malformed or
-non-RGB profiles, mixed ICC and sRGB/gAMA/cHRM declarations, invalid cICP,
+non-RGB profiles, mixed ICC and sRGB declarations, invalid fallback values, invalid cICP,
 contradictory sRGB fallback values, and unsupported transforms return an
 actionable error. Untagged inputs need an explicit interpretation and tagged
 inputs reject assumptions.

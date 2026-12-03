@@ -17,6 +17,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Fixed
 
+- Report read-only color diagnostics for PNGs with a valid RGB ICC profile and gAMA or cHRM fallback. Comparisons include the differing declarations and omit write arguments.
 - Restore discovery tool schema generation on Python 3.11.
 - Report structured PNG header mismatches during color comparison and return read-only evidence for valid declarations that cannot be normalized.
 - Show the configured project publication filename token independently of lifecycle authorization.
