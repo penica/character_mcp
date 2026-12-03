@@ -37,6 +37,12 @@ Collect the coder's handoff and verify that the process has exited. Close its Ze
 
 When multiple coding tasks are ready and independent, ask the maintainer whether to run them in parallel and how many coding tasks may run at once. Wait for that decision before starting concurrent work and keep the number of active coding tasks within the approved limit.
 
+## Housekeeping delegation
+
+Use one dedicated housekeeping worker for routine GitHub and tracking work. Give it a short brief and an isolated checkout if it will make repository changes. Let it collect open issues and pull requests, compare task markers, check CI and worker handoffs, and prepare status or documentation corrections. Assign specific GitHub operations only within the current authorization. The coordinator retains scope decisions, acceptance review, and authorization checks for merges, closures, production rollout, publication, and destructive actions.
+
+Prefer a bounded, event-triggered worker over periodic polling. Use the existing worker completion launcher and the attached coordinator pane so the worker wakes the coordinator with a fixed task label and handoff path. Follow the active Zellij layout rules. A completed housekeeping run should leave a concise handoff with issue and PR links, discrepancies, exact next actions, and any checks it could not verify. Keep command output and full inventories in local logs. If a valid coordinator pane cannot be reached, retain the handoff for recovery.
+
 ## Git and Releases
 
 Track work in GitHub issues. Branch from `main` for changes intended to merge and use short-lived branches such as `fix/18-session-timeout`. Write focused commits with imperative subjects, such as `Add SECURITY.md`. Link the issue in the pull request and use `Closes #18` when appropriate. Record user-facing changes under `Unreleased` in `CHANGELOG.md` and follow `CONTRIBUTING.md` for versioning, tags, and release notes.
@@ -44,6 +50,10 @@ Track work in GitHub issues. Branch from `main` for changes intended to merge an
 Publish all in-scope repository changes to GitHub before handing off. Commit them and publish the topic branch to `origin`, then open or update the pull request. Verify that GitHub has the same changes as your local branch. If publication is blocked, report the exact blocker and the local branch and commit so another agent can resume.
 
 ## Task Tracking and Handoff
+
+Use GitHub issues as the source for open work, and `TASKS.md` as the execution plan. When accepting work, check for an existing issue, record any new request, and note the PR carrying its task entry if that entry is pending merge. During closeout, reconcile the linked issue, PR state, and task marker. Record implementation, merge, deployment, and verification separately. For production verification, capture the exact endpoint and reported build with the observed checks. A successful merge or a deployment to another endpoint does not confirm that a client's binding is current.
+
+Run this housekeeping check when starting a batch, after updating the primary checkout to merged `main`, and before declaring a batch complete. Verify rather than infer an issue closure or deployed version. For overlapping task updates, keep one active housekeeping worker per repository.
 
 Review the linked GitHub issue at task handoff and review open issues before each release. Close a completed issue after confirming its acceptance criteria and recording the outcome, verification, and relevant PR or commit. Use `Closes #<number>` for a PR that completes the issue, then verify GitHub closed it after merge. If there is no closing PR, close the issue directly after recording the outcome. Keep unfinished issues open with the remaining work or blocker.
 
