@@ -23,7 +23,7 @@ import stat
 import sys
 import tempfile
 from types import SimpleNamespace
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
@@ -1189,9 +1189,38 @@ def register_prepare_candidates(mcp, root, *, config=None):
     from anyio.to_thread import run_sync
 
     from mcp.types import CallToolResult, TextContent
+    from typing_extensions import NotRequired, TypedDict
 
     from discovery import binding_blocker
     from protected_edit import ActionableToolError
+
+    class PrepareCandidatesResult(TypedDict):
+        status: Literal["planned", "resume_required", "completed", "blocked"]
+        blockers: NotRequired[list[dict[str, object]]]
+        archive_timestamp: NotRequired[str]
+        plan_sha256: NotRequired[str]
+        project_id: NotRequired[str]
+        release_root: NotRequired[str]
+        candidates_path: NotRequired[str]
+        release_manifest_path: NotRequired[str]
+        release_manifest_sha256: NotRequired[str]
+        release_version: NotRequired[str]
+        candidate_version: NotRequired[str]
+        candidate_filename_version: NotRequired[str]
+        archive_path: NotRequired[str]
+        archive_index_path: NotRequired[str]
+        files: NotRequired[list[dict[str, object]]]
+        seeds: NotRequired[list[dict[str, object]]]
+        archive_count: NotRequired[int]
+        seed_count: NotRequired[int]
+        write_arguments: NotRequired[dict[str, object]]
+        archive_index_sha256: NotRequired[str]
+        verified_archive_count: NotRequired[int]
+        verified_seed_count: NotRequired[int]
+        verified_source_count: NotRequired[int]
+        verified_manifest: NotRequired[bool]
+        verification: NotRequired[Literal["verified", "completed_with_drift"]]
+        drift_paths: NotRequired[list[str]]
 
     root = Path(root).absolute()
 
@@ -1211,13 +1240,15 @@ def register_prepare_candidates(mcp, root, *, config=None):
         expected_plan_sha256: str | None = None,
         project_id: str | None = None,
         candidates_root: str | None = None,
-    ) -> Annotated[CallToolResult, dict[str, Any]]:
-        """Plan or write the next minor candidate batch from an active release manifest.
+    ) -> Annotated[CallToolResult, PrepareCandidatesResult]:
+        """Archive working candidates and seed the next minor batch from a pinned active release.
 
-        Use the plan's write_arguments after review. If the batch is interrupted,
-        retry the same write and use the returned resume arguments.
-        For project-relative paths, supply the operator-assigned project_id.
-        Use either candidates_root or candidates_path to override the working folder.
+        Review the plan before passing its write_arguments unchanged. If a
+        retry returns resume_required, use its write_arguments to resume.
+        Check completion verification before using seeds[i].seed_path and sha256.
+        Supply the project_id and authorized project-relative directories from
+        get_context for a bound project. When project_id is omitted, paths are
+        relative to the job root. Supply at most one working-folder override.
         """
         active_root = root
         try:

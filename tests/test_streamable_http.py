@@ -89,7 +89,11 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(result.is_error, result)
             self.assertEqual(result.structured_content["server_version"], "fixture-build")
             self.assertEqual(result.structured_content["validation"], {
-                "url": endpoint, "call": {"name": "open_validation_run", "arguments": {}},
+                "available": True,
+                "reason": None,
+                "connection": {"transport": "streamable-http", "url": endpoint},
+                "url": endpoint,
+                "call": {"name": "open_validation_run", "arguments": {}},
             })
 
     async def test_default_has_discovery_tools(self):

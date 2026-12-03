@@ -8,6 +8,7 @@ from typing import Literal
 
 from PIL import Image
 from pydantic import BaseModel, ConfigDict
+from typing_extensions import NotRequired, TypedDict
 
 from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import (
@@ -282,6 +283,19 @@ def _stage_result(config, arguments, records, digest, evidence_pin=None):
             "evidence": {"path": f"{packet}/evidence.json", "sha256": evidence_pin}}
 
 
+class StageProjectResult(TypedDict):
+    status: Literal["planned", "verified", "blocked"]
+    blockers: list[dict[str, object]]
+    project_id: NotRequired[str]
+    job_id: NotRequired[str]
+    plan_sha256: NotRequired[str]
+    packet_path: NotRequired[str]
+    inputs: NotRequired[list[dict[str, object]]]
+    write_arguments: NotRequired[dict[str, object]]
+    byte_exact: NotRequired[Literal[True]]
+    evidence: NotRequired[dict[str, str]]
+
+
 def register_stage_project_inputs(mcp, config: ProjectConfig):
     @mcp.tool(structured_output=True)
     def stage_project_inputs(
@@ -290,8 +304,15 @@ def register_stage_project_inputs(mcp, config: ProjectConfig):
         inputs: list[ProjectInput],
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: str | None = None,
-    ) -> dict[str, object]:
-        """Plan or seal exact project image bytes in the bound job root. Use plan's write_arguments to write."""
+    ) -> StageProjectResult:
+        """Plan or seal byte-exact project images in the bound job root.
+
+        Get the assigned project_id and job_id from get_context. Pin each input
+        by SHA-256 and supply either a project-relative path or a mapped asset ID.
+        Plan first, then pass write_arguments unchanged to seal or retry the packet.
+        Use verified inputs[i].ref in downstream job tools. On blocked results,
+        read blockers for the reason and any recovery call.
+        """
         try:
             if project_id != config.project_id or job_id != config.job_id:
                 return {"status": "blocked", "blockers": [

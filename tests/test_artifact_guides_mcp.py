@@ -91,7 +91,10 @@ class ArtifactGuidesTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
         return response
 
     async def test_staging_packets_replay_and_export(self):
-        self.assertEqual(await create_server().list_tools(), [])
+        self.assertCountEqual(
+            [tool.name for tool in await create_server().list_tools()],
+            ["get_context", "get_tool_guide"],
+        )
         names = {"fixture": self.fixtures()}
         async with self.session() as session:
             tools = {tool.name: tool for tool in (await session.list_tools()).tools}

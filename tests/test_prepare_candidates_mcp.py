@@ -142,6 +142,29 @@ class CandidateMCPTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("structuredContent", response, response)
         return response["structuredContent"]
 
+    async def test_result_schema_and_binding_mismatch_channels(self):
+        async with self.session() as session:
+            inventory = await self.rpc(session, "tools/list")
+            schema = next(row["outputSchema"] for row in inventory["tools"] if row["name"] == "prepare_candidates")
+            self.assertEqual(schema["type"], "object")
+            self.assertEqual(schema["required"], ["status"])
+            self.assertEqual(
+                schema["properties"]["status"]["enum"], ["planned", "resume_required", "completed", "blocked"],
+            )
+            self.assertEqual(schema["properties"]["seeds"]["type"], "array")
+            self.assertEqual(schema["properties"]["verified_manifest"]["type"], "boolean")
+            response = await self.rpc(session, "tools/call", {
+                "name": "prepare_candidates",
+                "arguments": {"release_root": "unused", "project_id": "wrong-project"},
+            })
+            self.assertTrue(response["isError"])
+            result = response["structuredContent"]
+            self.assertEqual(result["status"], "blocked")
+            blocker, = result["blockers"]
+            self.assertEqual(blocker["code"], "binding_mismatch")
+            self.assertEqual(blocker["next_call"], {"name": "get_context", "arguments": {}})
+            self.assertEqual(response["content"], [{"type": "text", "text": blocker["message"]}])
+
     def previous(self):
         self.work.mkdir(parents=True)
         for name in ("old.png", "old.png.xmp", "._old.png", "notes.md"):

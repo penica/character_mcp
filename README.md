@@ -1,6 +1,6 @@
 # Character MCP
 
-Character MCP is a standalone Streamable HTTP server for AI-assisted character production. Daisy is the first project informing its design. The default configuration advertises zero tools.
+Character MCP is a standalone Streamable HTTP server for AI-assisted character production. Daisy is the first project informing its design. The default configuration advertises discovery tools. Image and artifact tools require an edit root.
 
 ## Run locally
 
@@ -232,6 +232,10 @@ Use the direct client setup with the operator's HTTPS MCP URL in place of `http:
 - For Codex and Pi, append `--bearer-token-env-var CHARACTER_MCP_TOKEN` to the corresponding HTTPS `mcp add` command for bearer auth. For OAuth deployments use `codex mcp login character-mcp` or `pi mcp login character-mcp`. OAuth sign-in requires browser authorization. [Codex MCP authentication](https://developers.openai.com/codex/mcp) · [Pi MCP authentication](https://docs.pi.dev/latest/mcp#authenticate-with-oauth)
 
 Before setting up a deployed endpoint, confirm the HTTPS URL and the operator's auth method. Keep the server name `character-mcp` unless it conflicts with an existing entry. Set `CHARACTER_MCP_TOKEN` only for bearer authentication, or use the environment variable name your operator specifies.
+
+### Run fresh-client acceptance
+
+With a configured endpoint, start with `get_context({})` to discover the exact binding, advertised tools and workflows, and validation entry. Fetch the in-client runbook using the returned `guide_calls.acceptance`, or open the [acceptance runbook](docs/mcp-guides/acceptance.md). The runbook gives the endpoint switches, copyable MCP calls, readback checks, and owner approval and resume steps.
 
 ### Verify the workflow
 

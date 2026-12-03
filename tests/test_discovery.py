@@ -41,8 +41,16 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
             listed = (await session.list_tools()).tools
             self.assertEqual({tool.name for tool in listed}, {"get_context", "get_tool_guide"})
             context = (await session.call_tool("get_context", {})).structured_content
-            self.assertEqual(context["validation"]["url"], endpoint)
-            call = context["guide_calls"]["acceptance"]
+            self.assertIn("Call first", next(tool.description for tool in listed if tool.name == "get_context"))
+            self.assertEqual(context["validation"], {
+                "available": True,
+                "reason": None,
+                "connection": {"transport": "streamable-http", "url": endpoint},
+                "url": endpoint,
+                "call": {"name": "open_validation_run", "arguments": {}},
+            })
+            call = context["guides"]["acceptance"]["call"]
+            self.assertEqual(call, context["guide_calls"]["acceptance"])
             with TemporaryDirectory() as directory:
                 guides = Path(directory)
                 markdown = "# Validation"
@@ -62,8 +70,31 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(context["job_id"])
         self.assertIsNone(context["authorized_destinations"])
         self.assertEqual(context["generation_workflows"], [])
-        self.assertEqual(context["validation"], {"url": None, "call": None})
-        self.assertTrue(all(base is None for base in context["path_bases"].values()))
+        self.assertEqual(context["binding"], {"project_id": None, "job_id": None, "environment": "production"})
+        self.assertEqual(context["validation"], {
+            "available": False,
+            "reason": "No validation bootstrap endpoint is configured.",
+            "connection": None,
+            "url": None,
+            "call": None,
+        })
+        self.assertEqual(context["destinations"]["candidate_dirs"], [])
+        self.assertEqual(context["destinations"]["qc_dirs"], [])
+        self.assertIsNone(context["destinations"]["export_scope"])
+        self.assertIsNone(context["destinations"]["review"]["scope"])
+        for base in context["path_bases"].values():
+            self.assertIsNone(base["base"] if isinstance(base, dict) else base)
+        self.assertEqual(set(context["workflows"]), {"solid_color", "qwen_reference"})
+        for workflow in context["workflows"].values():
+            self.assertFalse(workflow["enabled"])
+            self.assertEqual(workflow["runtime_state"], "not_applicable")
+
+        for name in ("get_context", "get_tool_guide"):
+            call = context["guides"][name]["call"]
+            self.assertEqual(call, context["guide_calls"][name])
+            guide = await server.call_tool(call["name"], call["arguments"])
+            self.assertEqual(guide.structured_content["status"], "available")
+            self.assertTrue(guide.structured_content["markdown"].startswith(f"# {name}"))
 
         call = context["guide_calls"]["acceptance"]
         self.assertEqual(call, {"name": "get_tool_guide", "arguments": {"tool_name": "acceptance"}})
@@ -127,10 +158,48 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(context["path_bases"]["publish_approved_set"], "job_root")
             self.assertEqual(context["path_bases"]["prepare_candidates.with_project_id"], "project_root")
             self.assertIn("fixture_manifest", context["tools"])
-            self.assertEqual(context["validation"], {
-                "url": "https://validation.example/mcp",
-                "call": {"name": "open_validation_run", "arguments": {}},
+            self.assertEqual(context["binding"], {
+                "project_id": "ExactProject", "job_id": "ExactJob", "environment": "validation",
             })
+            review_path = "<candidates_path>/_For_Approval/<release_version>/<selection_id>"
+            self.assertEqual(context["destinations"], {
+                **context["authorized_destinations"],
+                "export_scope": "project_root",
+                "review": {
+                    "scope": "job_root",
+                    "packet_path": review_path,
+                    "manifest_path": f"{review_path}/REVIEW_MANIFEST.json",
+                },
+            })
+            for convention, base, consumer in (
+                ("job_relative", "job_root", "comfy_generate"),
+                ("project_relative", "project_root", "stage_project_inputs"),
+                ("release_relative", "release_root", "prepare_approval_set"),
+                ("review_packet_relative", "review_packet", "publish_approved_set"),
+            ):
+                path = context["path_bases"][convention]
+                self.assertEqual(path["base"], base)
+                self.assertTrue(path["description"])
+                self.assertIn(consumer, path["consumers"])
+            self.assertEqual(context["workflows"], {
+                "solid_color": {
+                    "enabled": True,
+                    "runtime_state": "unchecked",
+                    "required_inputs": ["action", "submission_key"],
+                    "optional_inputs": ["workflow_id", "width", "height", "color"],
+                    "defaults": {"workflow_id": "solid_color", "width": 64, "height": 64, "color": "#000000"},
+                },
+                "qwen_reference": {
+                    "enabled": True,
+                    "runtime_state": "unchecked",
+                    "required_inputs": [
+                        "action", "submission_key", "workflow_id", "target_path", "reference_paths", "prompt",
+                    ],
+                    "optional_inputs": ["seed", "steps"],
+                    "defaults": {"seed": 0, "steps": 25},
+                },
+            })
+            self.assertEqual(context["validation"]["connection"]["url"], "https://validation.example/mcp")
             self.assertNotIn(str(root), json.dumps(context))
             self.assertNotIn("10101", json.dumps(context))
 
@@ -166,10 +235,13 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(context["path_bases"]["prepare_approval_set"], "project_root")
             self.assertEqual(context["path_bases"]["publish_approved_set"], "project_root")
             self.assertEqual(context["path_bases"]["prepare_candidates"], "job_root")
+            self.assertEqual(context["destinations"]["review"]["scope"], "project_root")
 
             solid = create_server(job, comfy_url="http://127.0.0.1:10101")
             context = (await solid.call_tool("get_context", {})).structured_content
             self.assertEqual(context["generation_workflows"], ["solid_color"])
+            self.assertTrue(context["workflows"]["solid_color"]["enabled"])
+            self.assertFalse(context["workflows"]["qwen_reference"]["enabled"])
             self.assertIsNone(context["path_bases"]["project_paths"])
 
     def test_rejects_nonpublic_endpoint_values(self):

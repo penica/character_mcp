@@ -127,8 +127,11 @@ class ImageGuideTest(unittest.IsolatedAsyncioTestCase):
         stub.upload_subfolder = ""
         stub.after_upload = None
         self.enterContext(patch("http.client.socket.create_connection", lambda *args: QwenSocket(stub)))
-        async with session(create_server()) as empty:
-            self.assertEqual((await empty.list_tools()).tools, [])
+        async with session(create_server()) as unbound:
+            self.assertCountEqual(
+                [tool.name for tool in (await unbound.list_tools()).tools],
+                ["get_context", "get_tool_guide"],
+            )
         configured = create_server(self.root, comfy_url="http://127.0.0.1:1", enable_qwen_reference=True)
         async with session(configured) as self.mcp:
             inventory = {tool.name: tool for tool in (await self.mcp.list_tools()).tools}

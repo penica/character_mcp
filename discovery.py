@@ -14,6 +14,7 @@ DEFAULT_SERVER_VERSION = "unversioned"
 GUIDE_DIRECTORY = Path(__file__).resolve().parent / "docs" / "mcp-guides"
 Environment = Literal["production", "validation"]
 PathBase = Literal["job_root", "project_root"]
+LifecycleBase = Literal["job_root", "project_root", "release_root", "review_packet"]
 
 
 class ToolCall(TypedDict):
@@ -28,7 +29,50 @@ class Destinations(TypedDict):
     allow_markdown: bool
 
 
+class Binding(TypedDict):
+    project_id: str | None
+    job_id: str | None
+    environment: Environment
+
+
+class ReviewDestination(TypedDict):
+    scope: PathBase | None
+    packet_path: str
+    manifest_path: str
+
+
+class DestinationContext(Destinations):
+    export_scope: Literal["project_root"] | None
+    review: ReviewDestination
+
+
+class PathConvention(TypedDict):
+    base: LifecycleBase | None
+    description: str
+    consumers: list[str]
+
+
+class Workflow(TypedDict):
+    enabled: bool
+    runtime_state: Literal["unchecked", "not_applicable"]
+    required_inputs: list[str]
+    optional_inputs: list[str]
+    defaults: dict[str, int | str]
+
+
+class Guide(TypedDict):
+    call: ToolCall
+
+
+class ValidationConnection(TypedDict):
+    transport: Literal["streamable-http"]
+    url: str
+
+
 class ValidationEntry(TypedDict):
+    available: bool
+    reason: str | None
+    connection: ValidationConnection | None
     url: str | None
     call: ToolCall | None
 
@@ -39,11 +83,15 @@ class ContextResult(TypedDict):
     environment: Environment
     project_id: str | None
     job_id: str | None
-    path_bases: dict[str, PathBase | None]
+    binding: Binding
+    path_bases: dict[str, PathBase | PathConvention | None]
     authorized_destinations: Destinations | None
+    destinations: DestinationContext
     generation_workflows: list[str]
+    workflows: dict[str, Workflow]
     tools: list[str]
     guide_calls: dict[str, ToolCall]
+    guides: dict[str, Guide]
     validation: ValidationEntry
 
 
@@ -87,9 +135,13 @@ def register_discovery(
 ):
     @mcp.tool()
     async def get_context() -> ContextResult:
-        """Discover the active binding, path bases, available tools, guides, and validation entry."""
+        """Call first to discover the binding, path bases, tools, guides, and validation entry."""
         tools = sorted(tool.name for tool in await mcp.list_tools())
         guide_names = sorted(set(tools) | {"acceptance"})
+        guide_calls = {
+            name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
+            for name in guide_names
+        }
         job_base = "job_root" if has_job_root else None
         project_base = "project_root" if config is not None else None
         lifecycle_base = project_base if lifecycle_project_root else job_base
@@ -99,12 +151,19 @@ def register_discovery(
             "revision_roots": config.revision_roots,
             "allow_markdown": config.allow_markdown,
         }
+        project_id = config.project_id if config else None
+        job_id = config.job_id if config else None
+        review_packet = "<candidates_path>/_For_Approval/<release_version>/<selection_id>"
+        validation_call = {"name": "open_validation_run", "arguments": {}} if validation_url else None
+        solid_enabled = "solid_color" in workflows
+        qwen_enabled = "qwen_reference" in workflows
         return {
             "server_version": server_version,
             "contract_version": CONTRACT_VERSION,
             "environment": environment,
-            "project_id": config.project_id if config else None,
-            "job_id": config.job_id if config else None,
+            "project_id": project_id,
+            "job_id": job_id,
+            "binding": {"project_id": project_id, "job_id": job_id, "environment": environment},
             "path_bases": {
                 "job_paths": job_base,
                 "project_paths": project_base,
@@ -117,17 +176,76 @@ def register_discovery(
                 "prepare_candidates.with_project_id": project_base,
                 "prepare_approval_set": lifecycle_base,
                 "publish_approved_set": lifecycle_base,
+                "job_relative": {
+                    "base": job_base,
+                    "description": "Relative to the job root when the corresponding tool uses job_root.",
+                    "consumers": [
+                        "align_reference", "artifact_source_packet", "artifact_stage_packet",
+                        "artifact_verify_replay", "build_edit_mask", "comfy_generate",
+                        "export_job_results", "prepare_approval_set", "prepare_candidates",
+                        "protected_edit", "publish_approved_set", "review_images",
+                    ],
+                },
+                "project_relative": {
+                    "base": project_base,
+                    "description": "Relative to the bound project root when the corresponding tool uses project_root.",
+                    "consumers": [
+                        "stage_project_inputs", "export_job_results", "prepare_candidates",
+                        "prepare_approval_set", "publish_approved_set",
+                    ],
+                },
+                "release_relative": {
+                    "base": "release_root" if lifecycle_base else None,
+                    "description": "Relative to the supplied release directory, for example published member filenames.",
+                    "consumers": ["prepare_candidates", "prepare_approval_set", "publish_approved_set"],
+                },
+                "review_packet_relative": {
+                    "base": "review_packet" if lifecycle_base else None,
+                    "description": "Relative to the directory containing REVIEW_MANIFEST.json, for sealed review files.",
+                    "consumers": ["prepare_approval_set", "publish_approved_set"],
+                },
             },
             "authorized_destinations": destinations,
-            "generation_workflows": workflows,
-            "tools": tools,
-            "guide_calls": {
-                name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
-                for name in guide_names
+            "destinations": {
+                "candidate_dirs": config.candidate_dirs if config else (),
+                "qc_dirs": config.qc_dirs if config else (),
+                "revision_roots": config.revision_roots if config else (),
+                "allow_markdown": config.allow_markdown if config else False,
+                "export_scope": project_base,
+                "review": {
+                    "scope": lifecycle_base,
+                    "packet_path": review_packet,
+                    "manifest_path": f"{review_packet}/REVIEW_MANIFEST.json",
+                },
             },
+            "generation_workflows": workflows,
+            "workflows": {
+                "solid_color": {
+                    "enabled": solid_enabled,
+                    "runtime_state": "unchecked" if solid_enabled else "not_applicable",
+                    "required_inputs": ["action", "submission_key"],
+                    "optional_inputs": ["workflow_id", "width", "height", "color"],
+                    "defaults": {"workflow_id": "solid_color", "width": 64, "height": 64, "color": "#000000"},
+                },
+                "qwen_reference": {
+                    "enabled": qwen_enabled,
+                    "runtime_state": "unchecked" if qwen_enabled else "not_applicable",
+                    "required_inputs": [
+                        "action", "submission_key", "workflow_id", "target_path", "reference_paths", "prompt",
+                    ],
+                    "optional_inputs": ["seed", "steps"],
+                    "defaults": {"seed": 0, "steps": 25},
+                },
+            },
+            "tools": tools,
+            "guide_calls": guide_calls,
+            "guides": {name: {"call": call} for name, call in guide_calls.items()},
             "validation": {
+                "available": validation_url is not None,
+                "reason": None if validation_url else "No validation bootstrap endpoint is configured.",
+                "connection": {"transport": "streamable-http", "url": validation_url} if validation_url else None,
                 "url": validation_url,
-                "call": {"name": "open_validation_run", "arguments": {}} if validation_url else None,
+                "call": validation_call,
             },
         }
 

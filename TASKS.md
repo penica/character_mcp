@@ -14,14 +14,19 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 ## Task Log
 Fresh-client acceptance tracking: [Issue #25](https://github.com/penica/character_mcp/issues/25) · [PR #26](https://github.com/penica/character_mcp/pull/26).
 
-- `[o]` Implement client context discovery, guide transport and binding mismatch contract. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
+- `[x]` Implement client context discovery, guide transport and binding mismatch contract. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
   - Discovery transport and compatible binding errors integrated. Review must add the exact nested binding, destination, workflow and guide fields required by the handover, preserving the initial field aliases for runner compatibility.
-- `[o]` Publish client contracts and executable examples for staging, packets, replay, export and lifecycle tools. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
+  - Finishing notes: Published typed context, exact recovery calls and local guides. Discovery keys distinguish binding, restrictions and configured workflow capability. Lesson learned: send the server-assigned IDs and next call with a binding error.
+- `[x]` Publish client contracts and executable examples for staging, packets, replay, export and lifecycle tools. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
   - Verify typed output schemas for stage_project_inputs and prepare_candidates at the integration boundary. Add MCP-readable bootstrap, fixture and readback guides and release note.
-- `[o]` Publish typed image/generation tool contracts, mode examples and tested field handoffs. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
-- `[o]` Build isolated per-run validation service, fixture and independent readback. [Plan](docs/handoffs/fresh-client-acceptance.md#validation-service)
+  - Finishing notes: Added mode guides and typed public response envelopes with native export image content. Verified the guide cases through MCP fixtures. Lesson learned: independently pin artifact stage evidence and actual generation receipts.
+- `[x]` Publish typed image/generation tool contracts, mode examples and tested field handoffs. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
+  - Finishing notes: Added numeric geometry and typed output descriptions and verified image content, direct/padded placement, RGB replay and stubbed receipt fixtures. Lesson learned: use native image content alongside structured paths.
+- `[x]` Build isolated per-run validation service, fixture and independent readback. [Plan](docs/handoffs/fresh-client-acceptance.md#validation-service)
+  - Finishing notes: Verified independent run roots, persistent restart recovery, native image readback, lifecycle handoffs and missing owner approval rejection through Streamable HTTP fixtures. Lesson learned: bind lifecycle review to the same synthetic project file exported by the run.
 - `[o]` Integrate public MCP runbook, deploy reviewed revision and verify ordered acceptance. [Plan](docs/handoffs/fresh-client-acceptance.md#ordered-acceptance)
   - Produce the MCP-readable ordered runbook using the public fixture manifest, exact response references, independent pixel checks, negative expectations, two generation exercises, and owner-gated publication. Coordinator verifies the live route and writes only to the validation binding.
+  - Correct conflicting unbound-inventory assertions in the new guide tests. The unbound server exposes only discovery tools. Keep existing server behavior and verify the combined suite.
 
 
 Project-file workflow tracking: [Issue #24](https://github.com/penica/character_mcp/issues/24).

@@ -1,0 +1,15 @@
+# get_context
+
+Call this first on each Character MCP endpoint. It takes no arguments and returns a read-only snapshot of the endpoint configuration.
+
+```json
+{"name":"get_context","arguments":{}}
+```
+
+Read `structuredContent.binding` for the environment and exact project and job IDs. An unbound ID is null. Use the matching tool entry in `path_bases` for scope and the relative-path entries for the origin of each path convention. `destinations` gives project-relative candidate and QC directories and the review packet convention and scope. The default `candidates_path` for approval preparation is `<release_root>/Candidates`.
+
+`workflows.solid_color` and `workflows.qwen_reference` report their configuration through `enabled`, with submit inputs and defaults. An enabled workflow has `runtime_state: "unchecked"` because this call makes no ComfyUI request. For status polling, pass `action: "status"` and the original `submission_key` to `comfy_generate`.
+
+To read a guide, send `guides[tool_name].call` on this connection. If `validation.available` is true, connect using `validation.connection` and send `validation.call` on that bootstrap connection. Otherwise read `validation.reason`. A configured connection is reported without a reachability check.
+
+When a tool reports `binding_mismatch`, send the blocker's `next_call` and use the exact binding from the response.

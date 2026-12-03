@@ -157,7 +157,13 @@ class ProjectStageTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
             "role": "second", "asset_id": "second-id", "expected_sha256": self.pin,
         }]}
         async with self.session() as session:
-            self.assertIn("stage_project_inputs", {tool.name for tool in (await session.list_tools()).tools})
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            schema = tools["stage_project_inputs"].output_schema
+            self.assertEqual(schema["type"], "object")
+            self.assertEqual(set(schema["required"]), {"status", "blockers"})
+            self.assertEqual(schema["properties"]["status"]["enum"], ["planned", "verified", "blocked"])
+            self.assertEqual(schema["properties"]["inputs"]["type"], "array")
+            self.assertEqual(schema["properties"]["plan_sha256"]["type"], "string")
             plan = await self.call(session, args)
             self.assertEqual(plan["status"], "planned")
             self.assertEqual(list(self.job.iterdir()), [])
@@ -240,6 +246,10 @@ class ProjectStageTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
                 for field in ("project_id", "job_id"):
                     response = await self.call(session, {**self.args, field: "another"})
                     self.assertEqual(response["blockers"][0]["code"], "binding_mismatch")
+                    self.assertEqual(
+                        response["blockers"][0]["next_call"],
+                        {"name": "get_context", "arguments": {}},
+                    )
         async with self.session(configured=False) as session:
             names = {tool.name for tool in (await session.list_tools()).tools}
             self.assertNotIn("stage_project_inputs", names)
