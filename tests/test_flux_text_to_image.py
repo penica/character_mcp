@@ -108,7 +108,9 @@ class FluxTextToImageTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue((await client.call_tool("comfy_generate", submit)).is_error)
             async with self.session(*args, "--enable-text-to-image", "--enable-qwen-reference") as client:
                 tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-                self.assertEqual(set(tools), streamable_http.ROOT_TOOLS | {"comfy_generate", "regional_generation"})
+                self.assertEqual(set(tools), streamable_http.ROOT_TOOLS | {
+                    "comfy_generate", "generate_variations", "regional_generation",
+                })
                 schema = tools["comfy_generate"].input_schema
                 self.assertFalse(schema["additionalProperties"])
                 self.assertEqual(set(schema["properties"]["workflow_id"]["enum"]),
