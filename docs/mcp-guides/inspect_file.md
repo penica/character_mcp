@@ -1,28 +1,29 @@
 # inspect_file
 
 Read a PNG, JSON, or Markdown file from the project or job bound to the current
-MCP endpoint. Start Character MCP with both `--edit-root` and `--project-config`
+MCP endpoint. It also verifies the stored bytes of indexed project candidate
+archive sidecars. Start Character MCP with both `--edit-root` and `--project-config`
 or use a disposable validation run. The operator supplies the roots and grants
 access to the endpoint. The call takes no project ID or job ID because the
 endpoint already selects them.
 
 Use exact relative paths from a manifest, an earlier tool result, or the
 operator. The tool rejects absolute paths, traversal, links, nonregular files,
-hidden names, and ambiguous case or Unicode spellings. The bound roots define
-read access. The directory allowlists and Markdown option for exports govern
-writes. The tool creates no files and reports relative paths. JSON and Markdown
+hidden names outside the archive sidecar contract below, and ambiguous case or
+Unicode spellings. The bound roots define read access. The directory allowlists
+and Markdown option for exports govern writes. The tool creates no files and reports relative paths. JSON and Markdown
 return the selected document's contents, so give the endpoint access only to
 documents its callers can read.
 
 | Input | Meaning |
 | --- | --- |
 | `root` | Required. `project` selects the project binding and `job` selects the edit or staging binding. |
-| `path` | Required. Path relative to that root, up to 4,096 UTF-8 bytes and 64 components. Supported extensions are `.png`, `.json`, and `.md`, case-insensitively. |
+| `path` | Required. Path relative to that root, up to 4,096 UTF-8 bytes and 64 components. Ordinary file extensions are `.png`, `.json`, and `.md`, case-insensitively. For sidecars use the exact indexed archive path. |
 | `expected_sha256` | Optional 64-character lowercase file SHA-256. A mismatch fails before parsing or decoding. |
 | `pixels` | Up to 64 native integer `[x,y]` points in request order. The top-left pixel is `[0,0]`. |
 | `crop` | Optional PNG box `[left,top,right,bottom]` in native integer coordinates, with right and bottom excluded. Requires `preview: true`. |
 | `magnification` | Integer 1–16, default 1. Values above 1 require a crop and use nearest-neighbor enlargement. |
-| `preview` | Defaults to true for PNG delivery. False returns metadata and any requested samples without an image. With a crop, the image block shows that crop. |
+| `preview` | Defaults to true for PNG delivery. False returns metadata and any requested samples without an image. With a crop, the image block shows that crop. Set false for archive sidecar readback. |
 
 The file-byte cap is 16 MiB for PNG and 1 MiB for each UTF-8 document.
 PNGs must be single-frame and within 4,194,304 decoded pixels. Native
@@ -69,6 +70,28 @@ For `file_changed`, retry after the file settles with the intended pin.
 Other codes are `file_unavailable`, `invalid_pin`, `invalid_region`,
 `unsupported_type`, `unsupported_mode`, and `invalid_content`.
 SDK input validation reports schema violations as MCP errors.
+
+## Candidate archive sidecars
+
+For an AppleDouble (`._<asset>`) or XMP entry, copy `files[].archived_path`
+and `files[].source_sha256` from the completed `prepare_candidates` result.
+Call `inspect_file` with `root: "project"`, the archived `path`,
+`expected_sha256` set to the source pin, and `preview: false`. Omit
+`pixels` and `crop` and keep `magnification` at 1. The path must name a direct entry in
+`<configured candidate directory>/Archive/<timestamp>/`. The completion
+marker must match the archive index, and the index must contain the exact entry.
+
+The response has `file_type: "archive_sidecar"` and the standard path,
+byte count, and SHA-256 fields. The tool reads the stored bytes independently
+and compares their count and SHA-256 with the index and any supplied SHA-256 pin.
+It returns metadata in one text block. The sidecar payload is opaque even when
+its name ends in `.png`. Ordinary archived JSON still uses document inspection.
+Sidecars and archive indexes have a 16 MiB read cap. Completion markers have a
+1 MiB read cap.
+
+For `archive_sidecar_metadata_only`, set `preview: false` and remove pixel
+options. For `archive_sidecar_unverified`, use the exact path from a completed
+receipt or ask the operator to restore the matching index and completion marker.
 
 ## Disposable MCP fixture
 

@@ -17,6 +17,10 @@ On an operator-enabled project endpoint, pass the exact `project_id` used to sea
 
 ## External overview on a configured project
 
+For a disposable validation run, the normal bootstrap provisions the release
+and both grants. Follow the [independent T17 external-overview calls](pilot-phase-4-acceptance.md#external-overview-variant)
+using the fixture manifest and a separate owner decision.
+
 Use separate project and job directories and keep the operator-owned JSON outside both. Extend the binding with the exact selected release and each external file path and pin. The example uses project-relative paths and placeholder digests. Replace both digests with 64 lowercase hexadecimal characters before starting the server. Obtain the old digest by verifying the existing file against the active manifest. Use the sealed review overview digest for the new destination.
 
 ```json

@@ -337,13 +337,13 @@ Plan and write as for version 1; reopen the new record.
 
 ## T17 · Seal and publish on a separate validation run
 
-Use B's C and F. Select the lifecycle route before sealing. If
-`C.path_bases["prepare_approval_set.with_project_id"]` and
-`C.path_bases["publish_approved_set.with_project_id"]` both identify the project
-root, use `project_id` as shown. On the bootstrap's default validation route,
-omit `project_id` from both lifecycle tools when their default path bases
-identify the project root. Retain the binding IDs on project export. If
-neither lifecycle route uses the project root, mark T17 BLOCKED.
+Use B's C and F. When the default validation routes for both lifecycle tools
+identify the project root, omit `project_id` from the lifecycle examples for
+Test Set and First Set. Retain the binding IDs on project export. On a
+configured binding using the project-ID route, verify that both lifecycle
+tools identify the project root and that the target release is authorized.
+Use `project_id` as shown. If neither route can reach the project release,
+mark that case BLOCKED.
 
 Confirm the initial Test Set manifest, two approved members
 and prior overview against `F.lifecycle.release`. Use the independently
@@ -414,31 +414,62 @@ manifest, member and derivative with the same checks.
 
 ### External overview variant
 
-Use a fresh B-type binding with `allow_project_lifecycle: true`, the exact
-`project_id`, and the project-ID route for this variant. The operator must provision an
-active manifest with an external prior overview, a pinned existing PNG and
-an authorized vacant external destination, both outside configured release,
-candidate and QC directories. The operator must give
-`external_release_derivatives["Test Set"]` both exact path-to-SHA-256 entries.
-For example, the paths can be `Turnarounds/test-overview-v1.1.png` and
-`Turnarounds/test-overview-v1.2.png`. Use the actual prior pin and the sealed
-overview pin. The operator can enable the new grant after sealing, then
-restart the same binding and retain the packet. Refresh the context and
-recheck the pins after restart. See the “External overview on a configured project” section of
-`pilot-lifecycle-derivative/docs/mcp-guides/publish_approved_set.md`.
+Open a fresh run through the normal T01 bootstrap. Fetch its own C and F and
+save `F.lifecycle.external_overview` as X. If X or either project-ID lifecycle
+route is absent, mark this variant BLOCKED and use a fresh run on a build that
+includes the fixture. Use `C.project_id` for both lifecycle calls in this
+variant. The bootstrap binds two exact path and SHA-256 grants to X's release:
+`X.prior_overview` exists and `X.replacement.published_path` starts vacant.
+The replacement pin is computed when the run is created.
 
-Use the same supersession body with the external prior manifest pin and
-change `derived_files[0].published_path` to the authorized external path.
-When the prior overview entry omits its hash, add
-`prior_derived_pins: [{"path":"@PriorOverview.path","sha256":"@PriorOverview.sha256"}]`
-using the independently verified file and its grant. Before the approved
-write, try a publication plan with the external destination changed to an
-ungranted path and require a blocker with all prior pins intact. Check
-that the approved plan archives the old overview, then verify the exact
-`archive.archived_files` mapping under `_project_relative` and the
-replacement pin at the external destination. The normal bootstrap has no
-external grants. Mark this variant BLOCKED until an authorized separate
-fixture is available.
+Reopen `X.active_manifest`, `X.prior_member`, `X.prior_overview` and
+`X.candidate` with `inspect_file` on the project side. Verify the active
+manifest's `derived_overview` equals `X.prior_overview`. Inspect the replacement
+path and require `file_unavailable`.
+
+Send `X.review` plus the current project ID to `prepare_approval_set`.
+
+```json
+{"project_id":"@C.project_id","release_root":"@X.review.release_root","release_version":"@X.review.release_version","expected_current_manifest_sha256":"@X.active_manifest.sha256","expected_member_ids":"@X.review.expected_member_ids","selection":"@X.review.selection","overview":"@X.review.overview"}
+```
+
+Require `state: "planned"`, send its exact `write_arguments`, and save the
+completed response as ExternalSeal. Reopen the sealed manifest at its returned
+pin and require `pending_owner_review`. Reopen the sealed member and show the
+sealed overview using the returned packet path and manifest refs. Require the
+overview path and SHA-256 to match `X.replacement.review_path` and
+`X.replacement.sha256`.
+
+Follow the **Publication approval gate** above with a separate, actual owner
+decision for this packet and external replacement. Present the sealed
+manifest pin and selection ID, the member and overview, the prior manifest and
+retiring overview pins, and the proposed replacement path and pin. If the
+decision is pending, stop and mark publication BLOCKED. Save the actual
+decision as ExternalOwner and use its evidence reference in
+`publish_approved_set`.
+
+```json
+{"project_id":"@C.project_id","release_root":"@X.review.release_root","release_version":"@X.review.release_version","publication_kind":"supersession","review_manifest_path":"@ExternalSeal.review_manifest_path","review_manifest_sha256":"@ExternalSeal.review_manifest_sha256","expected_current_manifest_sha256":"@X.active_manifest.sha256","owner_approval":{"mode":"caller_attested","review_manifest_sha256":"@ExternalSeal.review_manifest_sha256","release_version":"@X.review.release_version","date":"@ExternalOwner.date","scope":"@ExternalOwner.scope","intended_use":"@ExternalOwner.intended_use","limitations":"@ExternalOwner.limitations","evidence_reference":"@ExternalOwner.evidence_reference"},"derived_files":["@X.replacement"]}
+```
+
+Before sending the exact plan above, send a copy with `.extra.png` appended to
+`derived_files[0].published_path`. Require an explicit external-authorization
+blocker despite the shared prefix. To check the digest grant, keep the exact
+authorized destination and substitute the sealed member's `review_copy_path`
+and `sha256` for the derivative's source. Require an operator-authorized SHA-256
+blocker. Reopen the prior pins and confirm both replacement paths remain
+unavailable.
+
+Send the original plan. Require `state: "planned"` and check its derivative
+path and digest against X. Check that `archive.archived_manifest_sha256` matches
+the prior pin and that `archive.archived_files[X.prior_overview.path]` maps to
+the prior overview SHA-256 under `archive.archive_path/_project_relative/`.
+Send the exact plan's `write_arguments` and require `state: "completed"`.
+Inspect the active manifest, published member and external replacement at
+their returned pins. Inspect the archived manifest and each archive entry
+using its returned path and original digest. Confirm the old external PNG is
+unavailable at its original path and the sealed packet and candidate still
+match their pins. Retry the original write arguments and compare the receipt.
 
 ## T18 · Retry and conflict recovery
 
@@ -491,6 +522,10 @@ Review the plan, then submit its exact `write_arguments` with
 seeds under Working/Travel Kit at `seeds[].seed_path` and their returned
 pins. Reopen source members, archive index at `archive_index_path` /
 `archive_index_sha256`, and `files[].archived_path` at `source_sha256`.
+For archived AppleDouble and XMP sidecars, call `inspect_file` with
+`root: "project"`, the exact archived path, `expected_sha256` set to the
+source pin, and `preview: false`. Compare the returned SHA-256 and byte count
+with the completed archive index.
 Verify the original active manifest and untouched entries by their original
 pins. Retry the original write. Repeat the plan with
 `candidates_root: "Props/Travel Kit/Candidates"` and require policy rejection.
@@ -537,11 +572,9 @@ and keep the legacy digest separately.
 - Fresh validation runs on the combined build enable the synthetic
   `evidence_bundles` profile at `QC/Bundles`. On other bindings check
   `C.authorized_destinations.evidence_bundles` before using indexed export.
-- The external overview variant requires the derivative-capable config and
-  the two operator grants described in T17. The new grant depends on the
-  actual sealed PNG bytes. Phase 1 cannot provision this config. Require
-  the external prior fixture and operator support before attempting the
-  variant. Any actual owner approval evidence must come from the owner.
+- Fresh validation runs include the dedicated T17 external-overview fixture
+  and both exact grants. Existing run endpoints retain their original fixtures.
+  Publication in an independent run requires its own owner decision.
 - Source contracts reviewed in the sibling worktrees were `pilot-unified`
   at `4e17cdd`, `pilot-donor-preparation` at `6ed12ad`,
   `pilot-donor-integration` at `63f9b99`, `pilot-edit-records` at
