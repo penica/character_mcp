@@ -1,11 +1,13 @@
 """Disposable gate 4 acceptance over the Streamable HTTP MCP transport."""
 
+from io import BytesIO
 from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import zipfile
 
 from PIL import Image
 
@@ -287,6 +289,145 @@ class ProjectValidationTest(unittest.IsolatedAsyncioTestCase):
             result = await self.call(session, "repository")
             self.assertIn("transport_inventory", result["unavailable_checks"])
             self.assertIn("root_not_configured", {row["code"] for row in result["findings"]})
+
+    async def test_repository_link_roles_and_unavailable_dependencies(self):
+        broken = b"[broken](missing%20file.md#section)\n"
+        self.put("Unregistered/Archive/note.md", broken)
+        self.put("Staging/note.md", broken)
+        self.put("Assemblies/note.md", broken)
+        self.put("Historical/note.md", broken)
+        self.put("Guides/valid link.md", b"")
+        self.put("asset-mcp/existing.md", b"")
+        (self.project / "asset-mcp/symlink.md").symlink_to(self.project / "asset-mcp/existing.md")
+        self.put("Guides/excluded.md", b"[existing](../asset-mcp/existing.md)\n"
+                 b"[missing](../asset-mcp/missing.md)\n[symlink](../asset-mcp/symlink.md)\n")
+        self.put("Guides/links.md", b"[valid](<valid%20link.md#here>)\n"
+                 b"[remote](https://example.com)\n[mail](mailto:a@example.com)\n"
+                 b"`[code](missing)`\n```md\n[example](missing)\n```\n")
+        registry = json.loads((self.project / "MASTER_ASSET_REGISTRY.json").read_text())
+        registry.append({"asset_id": "historical", "relative_path": "Historical/note.md",
+                         "sha256": "0" * 64, "file_size_bytes": len(broken), "approval_status": "HISTORICAL"})
+        self.put_json("MASTER_ASSET_REGISTRY.json", registry)
+        alias = "Releases/Other/alias.md"
+        target = "Releases/Other/Approved/v1.0/target.md"
+        pin = self.put(alias, broken)
+        self.put(target, broken)
+        self.put_json("Releases/Other/SET_MANIFEST.json", {
+            "approval": {"approval_status": "APPROVED", "scope": ["documentation"]},
+            "supersedes": {"archived_files": [
+                {"compatibility_copy_path": alias, "archived_path": target, "sha256": pin}
+            ]},
+        })
+        policy = self.config["validation"]
+        del policy["source_root"], policy["transport_root"]
+        self.config_path.write_text(json.dumps(self.config))
+        self.refresh_checksums()
+        async with self.session() as session:
+            result = await self.call(session, "repository")
+            links = {f["path"]: f["severity"] for f in result["findings"] if f["code"] == "broken_local_link"}
+            self.assertEqual(links, {"README.md": "error", "Unregistered/Archive/note.md": "error",
+                                     "Guides/excluded.md": "error", "Historical/note.md": "warning",
+                                     alias: "warning", target: "warning"})
+            self.assertEqual([f["detail"] for f in result["findings"]
+                              if f["path"] == "Guides/excluded.md" and f["code"] == "broken_local_link"], [2, 3])
+            self.assertEqual(set(result["unavailable_checks"]),
+                             {"source_inventory", "transport_inventory", "live_dependencies"})
+            self.put(target, broken + b"changed")
+            self.refresh_checksums()
+            result = await self.call(session, "repository")
+            self.assertIn("invalid_compatibility_copy", {f["code"] for f in result["findings"]})
+            links = {f["path"]: f["severity"] for f in result["findings"] if f["code"] == "broken_local_link"}
+            self.assertEqual((links[alias], links[target]), ("error", "error"))
+
+        policy["work_budget"] = {"max_entries": 1}
+        self.config_path.write_text(json.dumps(self.config))
+        async with self.session() as session:
+            result = await self.call(session, "repository")
+        self.assertEqual(set(result["unavailable_checks"]),
+                         {"source_inventory", "transport_inventory", "live_dependencies", "scan"})
+
+    async def test_release_zip_derivative_uses_bounded_verifier(self):
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, "w") as stream:
+            stream.writestr("payload.txt", "stored payload")
+        path = f"{self.release}/package.zip"
+        good = archive.getvalue()
+        self.active["derived_files"].append({
+            "published_path": path, "sha256": self.put(path, good), "role": "package",
+        })
+        self.put_json(self.active_manifest, self.active)
+        async with self.session() as session:
+            result = await self.call(session)
+            self.assertEqual(result["status"], "pass")
+            bad = good.replace(b"stored payload", b"broken payload")
+            self.active["derived_files"][-1]["sha256"] = self.put(path, bad)
+            self.put_json(self.active_manifest, self.active)
+            result = await self.call(session)
+            self.assertIn((path, "payload_invalid_or_mismatched"), {
+                (finding["path"], finding["code"]) for finding in result["findings"]
+            })
+
+    async def test_repository_zip_above_former_encoded_limit(self):
+        path = self.project / "large.zip"
+        block = bytes(1024 * 1024)
+        with zipfile.ZipFile(path, "w") as archive, archive.open("payload", "w") as member:
+            for _ in range(64):
+                member.write(block)
+        size = path.stat().st_size
+        self.assertGreater(size, 64 * 1024**2)
+        with path.open("rb") as stream:
+            digest = file_digest(stream, "sha256").hexdigest()
+        self.put_json("MASTER_ASSET_REGISTRY.json", [
+            {"asset_id": "large", "relative_path": "large.zip", "sha256": digest, "file_size_bytes": size}
+        ])
+        self.refresh_checksums()
+        async with self.session() as session:
+            result = await self.call(session, "repository")
+        self.assertEqual(result["checks"]["asset_registry"]["status"], "pass", result)
+        self.assertEqual(result["checks"]["checksum_inventory"]["status"], "pass", result)
+
+        self.config["validation"]["work_budget"] = {"max_read_bytes": size * 2}
+        self.config_path.write_text(json.dumps(self.config))
+        async with self.session() as session:
+            result = await self.call(session, "repository")
+        self.assertIn("asset_registry", result["unavailable_checks"])
+        self.assertIn(("asset_registry", "large.zip", "max_read_bytes"),
+                      {(f["check_id"], f["path"], f["detail"]) for f in result["findings"]
+                       if f["code"] == "check_budget_exhausted"})
+
+    async def test_repository_zip_crc_and_bounds(self):
+        registry = json.loads((self.project / "MASTER_ASSET_REGISTRY.json").read_text())
+
+        def register(name, data):
+            pin = self.put(name, data)
+            registry.append({"asset_id": name, "relative_path": name, "sha256": pin, "file_size_bytes": len(data)})
+
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, "w") as stream:
+            stream.writestr("../never-extracted", b"stored payload")
+        good = archive.getvalue()
+        register("good.zip", good)
+        register("bad.zip", good.replace(b"stored payload", b"broken payload"))
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as stream:
+            stream.writestr("big", b"x" * 8192)
+        register("over-expanded.zip", archive.getvalue())
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_BZIP2) as stream:
+            stream.writestr("unsupported", b"payload")
+        register("unsupported.zip", archive.getvalue())
+        self.put_json("MASTER_ASSET_REGISTRY.json", registry)
+        self.config["validation"]["work_budget"] = {"max_hash_file_bytes": 4096}
+        self.config_path.write_text(json.dumps(self.config))
+        self.refresh_checksums()
+        async with self.session() as session:
+            result = await self.call(session, "repository")
+        findings = {f["path"]: (f["code"], f["severity"]) for f in result["findings"]
+                    if f["check_id"] == "asset_registry"}
+        self.assertEqual(findings, {"bad.zip": ("invalid_asset_record_or_payload", "error"),
+                                    "over-expanded.zip": ("input_exceeds_limit", "unavailable"),
+                                    "unsupported.zip": ("input_exceeds_limit", "unavailable")})
+        self.assertFalse((self.root / "never-extracted").exists())
 
     async def test_streamed_historical_checksum_and_work_budget(self):
         relative = "Historical/large.zip"
