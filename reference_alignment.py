@@ -8,9 +8,10 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from PIL import Image, ImageChops
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import NotRequired, TypedDict
 
+from image_coordinates import NativeInteger
 from protected_edit import MAX_PIXELS, ActionableToolError, ExpectedJobError, load_png
 
 MAX_RESIDUAL = 1.0
@@ -18,7 +19,7 @@ MAX_RESIDUAL = 1.0
 
 PixelCenter = Annotated[tuple[float, float], Field(description="Pixel center [x, y], from the upper left.")]
 PlacementBox = Annotated[
-    tuple[StrictInt, StrictInt, StrictInt, StrictInt],
+    tuple[NativeInteger, NativeInteger, NativeInteger, NativeInteger],
     Field(description="Integer [left, top, right, bottom], with exclusive right and bottom edges."),
 ]
 
@@ -32,7 +33,7 @@ class Placement(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     crop_box: PlacementBox
-    source_canvas_size: tuple[StrictInt, StrictInt] | None = None
+    source_canvas_size: tuple[NativeInteger, NativeInteger] | None = None
     source_content_box: PlacementBox | None = None
     opacity_path: str | None = None
 

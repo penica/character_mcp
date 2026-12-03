@@ -14,6 +14,7 @@ from discovery import (
     DEFAULT_SERVER_VERSION, INITIALIZE_INSTRUCTIONS, Environment, public_endpoint, register_discovery,
 )
 from edit_mask import register_mask_builder
+from file_inspection import register_inspect_file
 from prepare_candidates import register_prepare_candidates
 from project_config import load_project_config
 from project_export import register_export_job_results
@@ -66,6 +67,7 @@ def create_server(
         root = config.job_root.path
         register_stage_project_inputs(mcp, config)
         register_export_job_results(mcp, config)
+        register_inspect_file(mcp, config)
     elif edit_root is not None:
         try:
             root = Path(edit_root).resolve(strict=True)

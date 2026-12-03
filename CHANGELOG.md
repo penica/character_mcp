@@ -4,9 +4,17 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ## Unreleased
 
+### Fixed
+
+- Accept whole-valued JSON numbers in alignment placement, mask points and review crop coordinates. Return file SHA-256 pins for saved review comparison and crop PNGs.
+
 ### Added
 
+- Inspection, exact edit previews, and saved review PNGs share a versioned decoded-pixel SHA-256 alongside file hashes.
+
 - MCP initialization instructions direct Character MCP requests to `get_context`, which provides calls for loading the canonical protected-edit workflow and its named references through `get_tool_guide`.
+- Read-only `inspect_file` for bound project and job files, with optional byte pinning, document readback, PNG pixel samples, and native MCP previews and crops.
+- Opt-in exact protected-edit preview with full-resolution artifacts, native details, and decoded-pixel verification on apply.
 
 - Opt-in `--serve-skills` prototype for the canonical Character MCP skill and its references via SEP-2640 with a compatible staging SDK.
 

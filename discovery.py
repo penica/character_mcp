@@ -181,6 +181,8 @@ def register_discovery(
                 "stage_project_inputs.destination": job_base if config else None,
                 "export_job_results.source": job_base if config else None,
                 "export_job_results.destination": project_base,
+                "inspect_file.job": job_base if config else None,
+                "inspect_file.project": project_base,
                 "review_images": job_base,
                 "prepare_candidates": job_base,
                 "prepare_candidates.with_project_id": project_base,
