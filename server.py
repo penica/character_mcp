@@ -9,6 +9,7 @@ from approval_set import register_prepare_approval_set
 from artifact_replay import register_verify_replay
 from artifact_source import register_source_packet
 from artifact_stage import register_stage_packet
+from canvas_geometry import register_canvas_geometry
 from comfy_generation import register_comfy
 from qwen_masked_graph import WORKFLOWS as NATIVE_INPAINT_WORKFLOWS
 from discovery import (
@@ -120,6 +121,7 @@ def create_server(
         return mcp
 
     register_region_analysis(mcp, root)
+    register_canvas_geometry(mcp, root, enable_native_inpaint=enable_native_inpaint)
     register_feature_selection(mcp, root)
     register_protected_edit(mcp, root, server_version=server_version, contract_version=CONTRACT_VERSION, config=config)
     register_prepare_donor(mcp, root)

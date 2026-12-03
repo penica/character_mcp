@@ -11,6 +11,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Stage and restore native crops through the Qwen-enabled `regional_generation` MCP tool. Restore verifies the server's completed generation receipt and returns pinned donor and protected-edit preview arguments.
 - Add opt-in FLUX.2 Klein text-to-image with exact graph pins, local dependency checks, and UUID-based recovery.
 - Add opt-in Qwen masked and reference inpainting with pinned generation masks, recoverable raw PNG receipts, and protected regional restore.
+- Prepare and verify protected native outpaint through `canvas_geometry`, with separately pinned generation and border permission masks. The tool also exposes bounded deterministic Lanczos enlargement.
 
 - Append verified release status to the two protected Daisy documents through exact target and release grants. Completed publication results include the receipt SHA-256.
 

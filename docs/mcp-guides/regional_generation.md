@@ -113,3 +113,7 @@ The public Streamable HTTP tests use a simulated backend. See the [XPU
 qualification record](../handoffs/qwen-masked-qualification.md) for the five
 disposable graph controls and [issue #87](https://github.com/penica/character_mcp/issues/87)
 for serialized public live acceptance.
+
+For canvas extension, use the [pinned outpaint handoff](canvas_geometry.md)
+to build the native canvas and both masks, then verify the applied result
+against the original source rectangle.

@@ -400,7 +400,13 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Implemented bounded FLUX.2 Klein text-to-image groups on the isolated variations lane. See the [MCP guide](docs/mcp-guides/generate_variations.md) for the normalized group manifest, seed sequence, serial admission, and existing generation receipt recovery. Native and reference recipe work remains with the coordinator.
   - Synthetic Streamable HTTP verification covered concurrent calls through two processes sharing the job root, queue busy retry, restart and history recovery after a lost response, settings conflicts, seed overflow, partial failure, and replay verification of completed child receipts. Existing CI discovers these tests.
   - Live XPU acceptance verified two distinct PNGs from one group, both history receipts, serial admission, and identical completed retries. Bounded variations landed in PR #97. Native inpainting is tracked in PR #98.
-- `[]` Medium · Qualify and implement outpaint, upscale, pose, depth and contour workflows.
+- `[o]` Medium · Expose pinned canvas geometry and protected native outpaint on the local native-inpaint candidate.
+  - Prepare from pinned RGB/RGBA job PNGs, preserve native samples and opaque border alpha, and return separately pinned generation and permission masks with regional prepare arguments. Verify final candidates against the original source box.
+  - Expose bounded deterministic Lanczos and an actionable unavailable model-based enlargement state. Exercise protected apply, replay and same-canvas detail generation with synthetic HTTP fixtures only.
+  - Implemented the [canvas MCP workflow](docs/mcp-guides/canvas_geometry.md) on native candidate `5bedc99` and adapted the standalone helper and tests from `560558b`.
+  - Verified synthetic Streamable HTTP through prepare, submit, restore, owner-approved protected apply, independent source and alpha readback and byte-exact replay. Tested stale pins, hidden RGB and a same-size protected detail pass on the preserved Lanczos baseline.
+  - Coordinator review and integration after the native candidate remain open. No live outpaint or detail quality evaluation was run.
+- `[]` Medium · Qualify model-based enlargement, pose, depth and contour workflows.
 - `[]` Release gate · Complete MCP guides, regression and live validation matrices, fresh-client acceptance, rollout and rollback instructions.
 
 ## Task Log
