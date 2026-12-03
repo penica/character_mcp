@@ -26,3 +26,7 @@ Track the acceptance sequence from [issue #45](https://github.com/penica/charact
 | 20. Verify untouched assets | Starting and final active manifests, release members and unrelated file pins match | NOT RUN on the integrated head fixture | NOT RUN |
 
 The original production endpoint returned build `e0a5394cdc6856e6f0bcf45c57465eb2d633c779`, contract `1.0`, environment `production` and 19 tools during the read-only hostname check. The previous validation bootstrap returned build `d4e37e712079a9da50f6cc5536ccc52f128aac59` and two bootstrap tools. These observations establish the baseline for preserving both services when adding the r02 fixture.
+
+## Interim test runs
+
+The integrated coverage build `05b622c` ran 205 tests on each of the released and Skills-pinned SDKs. Both reported 204 passes and one SDK-specific skip. A separate developer run of `test_validation_server.py` on the fixture branch passed all four tests, including the alternate route, isolated run creation, and exact preview digest against the independent oracle. The fixture run stopped before owner approval. Its scheme and prefix were tested in the developer harness, so this provides no deployed HTTPS verdict.
