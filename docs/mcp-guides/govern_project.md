@@ -16,13 +16,15 @@ Use this tool to register working evidence or maintain one exact project documen
 | `update_markdown_section` | `heading` (exact ATX title), `body` (1–8,192 characters of literal text) | Replace one leaf section's body, keeping its heading and all other sections byte-exact. |
 | `record_release_transition` | Active `manifest` pin, `member: {"asset_id": "...", "artifact": { ... }}`, optional `previous` of the same shape | Patch the current registry row from the published release. With a distinct predecessor, update its archived path and link the two rows in both directions. |
 | `append_historical_mapping` | `source_path`, `source_sha256`, `archived_path` | Append a source-path-and-hash mapping to a JSON array after verifying the archived bytes. The old source path can be absent or reused. |
+| `record_publication_approval` | Active `manifest` pin and `publication_plan_sha256` from the completed publication | Append the verified owner decision and release pins to the configured approval registry. |
+| `remove_retired_checksum` | Active `manifest` pin, `publication_plan_sha256`, and `artifact` with the exact retired path and old SHA-256 | Remove the single retired inventory line after verifying archived bytes. |
 | `update_checksum` | `artifact` pin, `previous_sha256` (old entry hash, or null for a new entry) | Replace the exact checksum token or append one GNU-style inventory entry. Preserve the separator, filename, line ending and other bytes. |
 
-Each file pin has `path` and lowercase `sha256`. Candidate pins are PNGs and QC pins are PNG or JSON. All pins refer to existing project files. Use unique entry IDs within each Markdown target. Text fields are rendered as literal text. Existing Markdown is preserved as the original byte prefix. The legacy `update_registry` operation selects a working row by exact `asset_id`, `relative_path` and `sha256`. It reserializes that row and preserves every other row's original bytes. File sizes are bounded to 8 MiB per governance document and 32 MiB per evidence file.
+Each file pin has `path` and lowercase `sha256`. Candidate pins are PNGs and QC pins are PNG or JSON. A retired checksum pin identifies the old inventory path and archived bytes. Use unique entry IDs within each Markdown target. Text fields are rendered as literal text. Existing Markdown is preserved as the original byte prefix. The legacy `update_registry` operation selects a working row by exact `asset_id`, `relative_path` and `sha256`. It reserializes that row and preserves every other row's original bytes. File sizes are bounded to 8 MiB per governance document and 32 MiB per evidence file.
 
 ## Plan, review, write, and resume
 
-1. Call with the bound `project_id`, `job_id`, and the typed `operation`. Pass `expected_before_sha256` for the five controlled operations and for a pinned decision append. Use null to assert absence when creating Markdown. Legacy calls may omit the field. Planning returns the exact `change`, `before_sha256`, `after_sha256`, `plan_sha256` and `write_arguments`.
+1. Call with the bound `project_id`, `job_id`, and the typed `operation`. Pass `expected_before_sha256` for the controlled operations and for a pinned decision append. Use null to assert absence when creating Markdown. Legacy calls may omit the field. Planning returns the exact `change`, `before_sha256`, `after_sha256`, `plan_sha256` and `write_arguments`.
 2. Review the exact change, then send the returned `write_arguments` to `govern_project`. The plan digest binds the operation, both target hashes, and the bound directories. The project directory lock serializes cooperating export, lifecycle and governance writers. A write revalidates the target and source pins, durably records its intent in the job root, installs the file atomically and reopens it to verify the result.
 3. Save the returned `receipt` job pin and the controlled operation's `readback` project pin. For checksums, `inspect_file` supports UTF-8 text at the exact granted inventory target. The returned readback attests the write's committed bytes. Use `inspect_file` with `root: "job"`, the receipt path, and its SHA-256 as `expected_sha256`. Replay the identical write arguments after a disconnect or transient storage error. A durable completed receipt reports the original verified write even after later updates. Inspect the target separately for its current state.
 4. An interrupted intent blocks other writes to that target in this binding until the reviewed write is recovered. If the file contains the pinned original bytes, recovery verifies evidence and retries installation. If it contains the exact proposed bytes and the intent matches, recovery verifies them and finishes the receipt. For other bytes, restore the pinned file under operator control before retrying. Stale plans with no pending intent can be replaced by a newly reviewed plan.
@@ -38,6 +40,36 @@ The JSON registry needs existing canonical rows with `asset_id`, `filename`, `re
 For a section update, use a unique literal ATX heading outside fenced code blocks. Give it a body containing literal text. The tool rejects child sections, ambiguous spellings, unclosed fences, and unsupported structures such as Setext headings or raw HTML. When changing a decision, append an entry with a fresh ID so the earlier record stays intact.
 
 Keep separate evidence for technical completion, artistic approval, publication, documentation, validation and closure. The owner decision and publication transaction are prerequisites in their own tools. If documentation fails after publication, keep the completed publication and saved governance arguments. Recover the interrupted document first, or inspect stale inputs and plan that document again. Continue with new plans for subsequent targets after verifying the readback.
+
+## Publication-backed approval and checksum retirement
+
+Take `manifest.path`, `manifest.sha256`, and `publication_plan_sha256` from the
+completed publication's `manifest_path`, `new_manifest_sha256`, and `plan_sha256`.
+Both operations reopen the active manifest, durable publication intent, and
+completion receipt. A saved publication plan alone cannot authorize either
+change. Pass the current target digest as `expected_before_sha256` and review
+the exact delta before using the returned write arguments.
+
+`record_publication_approval` requires a decision-backed publication. It reopens
+the decision referenced by the manifest, verifies its full pin and approved
+publication intent, and appends the stored caller-attested owner evidence as
+literal text. The prior Markdown remains an exact byte prefix. The operation
+takes no approval prose or scope and cannot approve a candidate. The same
+manifest can be recorded once per registry. Reuse the original write arguments
+to retrieve its receipt after a restart.
+
+`remove_retired_checksum` requires the path and old hash in both the completed
+publication's archive mapping and the inventory. It reopens the archive index,
+prior manifest and archived file at their recorded digests. The old path must
+be retired and absent. The operation removes only the selected line, including
+its original line ending. If the inventory should list the new or archived
+path, grant that exact entry and use a separate reviewed `update_checksum` plan
+with the refreshed inventory hash.
+
+When replacing a legacy release, seal the exact prior view IDs, including
+spaces in labels such as `front right` and `rear left`. The registry transition
+joins the successor's `member_id` to the prior manifest's `member_id`, `view`,
+or `member` in that order. Registry asset IDs are separate identifiers.
 
 ## Disposable project fixture
 
@@ -84,6 +116,8 @@ The controlled fixture emits the exact configuration and pins. Each of these map
 | `markdown_sections` | Nonempty list of exact ATX heading labels for `update_markdown_section`. |
 | `release_registries` | Object with `release_root` and `rows`. Map each permitted asset ID to its exact active or archived artifact paths under that release root. Optional `new_rows` maps an explicitly insertable ID to `{"category": "character_master", "companion_documentation": ["PROJECT_STATUS.md"]}` or the project's equivalent metadata. |
 | `historical_mappings` | Nonempty list of distinct `{"source_path": "...", "archived_path": "..."}` objects. |
-| `checksum_entries` | Nonempty list of exact project-relative inventory entry paths for a granted `.txt` target. |
+| `checksum_entries` | Nonempty list of exact project-relative inventory entry paths for `update_checksum` or `remove_retired_checksum`. Both may share one inventory. |
+| `approval_registries` | Nonempty list of exact configured revision roots for a `record_publication_approval` target. The target must be an existing `Approval_Registry.md` at an exact granted path outside release and evidence roots. The basename exception applies only to this operation. |
+| `checksum_retirement_releases` | Nonempty list of exact configured revision roots for a `remove_retired_checksum` inventory target. Also grant each old entry path in `checksum_entries`. |
 
 Use the bound project's instructions to select applicable records before creating grants. Daisy's root and Character Masters instructions, approval process and versioning rules identify the per-release `SET_MANIFEST.json`, `MASTER_ASSET_REGISTRY.json`, `REFERENCE_HIERARCHY.md` and `00_Project_Management/Approval_Registry.md` as authority sources. Use `PROJECT_STATUS.md`, `CHANGELOG.md`, `00_Project_Management/Decision_Log.md` and applicable development or reconstruction status documents to record progress. Grant only the exact affected headings and registry rows. The checksum inventory is `SHA256SUMS.txt`. Existing publication and candidate archive indexes remain the immutable mapping evidence. Use a separately granted live mapping document for lookups that need an additional pinned mapping.

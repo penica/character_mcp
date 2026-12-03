@@ -20,6 +20,7 @@ import project_governance as governance
 from governance_fixture import (
     APPROVALS, CANDIDATE, DECISION_LOG, QC, REGISTRY, RELEASE, provision_controlled_fixture, provision_governance_fixture,
 )
+from lifecycle_validation_fixture import provision_lifecycle_fixture
 from project_config import load_project_config
 from project_export import project_directory_lock
 
@@ -324,6 +325,195 @@ class GovernanceHTTPTest(unittest.IsolatedAsyncioTestCase):
             async with self.session("--edit-root", job, "--project-config", binding) as session:
                 retry = (await session.call_tool("govern_project", plan["write_arguments"])).structured_content
                 self.assertEqual(retry, result)
+
+    async def test_publication_backed_governance_over_http(self):
+        def digest(data):
+            return sha256(data).hexdigest()
+
+        async def call(tool, args):
+            reply = await session.call_tool(tool, args)
+            self.assertFalse(reply.is_error, reply.content)
+            return reply.structured_content
+
+        with TemporaryDirectory() as temporary:
+            fixture = Path(temporary)
+            provision_lifecycle_fixture(fixture, fixture, "test")
+            config_path, project = fixture / "project.json", fixture / "project"
+            config = json.loads(config_path.read_bytes())
+            dataset = json.loads((fixture / "fixture.json").read_bytes())["sets"]["turnaround"]
+            review = dataset["review"]
+            root = review["release_root"]
+            active_path = project / dataset["prior_manifest"]["path"]
+            legacy = json.loads(active_path.read_bytes())
+            for key in ("schema_version", "status", "release_root"):
+                del legacy[key]
+            legacy["approval"] = {"approval_status": "APPROVED"}
+            old_derivative = legacy.pop("derived_files")[0]
+            legacy["derived_overview"] = {"path": old_derivative["published_path"], "sha256": old_derivative["sha256"]}
+            # The legacy manifest uses view in place of member_id and includes spaces in its labels.
+            views = {name: "back" if name == "rear" else name.replace("-", " ")
+                     for name in review["expected_member_ids"]}
+            for row in legacy["members"]:
+                row["view"] = views[row.pop("member_id")]
+            for row in review["selection"] + review["overview"]:
+                row["member_id"] = views[row["member_id"]]
+            for field in ("expected_member_ids", "native_overview_member_ids"):
+                review[field] = [views[value] for value in review[field]]
+            active_path.write_text(json.dumps(legacy))
+            prior = digest(active_path.read_bytes())
+            review["expected_current_manifest_sha256"] = prior
+            approval = "Docs/Approval_Registry.md"
+            inventory = "SHA256SUMS.txt"
+            original = b"# Approval Registry\r\n\r\n## Earlier approval\r\n\r\nKeep these bytes.\r\n"
+            (project / approval).write_bytes(original)
+            old_overview = dataset["prior_overview"]
+            new_overview = dataset["expected_native_overview"]
+            retired = f"{old_overview['sha256'].upper()} *{old_overview['path']}\r\n".encode()
+            unrelated = b"0" * 64 + b"  elsewhere.png\n"
+            (project / inventory).write_bytes(unrelated + retired + unrelated)
+            grants = config["governance"]
+            grants["targets"].update(record_publication_approval=[approval], remove_retired_checksum=[inventory],
+                                     update_checksum=[inventory])
+            grants["approval_registries"] = {approval: [root]}
+            grants["checksum_retirement_releases"] = {inventory: [root]}
+            grants["checksum_entries"] = {inventory: [old_overview["path"], new_overview["path"]]}
+            config_path.write_text(json.dumps(config))
+            endpoint = ("--edit-root", fixture / "job", "--project-config", config_path)
+            ids = {key: config[key] for key in ("project_id", "job_id")}
+
+            def request(target, before, **fields):
+                return {**ids, "expected_before_sha256": digest(before), "operation": {"target": target, **fields}}
+
+            async with self.session(*endpoint) as session:
+                sealed_plan = await call("prepare_approval_set", review)
+                sealed = await call("prepare_approval_set", sealed_plan["write_arguments"])
+                overview = sealed["manifest"]["native_overview"]
+                publication = {
+                    "review_manifest_path": sealed["review_manifest_path"],
+                    "review_manifest_sha256": sealed["review_manifest_sha256"],
+                    "release_version": review["release_version"], "publication_kind": "supersession",
+                    "expected_current_manifest_sha256": prior, "derived_files": [{
+                        "review_path": overview["path"], "published_path": dataset["expected_native_overview"]["path"],
+                        "sha256": overview["sha256"], "role": "native overview",
+                    }],
+                }
+                selector = {"project_id": ids["project_id"], "release_root": root}
+                preflight = await call("plan_publication_intent", {**selector, "publication": publication})
+                decision_args = {
+                    **selector, "publication": publication, "request_id": "fixture",
+                    "publication_intent_sha256": preflight["publication_intent_sha256"],
+                    "attestation": {"mode": "caller_attested", "decision": "approve", "owner": "Fixture owner",
+                                    "scope": "release_and_derivatives", "date": "2026-01-03",
+                                    "instruction": "Synthetic approval for these exact bytes."},
+                }
+                rejected = await call("record_project_owner_decision", {
+                    **decision_args, "request_id": "rejected",
+                    "attestation": {**decision_args["attestation"], "decision": "reject"},
+                })
+                refused = await session.call_tool("publish_approved_set", {
+                    **selector, **publication, "decision_ref": rejected["decision_ref"],
+                })
+                self.assertTrue(refused.is_error)
+                self.assertIn("does not authorize publication", refused.content[0].text)
+                decision = await call("record_project_owner_decision", decision_args)
+                plan = await call("publish_approved_set", {**selector, **publication,
+                                                           "decision_ref": decision["decision_ref"]})
+                manifest = {"path": plan["manifest_path"], "sha256": plan["new_manifest_sha256"]}
+                proof = {"manifest": manifest, "publication_plan_sha256": plan["plan_sha256"]}
+                approval_args = request(approval, original, kind="record_publication_approval", **proof)
+                self.assertEqual((await call("govern_project", approval_args))["status"], "blocked")
+                completed = await call("publish_approved_set", plan["write_arguments"])
+                self.assertEqual(completed["state"], "completed")
+                receipt = project / completed["receipt_path"]
+                decision_path = project / decision["decision_path"]
+                unchanged = snapshot(project)
+                for args in (
+                    request(approval, original, kind="decision", entry_id="test", disposition="recorded",
+                            subject="test", rationale="test"),
+                    request(approval, original, kind="record_publication_approval",
+                            **{**proof, "manifest": {**manifest, "sha256": prior}}),
+                    request(approval, original, kind="record_publication_approval",
+                            **{**proof, "manifest": {**manifest, "path": "Releases/Kit/SET_MANIFEST.json"}}),
+                    {**approval_args, "expected_before_sha256": "0" * 64},
+                ):
+                    self.assertEqual((await call("govern_project", args))["status"], "blocked")
+                for extra in ({"scope": "release"}, {"statement": "Caller supplied"}, {"publication_plan_sha256": "000"}):
+                    reply = await session.call_tool("govern_project", {
+                        **approval_args, "operation": {**approval_args["operation"], **extra},
+                    })
+                    self.assertTrue(reply.is_error)
+                for path in (receipt, decision_path):
+                    saved = path.read_bytes()
+                    path.write_bytes(b"{}")
+                    self.assertEqual((await call("govern_project", approval_args))["status"], "blocked")
+                    path.write_bytes(saved)
+                self.assertEqual(snapshot(project), unchanged)
+
+                approval_plan = await call("govern_project", approval_args)
+                self.assertEqual(approval_plan["status"], "planned", approval_plan)
+                saved_manifest = active_path.read_bytes()
+                active_path.write_bytes(b"{}")
+                self.assertEqual((await call("govern_project", approval_plan["write_arguments"]))["status"], "blocked")
+                active_path.write_bytes(saved_manifest)
+                approval_result = await call("govern_project", approval_plan["write_arguments"])
+                self.assertEqual(approval_result["status"], "verified", approval_result)
+                self.assertEqual((project / approval).read_bytes(), original + approval_plan["change"]["append"].encode())
+                self.assertIn(b"Synthetic approval for these exact bytes", (project / approval).read_bytes())
+                duplicate = {**approval_args, "expected_before_sha256": approval_result["after_sha256"]}
+                self.assertEqual((await call("govern_project", duplicate))["status"], "blocked")
+
+                registry = dataset["registry"]
+                for transition in dataset["registry_transitions"]:
+                    target = registry["path"]
+                    update = await call("govern_project", request(
+                        target, (project / target).read_bytes(), kind="record_release_transition",
+                        manifest=manifest, **transition,
+                    ))
+                    self.assertEqual(update["status"], "planned", update)
+                    registry_result = await call("govern_project", update["write_arguments"])
+                    self.assertEqual(registry_result["status"], "verified", registry_result)
+                current = json.loads((project / registry["path"]).read_bytes())
+                self.assertEqual(sum(row.get("approval_status") == "APPROVED" for row in current), 8)
+                self.assertEqual(sum(row.get("approval_status") == "SUPERSEDED" for row in current), 6)
+                self.assertIn({"unrelated": "preserve"}, current)
+
+                checksum_args = request(inventory, unrelated + retired + unrelated, kind="remove_retired_checksum",
+                                        artifact={key: old_overview[key] for key in ("path", "sha256")}, **proof)
+                for artifact in ({"path": "elsewhere.png", "sha256": "0" * 64},
+                                 {"path": old_overview["path"], "sha256": "0" * 64}):
+                    blocked = {**checksum_args, "operation": {**checksum_args["operation"], "artifact": artifact}}
+                    self.assertEqual((await call("govern_project", blocked))["status"], "blocked")
+                archived = project / completed["archive"]["archived_files"][old_overview["path"]]["archived_path"]
+                saved_archive = archived.read_bytes()
+                archived.write_bytes(b"changed")
+                self.assertEqual((await call("govern_project", checksum_args))["status"], "blocked")
+                archived.write_bytes(saved_archive)
+                checksum_plan = await call("govern_project", checksum_args)
+                self.assertEqual(checksum_plan["status"], "planned", checksum_plan)
+                checksum_result = await call("govern_project", checksum_plan["write_arguments"])
+                self.assertEqual(checksum_result["status"], "verified", checksum_result)
+                self.assertEqual((project / inventory).read_bytes(), unrelated + unrelated)
+                added = await call("govern_project", request(
+                    inventory, unrelated + unrelated, kind="update_checksum", previous_sha256=None,
+                    artifact={key: new_overview[key] for key in ("path", "sha256")},
+                ))
+                self.assertEqual(added["status"], "planned", added)
+                self.assertEqual((await call("govern_project", added["write_arguments"]))["status"], "verified")
+                new_line = f"{new_overview['sha256']}  {new_overview['path']}\n".encode()
+                self.assertEqual((project / inventory).read_bytes(), unrelated + unrelated + new_line)
+                final = snapshot(project)
+                self.assertEqual({name for name in final if final[name] != unchanged[name]},
+                                 {approval, inventory, registry["path"]})
+
+            async with self.session(*endpoint) as session:
+                for plan, expected in ((approval_plan, approval_result), (checksum_plan, checksum_result)):
+                    self.assertEqual(await call("govern_project", plan["write_arguments"]), expected)
+                    for key in (("receipt", "readback") if expected == approval_result else ("receipt",)):
+                        pin = expected[key]
+                        reopened = await call("inspect_file", {"root": pin["root"], "path": pin["path"],
+                                                               "expected_sha256": pin["sha256"]})
+                        self.assertEqual(reopened["sha256"], pin["sha256"])
+
 
 class ControlledGovernanceTest(unittest.TestCase):
     def setUp(self):
