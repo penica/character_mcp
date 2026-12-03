@@ -2004,7 +2004,11 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(capabilities[key]["tool"], tools)
                 self.assertFalse(capabilities["generation"]["available"])
                 self.assertTrue(capabilities["generation"]["reason"])
-                self.assertTrue(all(scope["available"] for scope in capabilities["discovery"]["scopes"].values()))
+                scopes = capabilities["discovery"]["scopes"]
+                for scope in ("release", "candidate", "qc", "job", "asset"):
+                    self.assertTrue(scopes[scope]["available"], scope)
+                self.assertFalse(scopes["registry"]["available"])
+                self.assertEqual((await discover("registry"))["entries"], [])
                 guide = context["guide_calls"]["discover_artifacts"]
                 self.assertEqual((await call(guide["name"], **guide["arguments"]))["status"], "available")
 
