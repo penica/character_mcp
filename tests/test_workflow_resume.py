@@ -48,7 +48,7 @@ class WorkflowResumeTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTestCa
             proposed = state["evidence"]["review_dependencies"]["proposed"]
             self.assertEqual((await self.follow(session, state))["sha256"], proposed["sha256"])
             self.assertEqual(self.snapshot(), prior)
-            context = (await self.call(session, "get_context", {})).structured_content
+            context = (await self.call(session, "get_context", {"detail": "full"})).structured_content
             self.assertTrue(context["capabilities"]["workflow_resume"]["available"])
             guide = await self.call(session, "get_tool_guide", {"tool_name": "resume_protected_workflow"})
             self.assertEqual(guide.structured_content["status"], "available")

@@ -44,7 +44,7 @@ hash with the actual pin. These read grants are independent of publication.
 The source and transport roots are individually optional, absolute operator
 paths disjoint from the project and job. Missing roots and inventory files
 produce unavailable findings. Project documents cannot override the roots.
-`get_context` shows validation scope grants, the effective work budget and which
+`get_context({"detail":"full"})` shows validation scope grants, the effective work budget and which
 optional roots are configured.
 
 For a linked legacy archive without a manifest digest, configure the exact

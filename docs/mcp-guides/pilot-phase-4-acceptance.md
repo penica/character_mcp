@@ -30,8 +30,8 @@ Initialize Streamable HTTP on the validation bootstrap, capture `tools/list`,
 call `get_context` and `open_validation_run` with `{}`, then initialize a
 fresh session at the returned `endpoint`. Repeat provisioning for B and
 use B's own aliases and pins throughout that run. On each run capture
-`tools/list` including schemas, execute the returned `first_call` and save
-the context as C. Call `get_fixture_manifest({})` as F. Confirm the run ID,
+`tools/list` including schemas, execute the returned `first_call`, then save the result of
+`get_context({"detail":"full"})` as C. Call `get_fixture_manifest({})` as F. Confirm the run ID,
 server version, validation environment, binding IDs, advertised path bases,
 authorized destinations and actual tool list. Save the client and protocol
 versions. Fetch the guide for each capability used with

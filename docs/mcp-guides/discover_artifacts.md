@@ -1,6 +1,6 @@
 # discover_artifacts
 
-Call `get_context` first. The tool is available with an operator-bound project and job. Read `capabilities.discovery.scopes` for availability and `authorized_destinations` for the configured project-relative roots. All calls are read-only.
+Call `get_context({"detail":"full"})` for the exact discovery scopes. The tool is available with an operator-bound project and job. Read `capabilities.discovery.scopes` for availability and `authorized_destinations` for the configured project-relative roots. All calls are read-only.
 
 | `scope` | `path` or `asset_id` | Returned evidence |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ For an unmapped ID, ask the operator for a mapping or obtain the exact authorize
 Open a fresh validation fixture as described in the acceptance guide, then run these calls on its job endpoint. The fixture has a prop release with a separate candidate directory.
 
 ```json
-{"name":"get_context","arguments":{}}
+{"name":"get_context","arguments":{"detail":"full"}}
 {"name":"discover_artifacts","arguments":{"scope":"release","path":"Props/Travel Kit","limit":1}}
 {"name":"discover_artifacts","arguments":{"scope":"release","path":"Props/Travel Kit","offset":1}}
 {"name":"discover_artifacts","arguments":{"scope":"candidate","path":"Working/Travel Kit"}}

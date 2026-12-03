@@ -119,18 +119,18 @@ class ContextResult(TypedDict):
     binding: Binding
     path_bases: dict[str, LifecycleBase | PathConvention | None]
     validation: ValidationEntry | CompactValidationEntry
-    # Fields specific to the default full response.
+    generation_workflows: list[str] | dict[str, str]
+    tools: list[str]
+    guide_calls: dict[str, ToolCall]
+    # Fields specific to the full response.
     environment: NotRequired[Environment]
     project_id: NotRequired[str | None]
     job_id: NotRequired[str | None]
     authorized_destinations: NotRequired[Destinations | None]
     destinations: NotRequired[DestinationContext]
-    generation_workflows: list[str] | dict[str, str]
     workflows: NotRequired[dict[str, Workflow]]
-    tools: NotRequired[list[str]]
     tool_schema_sha256: NotRequired[str]
     policies: NotRequired[PublicPolicies]
-    guide_calls: NotRequired[dict[str, ToolCall]]
     guides: NotRequired[dict[str, Guide]]
     capabilities: NotRequired[dict[str, dict[str, object]]]
     job_retention: NotRequired[dict[str, object]]
@@ -180,10 +180,10 @@ def register_discovery(
     r03_validation: bool = False, lifecycle_validation: bool = False,
 ):
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
-    async def get_context(detail: Literal["full", "compact"] = "full") -> ContextResult:
+    async def get_context(detail: Literal["full", "compact"] = "compact") -> ContextResult:
         """Call first to discover the binding, path bases, tools, guides, and validation entry.
 
-        Use detail="compact" for routing only.
+        Use detail="full" for exact grants, capabilities, policies, and limits.
         """
         inventory = await mcp.list_tools()
         tools = sorted(tool.name for tool in inventory)
@@ -252,6 +252,16 @@ def register_discovery(
             },
         }
         binding: Binding = {"project_id": project_id, "job_id": job_id, "environment": environment}
+        extra_guides = {"r02_validation"} if r02_validation else set()
+        if r03_validation:
+            extra_guides.add("r03_validation")
+        if lifecycle_validation:
+            extra_guides.add("lifecycle_validation")
+        guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES} | extra_guides)
+        guide_calls = {
+            name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
+            for name in guide_names
+        }
         if detail == "compact":
             operations = [*tools]
             if config and config.revision_roots:
@@ -275,14 +285,14 @@ def register_discovery(
                 "contract_version": CONTRACT_VERSION,
                 "binding": binding,
                 "path_bases": compact_bases,
+                "tools": tools,
                 "enabled_operations": sorted(operations),
                 "generation_workflows": {
                     workflow: "connectivity_probe" if workflow == "solid_color" else "unchecked"
                     for workflow in enabled_workflows
                 },
-                "first_call": {"name": "get_tool_guide", "arguments": {
-                    "tool_name": "lifecycle_validation" if lifecycle_validation else SKILL_NAME,
-                }},
+                "guide_calls": guide_calls,
+                "first_call": guide_calls["lifecycle_validation" if lifecycle_validation else SKILL_NAME],
                 "validation": {
                     "available": validation_url is not None,
                     "connection_scope": "separate" if validation_url else None,
@@ -293,16 +303,6 @@ def register_discovery(
                     ),
                 },
             }
-        extra_guides = {"r02_validation"} if r02_validation else set()
-        if r03_validation:
-            extra_guides.add("r03_validation")
-        if lifecycle_validation:
-            extra_guides.add("lifecycle_validation")
-        guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES} | extra_guides)
-        guide_calls = {
-            name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
-            for name in guide_names
-        }
         destinations = None if config is None else {
             "candidate_dirs": config.candidate_dirs,
             "qc_dirs": config.qc_dirs,

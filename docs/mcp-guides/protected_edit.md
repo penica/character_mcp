@@ -48,7 +48,7 @@ means the saved image was omitted from the inline response.
 
 The operator can set `protected_preview.max_response_bytes` (4,096 to
 8,388,608, default 2,097,152) and `protected_preview.max_image_blocks`
-(0 to 32, default 8) in project configuration. `get_context` reports the
+(0 to 32, default 8) in project configuration. `get_context({"detail":"full"})` reports the
 effective policy. The byte limit covers the serialized tool result, including
 the mirrored JSON text and base64 image data. If the full metadata exceeds the
 budget, `delivery.compact` is true and the response includes the review
