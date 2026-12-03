@@ -160,3 +160,11 @@ binding, effective policies, read-only inspections and the ComfyUI integration.
 If any mandatory probe fails, restore the saved service pointer and override,
 restart the production unit, and verify the prior build, fingerprint and
 read-only binding again. Report validation and production results separately.
+
+The r02 validation ingress is staged for `/character-r02-validation/mcp` and
+`/character-r02-validation/runs/<48 lowercase hex digits>/mcp`, using a separate
+`127.0.0.1:8877` upstream. An isolated nginx syntax test passed for the exact
+route and upstream. The active MCP virtual host inherits loopback and private
+network allow rules followed by `deny all`. Add the validation location
+without local access rules so it inherits that boundary. Keep access logging
+disabled for capability URLs and leave both existing MCP route blocks intact.
