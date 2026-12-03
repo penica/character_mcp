@@ -1,10 +1,10 @@
-# Regional production binding proposal
+# Regional production binding
 
-Pending fixture acceptance and applicable authorization. Configuring the binding does not create, approve or publish a regional release.
+The owner authorized this separate binding after fixture acceptance. PR #117 deployed as `171cdf737ac06330604c9772440456b94422f4b4`, contract `1.0`, with 31 tools. The independent coordinator can now connect. The legacy regional reference remains in place and the first manifest-backed publication still requires its own owner decision.
 
 ## Isolated deployment
 
-| Item | Proposed value |
+| Item | Effective value |
 | --- | --- |
 | Project and job | `daisy / hips-pelvis-glutes` |
 | Connection | `https://mcp.hp-z4.penic.net/character-hips/mcp` |
@@ -49,3 +49,19 @@ Source config should pin the existing regional PNG and `Master Character/Master 
 ## Resolution constraints
 
 A 1536 × 1536 RGB artifact contains 2,359,296 pixels and fits protected edit's 8,000,000 decoded-pixel ceiling. Native inpaint validates RGB working dimensions at multiples of 32 and a matching binary generation mask. This is an input contract and does not qualify 1536 × 1536 native model output on the installed hardware. The existing regional crop wrapper uses a 512 × 512 working surface and restores the donor into native coordinates for protected compositing. FLUX's public text and image generation recipes limit each edge to 1024. The disposable acceptance evidence qualifies 1536 × 1536 saved artifacts and protected editing, with separate model-runtime status.
+
+## Rollout verification
+
+Read-only production HTTPS returned `daisy / hips-pelvis-glutes` and resolved
+the regional composite, Master Body Back and Master Face Back pins in a
+staging plan. The legacy companion Markdown matched its pinned hash. Release
+validation reached the authorized regional root and reported the missing
+active manifest expected before first publication. The existing Master Body
+HTTPS connection stayed on its earlier build and passed release validation
+with zero findings. The regional PNG, companion and Body manifest matched
+their pre-rollout hashes.
+
+Registered job creation and candidate development remain for the coordinator.
+The fully mutating acceptance run used an isolated disposable project. Its
+generation tests used a synthetic backend. Neither an artistic owner
+decision nor real regional model inference was exercised during rollout.

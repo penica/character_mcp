@@ -15,8 +15,9 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 - `[o]` P0 · Enable an independent Daisy hips, pelvis and glutes workstream. [Issue #115](https://github.com/penica/character_mcp/issues/115)
   - Prove exact source authority and separate workspace grants. Test an eight-member first manifest-backed release with legacy retention, derived overview, governance and independent validation. Keep existing Master Body and Face content and bindings intact.
-  - Production grants currently cover only Master Body. The regional directory lacks its own manifest and AGENTS file. [Implementation and acceptance plan](docs/handoffs/regional-master-plan.md)
-  - Implemented optional exact first-release registry destinations and verified them over disposable Streamable HTTP. The owner decision binds each computed ID and row grant, and governance reopens the completed receipt before appending. The regional integration and production acceptance remain pending. [Configuration and transition](docs/mcp-guides/govern_project.md#first-manifest-backed-regional-release)
+  - At intake, production grants covered only Master Body. The regional directory had no active manifest or regional AGENTS file. [Implementation and acceptance plan](docs/handoffs/regional-master-plan.md)
+  - Implemented optional exact first-release registry destinations and verified them over disposable Streamable HTTP. The owner decision binds each computed ID and row grant, and governance reopens the completed receipt before appending. The eight-member fixture passed through publication, registry transitions and fresh-client readback. [Configuration and transition](docs/mcp-guides/govern_project.md#first-manifest-backed-regional-release)
+  - PR #117 passed CI and disposable lifecycle acceptance and deployed as `171cdf737ac06330604c9772440456b94422f4b4` on the separate regional route. HTTPS verified the binding, exact regional, Body and Face source pins, and the expected legacy-only validation state. Master Body HTTPS validation reported zero findings. Independent coordinator acceptance is pending. [MCP-only runbook](docs/handoffs/regional-mcp-workflow.md)
 
 ## Local housekeeping
 
