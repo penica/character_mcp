@@ -50,7 +50,7 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | `prepare_approval_set` | An intended release version, exact owner-selected members and hashes, an optional PNG overview, and an optional authorized project ID. | An immutable review packet with a selection ID and version 1 review manifest pending owner review. |
 | `publish_approved_set` | A pinned review manifest, intended version, prior manifest pin for supersession, and optional authorized project ID. Writes require a pinned project decision or inline caller attestation for the exact publication review. | A publication plan or verified active manifest, archive evidence, and receipt. |
 
-Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default `solid_color` workflow is a connectivity probe that generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow.
+Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default `solid_color` workflow is a connectivity probe that generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow. Add `--enable-native-inpaint` with the same bindings to enable `masked_inpaint` and `reference_inpaint`. [Native inpaint and receipts](docs/mcp-guides/comfy_generate.md#native-qwen-inpainting)
 
 ```bash
 .venv/bin/python server.py --edit-root /path/to/job-root --comfy-url http://127.0.0.1:8188 --enable-qwen-reference

@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import re
 import stat
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Annotated, Literal
 from urllib.parse import quote, urlencode, urlsplit
 from uuid import UUID, uuid4
@@ -25,7 +25,8 @@ from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import plan_sha256
 import flux_text_to_image as flux
-from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX_PIXELS, load_png
+import qwen_masked_graph as native
+from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX_PIXELS, decode_edit_png, load_png
 
 HTTP_TIMEOUT = 5
 JSON_LIMIT = 1024 * 1024
@@ -64,7 +65,8 @@ class GenerationFile(TypedDict):
 
 class GenerationInput(GenerationFile):
     slot: int
-    role: Literal["target_canvas", "primary_reference", "secondary_reference", "primary"]
+    role: Literal["target_canvas", "primary_reference", "secondary_reference", "primary",
+                  "generation_mask", "visual_reference"]
     upload_name: NotRequired[str]
 
 
@@ -83,7 +85,7 @@ class GenerationResult(TypedDict):
     error: NotRequired[str]
     running: NotRequired[int]
     pending: NotRequired[int]
-    settings: NotRequired[SolidSettings | QwenSettings | FixtureSettings | flux.TextToImageSettings]
+    settings: NotRequired[SolidSettings | QwenSettings | FixtureSettings | flux.TextToImageSettings | native.NativeSettings]
     seed: NotRequired[int | None]
     inputs: NotRequired[list[GenerationInput]]
     prompt_id: NotRequired[str | None]
@@ -99,6 +101,7 @@ class GenerationResult(TypedDict):
     backend: NotRequired[flux.BackendEvidence]
     submission_started_at: NotRequired[str]
     completed_at: NotRequired[str]
+    working_size: NotRequired[list[int]]
 
 
 class ComfyResponseError(ValueError):
@@ -271,7 +274,7 @@ def qwen_graph(job_name, settings, inputs):
     }
 
 
-def capture_png(root_fd, path):
+def capture_png_bytes(root_fd, path):
     # Keep one bounded byte snapshot for validation, hashing and the multipart request.
     parts = path.split("/")
     if any(part in {"", ".", ".."} or "\\" in part or "\0" in part for part in parts):
@@ -291,6 +294,14 @@ def capture_png(root_fd, path):
                 after = os.fstat(stream.fileno())
                 if len(raw) != before.st_size or before.st_ctime_ns != after.st_ctime_ns:
                     raise ExpectedJobError("The PNG changed while reading. Retry with a stable source.")
+    except OSError as exc:
+        raise ExpectedJobError("Use a readable PNG within the configured edit root, without symlinks.") from exc
+    return raw
+
+
+def capture_png(root_fd, path):
+    raw = capture_png_bytes(root_fd, path)
+    try:
         with Image.open(BytesIO(raw), formats=["PNG"]) as image:
             if image.width * image.height > MAX_PIXELS or getattr(image, "n_frames", 1) != 1:
                 raise ExpectedJobError("Use a single-frame PNG within the pixel limit.")
@@ -312,7 +323,30 @@ def capture_inputs(root_fd, settings):
     return inputs, snapshots
 
 
-def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload, flux_template):
+def capture_native_inputs(root_fd, settings):
+    mask = settings["generation_mask"]
+    paths = [settings["target_path"], mask["path"], *settings.get("reference_paths", [])]
+    if len(set(paths)) != len(paths):
+        raise ExpectedJobError("Supply a distinct root-relative PNG path for each inpaint slot.")
+    inputs, snapshots, images = [], [], []
+    for slot, path in enumerate(paths, 1):
+        role = native.SLOT_ROLES[slot - 1]
+        is_mask = role == "generation_mask"
+        raw = capture_png_bytes(root_fd, path)
+        digest = sha256(raw).hexdigest()
+        if is_mask and digest != mask["sha256"]:
+            raise ExpectedJobError("The generation mask SHA-256 differs from the requested pin.")
+        inputs.append({"slot": slot, "role": role, "path": path, "sha256": digest})
+        snapshots.append(raw)
+        images.append(decode_edit_png(raw, {"L"} if is_mask else {"RGB"}))
+    try:
+        native.validate_working_images(*images)
+    except ValueError as exc:
+        raise ExpectedJobError(str(exc)) from exc
+    return inputs, snapshots, list(images[0].size)
+
+
+def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload, flux_template, working_size=None):
     try:
         queue = client.object("/queue")
         running, pending = queue.get("queue_running"), queue.get("queue_pending")
@@ -329,9 +363,24 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
         "submission_key": key, "settings": settings, "seed": settings.get("seed"),
         "inputs": inputs, "prompt_id": None, "record_path": f"{job.name}/job.json",
     }
-    text_to_image = settings["workflow_id"] == "text_to_image"
-    if text_to_image:
+    workflow = settings["workflow_id"]
+    text_to_image = workflow == "text_to_image"
+    inpaint = workflow in native.WORKFLOWS
+    tracked = text_to_image or inpaint
+    if inputs:
+        upload_id = uuid4().hex
+        for item in inputs:
+            item["upload_name"] = f"{job.name}-{upload_id}-{item['slot']}.png"
+    if inpaint:
+        graph = native.render_graph(settings, inputs)
+        template = native.recipe_template(workflow)
+        recipe_version = native.RECIPE_VERSION
+        record["working_size"] = working_size
+    elif text_to_image:
         graph = flux.render_graph(flux_template, job.name, settings)
+        template = flux_template
+        recipe_version = flux.RECIPE_VERSION
+    if tracked:
         try:
             backend = flux.resolve_dependencies(client, graph)
         except flux.RecipeDependencyError as exc:
@@ -341,36 +390,40 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
             return {"status": "unavailable", "submission_key": key, "error": str(exc),
                     "recovery": "Check the configured ComfyUI service and retry with the same key."}
         record.update(
-            recipe_version=flux.RECIPE_VERSION, template_sha256=plan_sha256(flux_template),
+            recipe_version=recipe_version, template_sha256=plan_sha256(template),
             graph_sha256=plan_sha256(graph), backend=backend, readiness="resolved",
-            submission_started_at=datetime.now(timezone.utc).isoformat(), prompt_id=str(uuid4()),
         )
-    if not retry_upload:
+    if not retry_upload and not inpaint:
         job.mkdir(mode=0o700)
     if inputs:
         # A stopped upload can be retried with fresh names. A possibly sent prompt cannot.
-        upload_id = uuid4().hex
-        for item in inputs:
-            item["upload_name"] = f"{job.name}-{upload_id}-{item['slot']}.png"
         uploading = {
             **record, "status": "uploading",
             "recovery": "Retry submit with the same key and unchanged settings and PNGs.",
         }
-        save_record(job, uploading)
+        if inpaint and not retry_upload:
+            # Expose the directory and its first receipt together before any backend write.
+            with TemporaryDirectory(dir=job.parent, prefix=".comfy-upload-") as staging:
+                save_record(Path(staging), uploading)
+                Path(staging).rename(job)
+        else:
+            save_record(job, uploading)
         os.fsync(root_fd)
         try:
             for item, raw in zip(inputs, snapshots, strict=True):
                 client.upload_png(item["upload_name"], raw)
         except ComfyResponseError as exc:
             return save_record(job, {**uploading, "status": "upload_error", "error": str(exc)})
-        graph = (fixture_graph(job.name, inputs) if settings["workflow_id"] == "r03_fixture"
-                 else qwen_graph(job.name, settings, inputs))
+        if not inpaint:
+            graph = (fixture_graph(job.name, inputs) if workflow == "r03_fixture"
+                     else qwen_graph(job.name, settings, inputs))
     elif not text_to_image:
         graph = workflow_graph(job.name, settings["width"], settings["height"], settings["color"])
     record.update(status="ambiguous", graph=graph,
                   recovery="Inspect ComfyUI queue and history before authorizing a new submission key.")
     payload = {"prompt": graph}
-    if text_to_image:
+    if tracked:
+        record.update(submission_started_at=datetime.now(timezone.utc).isoformat(), prompt_id=str(uuid4()))
         payload["prompt_id"] = record["prompt_id"]
         record["recovery"] = "Poll with the same submission key and inspect ComfyUI using the recorded prompt ID."
     save_record(job, record)
@@ -380,10 +433,10 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
         prompt_id = response.get("prompt_id")
         if not isinstance(prompt_id, str) or not prompt_id:
             raise ComfyResponseError("ComfyUI did not return a prompt ID.")
-        if text_to_image and prompt_id != record["prompt_id"]:
+        if tracked and prompt_id != record["prompt_id"]:
             raise ComfyResponseError("ComfyUI did not confirm the requested prompt ID.")
     except ComfyResponseError as exc:
-        if text_to_image and exc.http_status == 400:
+        if tracked and exc.http_status == 400:
             return save_record(job, {
                 **record, "status": "failed", "readiness": "failed_validation", "code": "failed_validation",
                 "error": "ComfyUI rejected the bundled prompt during validation.",
@@ -396,33 +449,42 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
 
 def download_output(client, job, record, history):
     settings = record["settings"]
-    qwen = settings["workflow_id"] == "qwen_reference"
+    workflow = settings["workflow_id"]
+    qwen = workflow == "qwen_reference"
+    text_to_image = workflow == "text_to_image"
+    inpaint = workflow in native.WORKFLOWS
     outputs = history.get("outputs")
-    text_to_image = settings["workflow_id"] == "text_to_image"
-    save_node = flux.SAVE_NODE if text_to_image else "save" if qwen else "2"
+    if inpaint:
+        save_node = native.OUTPUT_NODE
+    elif text_to_image:
+        save_node = flux.SAVE_NODE
+    else:
+        save_node = "save" if qwen else "2"
     node = outputs.get(save_node) if isinstance(outputs, dict) else None
     images = node.get("images") if isinstance(node, dict) else None
     if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
-        raise ExpectedJobError("Expected one PNG from the bundled SaveImage node.")
+        raise ExpectedJobError("Expected one PNG from the bundled output node.")
     image = images[0]
     filename = image.get("filename")
-    if (image.get("type") != "output" or image.get("subfolder") != ""
-            or not isinstance(filename, str)
-            or not re.fullmatch(re.escape(job.name) + r"_[0-9]{5,}_\.png", filename)):
+    kind = "temp" if inpaint else "output"
+    pattern = r"[A-Za-z0-9_-]{1,220}\.png" if inpaint else re.escape(job.name) + r"_[0-9]{5,}_\.png"
+    if (image.get("type") != kind or image.get("subfolder") != ""
+            or not isinstance(filename, str) or not re.fullmatch(pattern, filename)):
         raise ExpectedJobError("ComfyUI reported a file outside this job's expected output.")
 
-    query = urlencode({"filename": filename, "subfolder": "", "type": "output"})
-    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen or text_to_image else PNG_LIMIT)
+    query = urlencode({"filename": filename, "subfolder": "", "type": kind})
+    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen or text_to_image or inpaint else PNG_LIMIT)
     with NamedTemporaryFile(dir=job, suffix=".png") as temporary:
         temporary.write(raw)
         temporary.flush()
         saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
-    if (text_to_image or settings["workflow_id"] == "solid_color") and saved.size != (
-        settings["width"], settings["height"],
-    ):
+    expected_size = record["working_size"] if inpaint else (
+        [settings["width"], settings["height"]] if text_to_image or workflow == "solid_color" else None
+    )
+    if expected_size is not None and list(saved.size) != expected_size:
         raise ExpectedJobError("ComfyUI returned a PNG with unexpected dimensions.")
-    destination = job / filename
-    if text_to_image:
+    destination = job / ("raw.png" if inpaint else filename)
+    if text_to_image or inpaint:
         try:
             atomic_write(destination, raw, replace=False)
         except FileExistsError:
@@ -431,12 +493,13 @@ def download_output(client, job, record, history):
                     raise ExpectedJobError("A different file occupies the recorded job output path.") from None
     else:
         atomic_write(destination, raw)
-    return {"path": f"{job.name}/{filename}", "sha256": digest}
+    return {"path": f"{job.name}/{destination.name}", "sha256": digest}
 
 
 def refresh(client, job, record):
-    text_to_image = record["settings"].get("workflow_id") == "text_to_image"
-    recovering = text_to_image and record["status"] == "ambiguous"
+    workflow = record["settings"].get("workflow_id")
+    tracked = workflow == "text_to_image" or workflow in native.WORKFLOWS
+    recovering = tracked and record["status"] == "ambiguous"
     if record["status"] != "submitted" and not recovering:
         return record
     try:
@@ -447,13 +510,13 @@ def refresh(client, job, record):
         state = history.get("status") if isinstance(history, dict) else None
         if not isinstance(state, dict):
             raise ComfyResponseError("ComfyUI returned an unexpected history response.")
-        if text_to_image:
+        if tracked:
             prompt = history.get("prompt")
             if (not isinstance(prompt, list) or len(prompt) < 3 or prompt[1] != prompt_id
                     or not isinstance(prompt[2], dict) or plan_sha256(prompt[2]) != record["graph_sha256"]):
                 raise ExpectedJobError("ComfyUI history did not confirm the submitted graph for this prompt ID.")
         if state.get("status_str") == "error":
-            if text_to_image:
+            if tracked:
                 record = {**record, "readiness": "failed_validation", "code": "failed_validation"}
             return save_record(job, {**record, "status": "failed", "error": "ComfyUI execution failed.",
                                      "recovery": "Inspect ComfyUI history for the recorded prompt ID."})
@@ -464,20 +527,20 @@ def refresh(client, job, record):
         return {**record, "status": "unavailable", "error": str(exc),
                 "recovery": "Check the configured ComfyUI service and poll status with the same key."}
     except ExpectedJobError as exc:
-        if text_to_image:
+        if tracked:
             record = {**record, "readiness": "failed_validation", "code": "failed_validation"}
         return {**record, "status": "output_error", "error": str(exc),
                 "recovery": "Check the recorded prompt's output on ComfyUI and poll status again."}
     if recovering:
         record = {name: value for name, value in record.items() if name not in {"error", "recovery"}}
-    if text_to_image:
+    if tracked:
         record = {**record, "readiness": "runtime_validated", "completed_at": datetime.now(timezone.utc).isoformat()}
     return save_record(job, {**record, "status": "completed", "outputs": [output]})
 
 
 def generation_status(client, job, record):
     result = refresh(client, job, record)
-    if result["status"] == "completed" and result["settings"]["workflow_id"] == "qwen_reference":
+    if result["status"] == "completed" and result["settings"]["workflow_id"] in ("qwen_reference", *native.WORKFLOWS):
         return {**result, "record_ref": {
             "path": f"{job.name}/job.json", "sha256": sha256(record_bytes(result)).hexdigest(),
         }}
@@ -518,7 +581,10 @@ def run_generation(
                 return {"status": "unknown", "submission_key": key,
                         "recovery": "Check the submission key or submit a job with it."}
             inputs, snapshots = [], []
-            if settings["workflow_id"] == "qwen_reference":
+            working_size = None
+            if settings["workflow_id"] in native.WORKFLOWS:
+                inputs, snapshots, working_size = capture_native_inputs(root_fd, settings)
+            elif settings["workflow_id"] == "qwen_reference":
                 inputs, snapshots = capture_inputs(root_fd, settings)
             elif settings["workflow_id"] == "r03_fixture":
                 path = settings["target_path"]
@@ -534,7 +600,7 @@ def run_generation(
                     return generation_status(client, job, record)
             return submit(
                 client, root_fd, job, key, settings, inputs, snapshots,
-                retry_upload=record is not None, flux_template=flux_template,
+                retry_upload=record is not None, flux_template=flux_template, working_size=working_size,
             )
     except OSError as exc:
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
@@ -563,7 +629,7 @@ def normalize_text_to_image(prompt, width, height, steps, seed) -> flux.TextToIm
 
 
 def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False,
-                   enable_text_to_image=False):
+                   enable_text_to_image=False, enable_native_inpaint=False):
     """Register local generation with an operator-provided job root and ComfyUI URL."""
     root = Path(root)
     client = ComfyHTTP(url)
@@ -575,6 +641,8 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
     flux_template = flux.load_template() if enable_text_to_image else None
     if enable_text_to_image:
         workflows.append("text_to_image")
+    if enable_native_inpaint:
+        workflows.extend(native.WORKFLOWS)
     workflow_choices = Literal[tuple(workflows)]
 
     def validate_edge(value, info):
@@ -594,11 +662,12 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         color: str | None = None,
         target_path: str | None = None,
         reference_paths: Annotated[
-            list[str] | None, Field(description="Qwen references in primary, secondary order.")
+            list[str] | None, Field(description="Two ordered Qwen references, or one visual reference for reference_inpaint.")
         ] = None,
         prompt: str | None = None,
         seed: StrictInt | None = None,
         steps: StrictInt | None = None,
+        generation_mask: native.GenerationMaskRef | None = None,
     ) -> Annotated[CallToolResult, GenerationResult]:
         """Submit an enabled bundled ComfyUI workflow or poll by submission key.
 
@@ -606,6 +675,8 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         and an edit prompt. Seed defaults to 0 and steps to 25. Generated PNGs are raw candidates.
         Inspect reference-guided output before placement with align_reference.
         For text_to_image, supply a prompt and optionally width, height, steps and seed.
+        For masked_inpaint and reference_inpaint, supply target_path, a pinned generation_mask,
+        and a prompt. Reference_inpaint also requires exactly one reference_paths entry.
         """
         try:
             key = str(UUID(submission_key))
@@ -613,6 +684,8 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             raise ActionableToolError("Supply a UUID submission key.") from exc
         solid_options = any(value is not None for value in (width, height, color))
         qwen_options = any(value is not None for value in (target_path, reference_paths, prompt, seed, steps))
+        if generation_mask is not None and (action != "submit" or workflow_id not in native.WORKFLOWS):
+            raise ActionableToolError("Use generation_mask only when submitting a native inpaint recipe.")
         if action == "status":
             if solid_options or qwen_options or workflow_id != "solid_color":
                 raise ActionableToolError("Use the submission key alone to look up status.")
@@ -634,6 +707,32 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             if any(value is not None for value in (color, target_path, reference_paths)):
                 raise ActionableToolError("Use only prompt, width, height, steps and seed for text_to_image.")
             settings = normalize_text_to_image(prompt, width, height, steps, seed)
+        elif workflow_id in native.WORKFLOWS and enable_native_inpaint:
+            if solid_options or not target_path or generation_mask is None:
+                raise ActionableToolError("Supply target_path and generation_mask. Omit width, height and color.")
+            if workflow_id == "reference_inpaint":
+                if reference_paths is None or len(reference_paths) != 1 or not reference_paths[0]:
+                    raise ActionableToolError("Supply exactly one visual reference in reference_paths.")
+            elif reference_paths is not None:
+                raise ActionableToolError("Omit reference_paths for masked_inpaint.")
+            try:
+                prompt_size = len(prompt.encode("utf-8")) if prompt else 0
+            except UnicodeEncodeError as exc:
+                raise ActionableToolError("Supply a valid UTF-8 prompt.") from exc
+            if not prompt or not prompt.strip() or prompt_size > flux.MAX_PROMPT_BYTES:
+                raise ActionableToolError(f"Supply a nonempty prompt of at most {flux.MAX_PROMPT_BYTES} UTF-8 bytes.")
+            seed = 0 if seed is None else seed
+            steps = native.DEFAULT_STEPS if steps is None else steps
+            if not 0 <= seed < 2**QWEN_SEED_BITS:
+                raise ActionableToolError(f"Supply an unsigned {QWEN_SEED_BITS}-bit seed.")
+            if not 1 <= steps <= QWEN_MAX_STEPS:
+                raise ActionableToolError(f"Supply steps from 1 to {QWEN_MAX_STEPS}.")
+            settings = {
+                "workflow_id": workflow_id, "target_path": target_path, "generation_mask": generation_mask.model_dump(),
+                "prompt": prompt, "seed": seed, "steps": steps,
+            }
+            if reference_paths is not None:
+                settings["reference_paths"] = reference_paths
         elif workflow_id == "r03_fixture" and enable_r03_fixture:
             if solid_options or not target_path or any(
                 value is not None for value in (reference_paths, prompt, seed, steps)

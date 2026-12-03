@@ -1,4 +1,4 @@
-"""Stage and restore crops for the existing Qwen reference generation workflow."""
+"""Stage and restore Qwen regional generation crops."""
 
 import argparse
 import json
@@ -17,6 +17,7 @@ from artifact_io import canonical_json, plan_sha256, publish_packet, read_pinned
 from artifact_replay import FileRef, reconcile_receipt
 from comfy_generation import GenerationFile
 from image_coordinates import NativeBox
+import qwen_masked_graph as native
 from protected_edit import (
     MAX_BYTES, ActionableToolError, decode_edit_png, encode_edit_png, png_color_description,
 )
@@ -64,7 +65,7 @@ def load_inputs(root, base, permission, exclusions):
     return image, editable
 
 
-def geometry(image, editable, crop_box=None, context=None):
+def geometry(image, editable, crop_box=None, context=None, *, include_generation_mask=False):
     left, top, right, bottom = editable.getbbox()
     if crop_box is not None:
         if context is not None:
@@ -72,7 +73,10 @@ def geometry(image, editable, crop_box=None, context=None):
         x1, y1, x2, y2 = crop_box
         if not (0 <= x1 <= left < right <= x2 <= image.width
                 and 0 <= y1 <= top < bottom <= y2 <= image.height):
-            raise ValueError("Supply a native half-open crop_box containing all effective permission.")
+            requirement = "effective permission"
+            if include_generation_mask:
+                requirement += " and white generation-mask pixels"
+            raise ValueError(f"Supply a native half-open crop_box containing all {requirement}.")
         requested = list(crop_box)
     else:
         margin = CONTEXT if context is None else context
@@ -97,12 +101,43 @@ def geometry(image, editable, crop_box=None, context=None):
     }
 
 
-def prepare(root, base, permission, references, exclusions=None, *, crop_box=None, context=None):
-    """Seal the crop, two ordered references and inverse placement instructions."""
-    if len(references) != 2:
-        raise ValueError("Supply primary and secondary references in that order.")
+def regional_geometry(root, image, editable, generation_mask, opacity, crop_box, context):
+    if opacity is not None:
+        weight = decode_edit_png(read_pin(root, opacity), {"L"})
+        if weight.size != image.size:
+            raise ValueError("Use a native-size L-mode opacity PNG.")
+    mask = None
+    if generation_mask is not None:
+        mask = decode_edit_png(read_pin(root, generation_mask), {"L"})
+        if mask.size != image.size or any(mask.histogram()[1:255]):
+            raise ValueError("Use a native-size binary L-mode generation mask. White denoises and black retains.")
+        editable = ImageChops.lighter(editable, mask)
+    return geometry(image, editable, crop_box, context, include_generation_mask=mask is not None), mask
+
+
+def working_generation_mask(mask, transform):
+    crop = mask.crop(transform["native_crop"]).resize(transform["resized_size"], Image.Resampling.NEAREST)
+    result = Image.new("L", tuple(transform["working_size"]))
+    result.paste(crop, tuple(transform["working_content"][:2]))
+    if mask.getbbox() and not result.getbbox():
+        raise ValueError("The working transform lost all white generation pixels. Choose a tighter crop.")
+    return result
+
+
+def prepare(root, base, permission, references=None, exclusions=None, *, crop_box=None, context=None,
+            workflow_id="qwen_reference", generation_mask=None, opacity=None):
+    """Seal working inputs and inverse placement instructions."""
+    references = [] if references is None else references
+    inpaint = workflow_id in native.WORKFLOWS
+    if inpaint:
+        if generation_mask is None:
+            raise ValueError("Supply a separately pinned native generation mask for inpaint.")
+        if len(references) != int(workflow_id == "reference_inpaint"):
+            raise ValueError("Supply one visual reference for reference_inpaint and omit it for masked_inpaint.")
+    elif workflow_id != "qwen_reference" or len(references) != 2 or generation_mask is not None:
+        raise ValueError("Supply primary and secondary references in order for qwen_reference.")
     image, editable = load_inputs(root, base, permission, exclusions)
-    transform = geometry(image, editable, crop_box, context)
+    transform, mask = regional_geometry(root, image, editable, generation_mask, opacity, crop_box, context)
     crop = image.crop(transform["native_crop"]).convert("RGBA")
     rgb = Image.new("RGB", crop.size, "white")
     rgb.paste(crop, mask=crop.getchannel("A"))
@@ -110,26 +145,43 @@ def prepare(root, base, permission, references, exclusions=None, *, crop_box=Non
     target.paste(rgb.resize(transform["resized_size"], Image.Resampling.LANCZOS),
                  transform["working_content"][:2])
     files = {"target.png": png_bytes(target)}
+    working_mask = working_generation_mask(mask, transform) if inpaint else None
+    if inpaint:
+        files["generation-mask.png"] = png_bytes(working_mask)
+        if not references:
+            native.validate_working_images(target, working_mask)
     for index, reference in enumerate(references, 1):
         raw = read_pin(root, reference)
-        check_srgb(decode_edit_png(raw, {"RGB", "RGBA"}))
+        reference_image = decode_edit_png(raw, {"RGB"} if inpaint else {"RGB", "RGBA"})
+        check_srgb(reference_image)
+        if inpaint:
+            native.validate_working_images(target, working_mask, reference_image)
         files[f"reference-{index}.png"] = raw
     plan = {
         "recipe": RECIPE, "method": "reference_generation_then_protected_composite",
-        "generation_mask": None, "permission": permission, "exclusions": exclusions,
+        "generation_mask": generation_mask, "permission": permission, "exclusions": exclusions,
         "base": base, "source_references": references, "transform": transform,
         "generation_inputs": [pin(name, raw) for name, raw in files.items()],
     }
+    if inpaint:
+        plan.update(workflow_id=workflow_id, method="native_inpaint_then_protected_composite",
+                    mask_transform={"resize": "nearest", "padding": 0, "denoise": 255,
+                                    "retain": 0, "expansion": 0, "feather": 0})
+    if opacity is not None:
+        plan["opacity"] = opacity
     if crop_box is not None:
         plan["crop_box"] = list(crop_box)
     if context is not None:
         plan["context"] = context
     files["plan.json"] = canonical_json(plan)
     directory = publish_packet(root, RECIPE, plan_sha256(plan), files, verify_published=True, durable=True)
-    target_path, *reference_paths = [f"{directory}/{name}" for name in files if name.endswith(".png")]
+    generation = {"workflow_id": workflow_id, "target_path": f"{directory}/target.png"}
+    if inpaint:
+        generation["generation_mask"] = pin(f"{directory}/generation-mask.png", files["generation-mask.png"])
+    if references:
+        generation["reference_paths"] = [f"{directory}/reference-{i}.png" for i in range(1, len(references) + 1)]
     return {"plan": pin(f"{directory}/plan.json", files["plan.json"]),
-            "generation": {"workflow_id": "qwen_reference", "target_path": target_path,
-                           "reference_paths": reference_paths}, "transform": transform}
+            "generation": generation, "transform": transform}
 
 
 def restore(root, plan_pin, job_pin, *, verify_server_receipt=False):
@@ -140,7 +192,10 @@ def restore(root, plan_pin, job_pin, *, verify_server_receipt=False):
     if verify_server_receipt and plan_pin["path"] != f"artifact-packets/{RECIPE}/{plan_sha256(plan)}/plan.json":
         raise ValueError("Use the plan pin returned by regional_generation prepare.")
     base, editable = load_inputs(root, plan["base"], plan["permission"], plan["exclusions"])
-    transform = geometry(base, editable, plan.get("crop_box"), plan.get("context"))
+    workflow = plan.get("workflow_id", "qwen_reference")
+    inpaint = workflow in native.WORKFLOWS
+    transform, mask = regional_geometry(root, base, editable, plan.get("generation_mask"), plan.get("opacity"),
+                                        plan.get("crop_box"), plan.get("context"))
     if plan["transform"] != transform:
         raise ValueError("Use the original regional placement plan.")
     job = (verify_generation_receipt(root, job_pin) if verify_server_receipt
@@ -150,10 +205,32 @@ def restore(root, plan_pin, job_pin, *, verify_server_receipt=False):
         {**item, "path": f"{packet_dir}/{item['path']}"}
         for item in plan["generation_inputs"]
     ]
-    if (job["status"] != "completed" or job["settings"]["workflow_id"] != "qwen_reference"
+    if (job["status"] != "completed" or job["settings"]["workflow_id"] != workflow
             or [{key: item[key] for key in ("path", "sha256")} for item in job["inputs"]] != expected_inputs):
         raise ValueError("Supply the completed Qwen job record for the staged regional inputs.")
     output, = job["outputs"]
+    if inpaint:
+        roles = native.SLOT_ROLES[:2 + int(workflow == "reference_inpaint")]
+        mask_ref = expected_inputs[1]
+        settings = job["settings"]
+        expected_graph = native.render_graph(settings, job["inputs"])
+        if ([(item["slot"], item["role"]) for item in job["inputs"]] != list(enumerate(roles, 1))
+                or settings["target_path"] != expected_inputs[0]["path"]
+                or settings["generation_mask"] != mask_ref
+                or settings.get("reference_paths", []) != [ref["path"] for ref in expected_inputs[2:]]
+                or mask_ref["path"] != f"{packet_dir}/generation-mask.png"
+                or job["working_size"] != transform["working_size"]
+                or job["recipe_version"] != native.RECIPE_VERSION
+                or job["template_sha256"] != plan_sha256(native.recipe_template(workflow))
+                or job["readiness"] != "runtime_validated"
+                or job["graph"] != expected_graph or job["graph_sha256"] != plan_sha256(expected_graph)
+                or output["path"] != f"character-mcp-comfy-{job['submission_key']}/raw.png"
+                or str(UUID(job["prompt_id"])) != job["prompt_id"]):
+            raise ValueError("Supply the exact native inpaint receipt for this plan.")
+        staged_mask = decode_edit_png(read_pin(root, mask_ref), {"L"})
+        working_mask = working_generation_mask(mask, transform)
+        if staged_mask.size != working_mask.size or staged_mask.tobytes() != working_mask.tobytes():
+            raise ValueError("The working generation mask differs from the recorded transform.")
     generated = decode_edit_png(read_pin(root, output), {"RGB", "RGBA"})
     check_srgb(generated)
     if list(generated.size) != transform["working_size"]:
@@ -178,6 +255,8 @@ def restore(root, plan_pin, job_pin, *, verify_server_receipt=False):
                "donor_blend": "alpha", "save_review_receipt": True}
     if plan["exclusions"] is not None:
         preview["exclusions_path"] = plan["exclusions"]["path"]
+    if plan.get("opacity") is not None:
+        preview["opacity_path"] = plan["opacity"]["path"]
     return {"restore": pin(f"{directory}/restore.json", files["restore.json"]),
             "donor": pin(preview["donor_path"], raw), "preview": preview}
 
@@ -214,7 +293,10 @@ class PrepareRequest(BaseModel):
     action: Literal["prepare"]
     base: FileRef
     permission: FileRef
-    references: tuple[FileRef, FileRef]
+    references: Annotated[tuple[FileRef, ...], Field(max_length=2)] | None = None
+    workflow_id: Literal["qwen_reference", "masked_inpaint", "reference_inpaint"] = "qwen_reference"
+    generation_mask: native.GenerationMaskRef | None = None
+    opacity: FileRef | None = None
     exclusions: FileRef | None = None
     crop_box: NativeBox | None = None
     context: Annotated[StrictInt, Field(ge=0, le=MAX_CONTEXT)] | None = None
@@ -240,9 +322,10 @@ class RegionalTransform(TypedDict):
 
 
 class RegionalSubmit(TypedDict):
-    workflow_id: Literal["qwen_reference"]
+    workflow_id: Literal["qwen_reference", "masked_inpaint", "reference_inpaint"]
     target_path: str
-    reference_paths: list[str]
+    reference_paths: NotRequired[list[str]]
+    generation_mask: NotRequired[GenerationFile]
 
 
 class RegionalPreview(TypedDict):
@@ -253,6 +336,7 @@ class RegionalPreview(TypedDict):
     donor_blend: Literal["alpha"]
     save_review_receipt: Literal[True]
     exclusions_path: NotRequired[str]
+    opacity_path: NotRequired[str]
 
 
 class RegionalResult(TypedDict, total=False):
@@ -264,7 +348,7 @@ class RegionalResult(TypedDict, total=False):
     preview: RegionalPreview
 
 
-def register_regional_generation(mcp, root):
+def register_regional_generation(mcp, root, *, enable_qwen_reference=True, enable_native_inpaint=False):
     @mcp.tool()
     def regional_generation(
         request: Annotated[PrepareRequest | RestoreRequest, Field(discriminator="action")],
@@ -276,6 +360,9 @@ def register_regional_generation(mcp, root):
         """
         try:
             if isinstance(request, PrepareRequest):
+                enabled = enable_qwen_reference if request.workflow_id == "qwen_reference" else enable_native_inpaint
+                if not enabled:
+                    raise ValueError("Choose a regional generation workflow enabled by the operator.")
                 options = request.model_dump(exclude={"action"}, mode="json")
                 result = prepare(root, **options)
             else:
