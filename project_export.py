@@ -13,13 +13,13 @@ from typing import Annotated, Literal
 from mcp.server.mcpserver import Image as MCPImage
 from mcp.types import CallToolResult, TextContent
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from typing_extensions import NotRequired, TypedDict
 
 from approval_set import PROTECTED, _check_alias, _checked_directory, _name_key, _path_parts
-from artifact_io import _read_file, _validate_sha256, canonical_json, plan_sha256
+from artifact_io import SnapshotTooLarge, _read_file, _validate_sha256, canonical_json, hash_snapshot, plan_sha256
 from bundle_provenance import collect_outputs
-from edit_record import FileRef, Identifier, decode_version
+from edit_record import BundleRef, Digest, FileRef, Identifier, RecordModel, decode_version
 from file_inspection import MAX_BYTES as INSPECT_MAX_BYTES
 from file_inspection import MAX_PIXELS as INSPECT_MAX_PIXELS
 from file_inspection import MAX_TEXT_BYTES
@@ -57,6 +57,7 @@ class ExportBundle(BaseModel):
     record_ref: FileRef | None = None
     generate_markdown: bool = False
     automatic: Literal[True] | None = None
+    portable: Literal[True] | None = Field(default=None, description="Include exact dependency mappings in the index.")
 
 
 class BundleCandidateMismatch(ValueError):
@@ -222,7 +223,7 @@ def _generated_row(role, destination, data):
     }
 
 
-def _bundle_snapshots(config, job_fd, bundle, generated, items, remaining):
+def _bundle_snapshots(config, job_fd, bundle, generated, items, remaining, dependencies):
     members = []
     if bundle.record_ref:
         ref = bundle.record_ref
@@ -250,7 +251,7 @@ def _bundle_snapshots(config, job_fd, bundle, generated, items, remaining):
             ).encode("utf-8")
             members.append((_generated_row("edit-summary", generated["edit-summary"], summary), summary))
 
-    index = canonical_json({
+    index_document = {
         "contract": "export_job_results/bundle/v1",
         "project_id": config.project_id, "job_id": config.job_id, "bundle_id": bundle.bundle_id,
         "record_ref": bundle.record_ref.model_dump(mode="json") if bundle.record_ref else None,
@@ -261,7 +262,36 @@ def _bundle_snapshots(config, job_fd, bundle, generated, items, remaining):
             }
             for item in [*items, *(row for row, _ in members)]
         ],
-    }) + b"\n"
+    }
+    external_bytes = 0
+    if bundle.portable:
+        index_document["contract"] = "export_job_results/bundle/v2"
+        mappings = {}
+        for item in items:
+            key = ("job", item["job_path"], item["expected_sha256"])
+            mappings.setdefault(key, []).append(item["destination"])
+        if bundle.record_ref:
+            ref = bundle.record_ref
+            mappings.setdefault(("job", ref.path, ref.sha256), []).append(generated["edit-record"])
+        index_document["dependencies"] = [
+            {
+                "source": {"root": root, "path": path, "sha256": digest},
+                "project_paths": mappings.get((root, path, digest), [path] if root == "project" else []),
+            }
+            for root, path, digest in sorted(dependencies.keys() | mappings.keys())
+        ]
+        external_bytes = sum(size for (root, _, _), size in dependencies.items() if root == "project")
+    index = canonical_json(index_document) + b"\n"
+    if bundle.portable and (
+        len(index) > MAX_TEXT_BYTES or len(index) + sum(len(data) for _, data in members) + external_bytes > remaining
+    ):
+        raise ValueError("Portable evidence exceeds the bundle readback budget.")
+    if bundle.portable:
+        index_ref = BundleRef(
+            bundle_id=bundle.bundle_id,
+            index=FileRef(root="project", path=generated["bundle-index"], sha256=sha256(index).hexdigest()),
+        )
+        _index_layout(config, index_ref, BundleIndex.model_validate(index_document))
     # Reserve the bundle ID before installing members. Its index specifies expected bytes.
     return [(_generated_row("bundle-index", generated["bundle-index"], index), index), *members]
 
@@ -342,7 +372,7 @@ def _install_verified(project_fd, destination, item, data):
 
 
 def _export_locked(
-    config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result, generated, explicit_count,
+    config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result, generated, explicit_count, dependencies,
 ):
     snapshots = []
     previews = {}
@@ -368,15 +398,16 @@ def _export_locked(
     if ready and generated:
         try:
             bundle = ExportBundle.model_validate(request["bundle"])
-            bundle_items = _bundle_snapshots(config, job_fd, bundle, generated, items, remaining)
+            bundle_items = _bundle_snapshots(config, job_fd, bundle, generated, items, remaining, dependencies)
         except BundleCandidateMismatch:
             ready = False
             blockers.append(_block(
                 "bundle_candidate_mismatch", "Use the exact candidate bytes pinned in the edit record.",
             ))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
             ready = False
-            blockers.append(_block("invalid_bundle_record", "Restore the exact readable record and its job pin."))
+            message = str(exc) if isinstance(exc, ValueError) else "Restore the exact readable record and its job pin."
+            blockers.append(_block("invalid_bundle_record", message))
 
     # The index reserves the bundle ID across interrupted or competing writes.
     augmented = [(_bounded_parts(row["destination"]), row, data) for row, data in bundle_items]
@@ -408,6 +439,13 @@ def _export_locked(
         if any(item["state"] == "conflict" for item in result["outputs"]):
             result["status"] = "conflict"
         return []
+    if bundle_items:
+        index = bundle_items[0][0]
+        bundle_ref = BundleRef(
+            bundle_id=bundle.bundle_id,
+            index=FileRef(root="project", path=index["destination"], sha256=index["expected_sha256"]),
+        )
+        result["bundle_ref"] = bundle_ref.model_dump(mode="json")
     if execution == "plan":
         result["status"] = "planned"
         return []
@@ -448,6 +486,178 @@ def _export_locked(
     return images
 
 
+class IndexedMember(RecordModel):
+    role: Identifier
+    group: Identifier | None
+    path: str
+    sha256: Digest
+    bytes: Annotated[StrictInt, Field(ge=0, le=MAX_MEMBER_BYTES)]
+
+
+class DependencyMapping(RecordModel):
+    source: FileRef
+    project_paths: list[str] = Field(max_length=MAX_INPUTS + 1)
+
+
+class BundleIndex(RecordModel):
+    contract: Literal["export_job_results/bundle/v1", "export_job_results/bundle/v2"]
+    project_id: Identifier
+    job_id: Identifier
+    bundle_id: Identifier
+    record_ref: FileRef | None
+    members: list[IndexedMember] = Field(max_length=MAX_INPUTS + 2)
+    dependencies: list[DependencyMapping] | None = Field(default=None, max_length=2 * MAX_INPUTS + 1)
+
+
+def _index_layout(config, ref, index):
+    namespace = config.evidence_bundles
+    root = f"{namespace.qc_root}/{ref.bundle_id}"
+    if (index.project_id, index.job_id, index.bundle_id) != (config.project_id, config.job_id, ref.bundle_id):
+        raise ValueError("Index identity differs from the binding.")
+    if (index.contract.endswith("/v2")) != (index.dependencies is not None):
+        raise ValueError("Index dependency contract differs.")
+    _validate_tree([ref.index.path, *(member.path for member in index.members)])
+    roles = {_name_key(member.role): member for member in index.members}
+    if len(roles) != len(index.members) or "bundle-index" in roles:
+        raise ValueError("Use unique index roles.")
+    for member in index.members:
+        role = _name_key(member.role)
+        if role in {"edit-record", "edit-summary"}:
+            name = "record.json" if role == "edit-record" else "record.md"
+            if member.path != f"{root}/{name}" or member.group is not None or not index.record_ref:
+                raise ValueError("Invalid generated member destination.")
+        elif role == "candidate":
+            if member.group is not None:
+                raise ValueError("Candidate members cannot have a QC group.")
+        else:
+            group = namespace.groups.get(member.group)
+            if group is None or not member.path.startswith(f"{root}/{group}/"):
+                raise ValueError("Index member is outside its configured bundle group.")
+        _destination_parts(
+            config, member.path, member.role, False, bundle=role != "candidate",
+            generated_markdown=role == "edit-summary",
+        )
+    record = roles.get("edit-record")
+    if index.record_ref:
+        if index.record_ref.root != "job" or not record or record.sha256 != index.record_ref.sha256:
+            raise ValueError("Record copy must match the original job record pin.")
+
+    members = {member.path: member.sha256 for member in index.members}
+    sources = set()
+    for mapping in index.dependencies or ():
+        source, paths = mapping.source, mapping.project_paths
+        key = (source.root, source.path)
+        if key in sources or len(paths) != len(set(paths)):
+            raise ValueError("Use one mapping per exact source.")
+        sources.add(key)
+        if source.root == "project":
+            if paths != [source.path] or source.path == ref.index.path or (
+                source.path in members and members[source.path] != source.sha256
+            ):
+                raise ValueError("Project dependencies must preserve their exact path and pin.")
+        elif any(members.get(path) != source.sha256 for path in paths):
+            raise ValueError("Job dependencies must map to exact matching bundle members.")
+
+
+def verify_bundle(config, project_fd, ref, budget=MAX_TOTAL_BYTES):
+    """Reconcile a pinned index against bounded project snapshots without opening the job."""
+    outputs = []
+    blockers = []
+    result = {
+        "status": "blocked", "project_id": config.project_id, "job_id": config.job_id,
+        "bundle_ref": ref.model_dump(mode="json"), "outputs": outputs, "blockers": blockers,
+        "bytes_checked": 0,
+    }
+    namespace = config.evidence_bundles
+    if not namespace or ref.index.path != f"{namespace.qc_root}/{ref.bundle_id}/index.json":
+        blockers.append(_block("invalid_index_path", "Supply the bundle_ref from a configured bundle export."))
+        return result
+
+    def snapshot(path, expected, role, *, document=False, size=None):
+        row = {"role": role, "destination": path, "expected_sha256": expected}
+        outputs.append(row)
+        limit = min(MAX_TEXT_BYTES if document else MAX_MEMBER_BYTES, budget - result["bytes_checked"])
+        try:
+            parts = _bounded_parts(path)
+            if document:
+                data = _read_at(project_fd, parts, limit)
+                actual, count = sha256(data).hexdigest(), len(data)
+            else:
+                data = None
+                with _checked_directory(project_fd, parts[:-1]) as folder:
+                    _check_alias(folder, parts[-1])
+                    actual, count, _ = hash_snapshot(folder, parts[-1:], limit)
+            result["bytes_checked"] += count
+        except FileNotFoundError:
+            row["state"] = "missing"
+            blockers.append(_block("missing_member", "Restore the exact pinned file.", destination=path))
+        except SnapshotTooLarge:
+            # A file can grow after the initial size check and consume the read allowance.
+            result["bytes_checked"] += limit
+            row["state"] = "unverified"
+            blockers.append(_block("read_limit", "Check the file size and bundle byte budget.", destination=path))
+        except (OSError, ValueError):
+            result["bytes_checked"] += limit
+            row["state"] = "unverified"
+            blockers.append(_block("unreadable_member", "Check storage access and file stability.", destination=path))
+        else:
+            row.update(actual_sha256=actual, bytes=count)
+            if actual != expected or (size is not None and count != size):
+                row["state"] = "conflict"
+                blockers.append(_destination_conflict(row, actual))
+            else:
+                row.update(state="verified", destination_sha256=actual)
+                return data
+        return None
+
+    raw = snapshot(ref.index.path, ref.index.sha256, "bundle-index", document=True)
+    if raw is None:
+        if outputs[0]["state"] == "conflict":
+            result["status"] = "conflict"
+        return result
+    try:
+        index = BundleIndex.model_validate_json(raw)
+        if canonical_json(index.model_dump(mode="json", exclude_unset=True)) + b"\n" != raw:
+            raise ValueError("Use the exact canonical export index.")
+        _index_layout(config, ref, index)
+    except (ValueError, RecursionError):
+        blockers.append(_block("invalid_index", "Use the pinned index from the original export."))
+        return result
+
+    recovery = {
+        "index_contract": index.contract,
+        "dependencies": [mapping.model_dump(mode="json") for mapping in index.dependencies or ()],
+        "unmapped_dependencies": [
+            mapping.source.model_dump(mode="json") for mapping in index.dependencies or () if not mapping.project_paths
+        ],
+    }
+    result["recovery"] = recovery
+    indexed_paths = {ref.index.path}
+    for member in index.members:
+        indexed_paths.add(member.path)
+        is_record = _name_key(member.role) == "edit-record"
+        data = snapshot(member.path, member.sha256, member.role, document=is_record, size=member.bytes)
+        if is_record and data is not None:
+            try:
+                record = decode_version(data, config, index.record_ref.path)
+            except (ValueError, RecursionError):
+                outputs[-1]["state"] = "unverified"
+                blockers.append(_block("invalid_record", "Restore the canonical copied record.", destination=member.path))
+            else:
+                recovery["record_ref"] = FileRef(root="project", path=member.path, sha256=member.sha256).model_dump()
+                recovery["record"] = record.model_dump(mode="json")
+    for mapping in index.dependencies or ():
+        source = mapping.source
+        if source.root == "project" and source.path not in indexed_paths:
+            snapshot(source.path, source.sha256, "project-dependency")
+
+    if any(row["state"] == "conflict" for row in outputs):
+        result["status"] = "conflict"
+    else:
+        result["status"] = "partial" if blockers else "complete"
+    return result
+
+
 class ExportPreview(TypedDict):
     role: str
     project_path: str
@@ -467,6 +677,9 @@ class ExportResult(TypedDict):
     write_arguments: NotRequired[dict[str, object]]
     preview: NotRequired[dict[str, object]]
     previews: NotRequired[list[ExportPreview]]
+    bundle_ref: NotRequired[BundleRef]
+    bytes_checked: NotRequired[int]
+    recovery: NotRequired[dict[str, object]]
 
 
 def register_export_job_results(mcp, config: ProjectConfig):
@@ -474,23 +687,37 @@ def register_export_job_results(mcp, config: ProjectConfig):
     def export_job_results(
         project_id: str,
         job_id: str,
-        outputs: list[ProjectOutput],
+        outputs: list[ProjectOutput] | None = None,
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: str | None = None,
         preview_role: str | None = None,
         allow_markdown: bool = False,
         bundle: ExportBundle | None = None,
         preview_roles: Annotated[list[Identifier], Field(min_length=1, max_length=MAX_NAMED_PREVIEWS)] | None = None,
+        bundle_ref: BundleRef | None = None,
     ) -> Annotated[CallToolResult, ExportResult]:
         """Copy job-root outputs to authorized bound-project candidate or QC paths.
 
         Supply the operator-assigned project_id and job_id. Plan discovers omitted
         source pins. Use its exact write_arguments to write or retry. A complete
-        write can include an MCP PNG preview. See the export_job_results guide."""
+        write can include an MCP PNG preview. Pass bundle_ref by itself with the
+        binding IDs to verify and recover the evidence using project files only."""
         result = {"status": "blocked", "outputs": [], "blockers": []}
         previews = []
-        if project_id != config.project_id or job_id != config.job_id:
+        outputs = outputs or []
+        if bundle_ref is not None and (
+            outputs or bundle or preview_role is not None or preview_roles is not None
+            or allow_markdown or execution != "plan" or expected_plan_sha256 is not None
+        ):
+            result["blockers"].append(_block("invalid_request", "Use bundle_ref with the binding IDs only."))
+        elif project_id != config.project_id or job_id != config.job_id:
             result["blockers"].append(_block("binding_mismatch", "Supply the project_id and job_id assigned to this server."))
+        elif bundle_ref is not None:
+            try:
+                with config.project_root.open() as project_fd, project_directory_lock(project_fd):
+                    result = verify_bundle(config, project_fd, bundle_ref)
+            except (OSError, ValueError):
+                result["blockers"].append(_block("project_unavailable", "Restore project access or retry after locking clears."))
         else:
             result.update(project_id=project_id, job_id=job_id)
             try:
@@ -514,8 +741,9 @@ def register_export_job_results(mcp, config: ProjectConfig):
                 }
                 if bundle is not None:
                     request["bundle"] = bundle.model_dump(mode="json")
-                    if bundle.automatic is None:
-                        request["bundle"].pop("automatic")
+                    for field in ("automatic", "portable"):
+                        if request["bundle"][field] is None:
+                            request["bundle"].pop(field)
                 if preview_roles is not None:
                     request["preview_roles"] = preview_roles
                 try:
@@ -524,11 +752,12 @@ def register_export_job_results(mcp, config: ProjectConfig):
                         config.job_root.open() as job_fd,
                     ):
                         explicit_count = len(outputs)
-                        if bundle and bundle.automatic:
+                        dependencies = {} if bundle and bundle.portable else None
+                        if bundle and (bundle.automatic or (bundle.portable and bundle.record_ref)):
                             try:
                                 if explicit_count > MAX_INPUTS:
                                     raise ValueError(f"Supply at most {MAX_INPUTS} explicit outputs.")
-                                collected = collect_outputs(config, job_fd, project_fd, bundle)
+                                collected = collect_outputs(config, job_fd, project_fd, bundle, dependencies)
                                 outputs = [*outputs, *(ProjectOutput.model_validate(row) for row in collected)]
                                 paths, generated = _prepare_request(
                                     config, outputs, execution, selected_roles, allow_markdown, bundle,
@@ -541,7 +770,7 @@ def register_export_job_results(mcp, config: ProjectConfig):
                             ]
                             previews = _export_locked(
                                 config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result,
-                                generated, explicit_count,
+                                generated, explicit_count, dependencies,
                             )
                 except ProjectLockBusy as exc:
                     result["blockers"].append(_block("project_busy", str(exc)))

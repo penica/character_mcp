@@ -1,5 +1,16 @@
 # Protected PNG edit
 
+On a project-bound job, set a caller-chosen `request_id` on preview to seal
+recoverable evidence. After disconnect, call
+`protected_edit({"stage":"recover_preview","request_id":"your-id","preview_mode":"metadata"})`
+on the same job. Reuse the original preview arguments for a missing or pending
+request. Use the returned `inspect_receipt` and artifact `inspect` calls to
+verify exact files. When the response is compact, the receipt contains every
+artifact's inspection call. For inline images, recover with
+`preview_mode: "selected"` and ordered `preview_roles` such as `["proposed"]`.
+Obtain approval for the exact sealed receipt before applying. See the
+[recoverable preview contract](../../../docs/mcp-guides/protected_edit.md#recoverable-previews).
+
 Use `protected_edit` for an exact-color edit or for pixel transfer from an aligned donor. Resolve the mask, exclusions, and donor compatibility before previewing.
 
 - Supply `base_path` for an RGB or RGBA PNG, `mask_path`, and `exclusions_path` when the owner supplied exclusions. Use [mask building](build-edit-mask.md) if the owner provides geometry. Both masks must match the base dimensions and use L mode with values 0 and 255 only. White in the edit mask selects pixels. White in the exclusions mask protects pixels even where the edit mask selects them. The effective editable area must contain at least one pixel.

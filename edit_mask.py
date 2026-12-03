@@ -11,10 +11,11 @@ from uuid import uuid4
 from mcp.server.mcpserver import Image as MCPImage
 from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import read_pinned
+from edit_mask_geometry import MAX_COMPACT_WORK, apply_gradient, charge_work, render_curve
 from image_coordinates import NativePair
 from protected_edit import ActionableToolError, ExpectedJobError, load_png
 
@@ -85,6 +86,96 @@ class MaskRecipe(Refinement):
     opacity_marks: OpacityMarks | None = None
 
 
+MAX_FEATURES = 64
+MAX_IMPORT_BYTES = 32 * 1024 * 1024
+FeatureID = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
+
+
+class CurveKnot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    point: Point
+    width_px: Annotated[StrictInt, Field(ge=1, le=256)]
+
+
+class QuadraticSegment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    control: Point
+    end: CurveKnot
+
+
+class CurvedStroke(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: CurveKnot
+    segments: Annotated[list[QuadraticSegment], Field(min_length=1, max_length=32)]
+
+
+class ImportedMask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mask_ref: DefinitionRef
+
+
+class GradientStop(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    position: Annotated[StrictInt, Field(ge=0, le=1000, description="Position in thousandths of the axis.")]
+    opacity: Opacity
+
+
+class DirectionalGradient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: Point
+    end: Point
+    stops: Annotated[list[GradientStop], Field(min_length=2, max_length=16)]
+
+    @model_validator(mode="after")
+    def check_axis_and_stops(self):
+        if self.start == self.end:
+            raise ValueError("Gradient start and end must differ.")
+        positions = [stop.position for stop in self.stops]
+        if positions[0] != 0 or positions[-1] != 1000 or any(a >= b for a, b in zip(positions, positions[1:])):
+            raise ValueError("Use strictly increasing gradient positions from 0 to 1000.")
+        return self
+
+
+class CompactFeatureStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["editable", "exclusion"]
+    shape: Polygon | Stroke | CurvedStroke | ImportedMask
+    feather_px: FeatherWidth = 0
+    gradient: DirectionalGradient | None = None
+
+    @model_validator(mode="after")
+    def check_exclusion(self):
+        if self.role == "exclusion" and (self.feather_px or self.gradient is not None):
+            raise ValueError("Exclusion features must be binary. Omit feather and gradient.")
+        return self
+
+
+class CompactFeature(CompactFeatureStyle):
+    id: FeatureID
+
+
+class CompactRecipe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    features: Annotated[list[CompactFeature], Field(min_length=1, max_length=MAX_FEATURES)]
+
+    @model_validator(mode="after")
+    def check_features(self):
+        if len({feature.id for feature in self.features}) != len(self.features):
+            raise ValueError("Give each compact feature a unique ID.")
+        if not any(feature.role == "editable" for feature in self.features):
+            raise ValueError("Supply at least one editable feature.")
+        return self
+
+
+class CompactRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: FeatureID
+    replacement: CompactFeatureStyle | None
+
+
+CompactRevisions = Annotated[list[CompactRevision], Field(min_length=1, max_length=MAX_FEATURES)]
+
+
 class PinnedEvidence(TypedDict):
     path: str
     sha256: str
@@ -115,6 +206,8 @@ class MaskResult(TypedDict):
     difference_path: NotRequired[str]
     difference_sha256: NotRequired[str]
     difference_legend: NotRequired[dict[str, str]]
+    recipe_version: NotRequired[Literal[3]]
+    mark_counts: NotRequired[dict[str, int]]
 
 
 def orientation(a, b, c):
@@ -238,14 +331,132 @@ def render_masks(size, recipe):
     return images
 
 
-def load_prior(root, ref, source_hash, size):
+def compact_mark_counts(recipe):
+    counts = dict(features=len(recipe.features), points=0, gradient_stops=0, imports=0)
+    for feature in recipe.features:
+        shape = feature.shape
+        if isinstance(shape, Polygon):
+            counts["points"] += len(shape.polygon)
+        elif isinstance(shape, Stroke):
+            counts["points"] += len(shape.stroke)
+        elif isinstance(shape, CurvedStroke):
+            counts["points"] += 1 + 2 * len(shape.segments)
+        else:
+            counts["imports"] += 1
+        if feature.gradient is not None:
+            counts["points"] += 2
+            counts["gradient_stops"] += len(feature.gradient.stops)
+    return counts
+
+
+def revise_compact(recipe, revisions):
+    replacements = {revision.id: revision.replacement for revision in revisions}
+    unknown = replacements.keys() - {feature.id for feature in recipe.features}
+    if unknown or len(replacements) != len(revisions):
+        raise ActionableToolError(
+            f"Target each existing compact feature ID at most once. Unknown IDs: {', '.join(sorted(unknown)) or 'none'}."
+        )
+    features = []
+    for feature in recipe.features:
+        if feature.id not in replacements:
+            features.append(feature)
+        elif replacements[feature.id] is not None:
+            features.append(CompactFeature(id=feature.id, **replacements[feature.id].model_dump()))
+    try:
+        return CompactRecipe(features=features)
+    except ValueError as exc:
+        raise ActionableToolError(str(exc)) from exc
+
+
+def load_native_l(raw, size, label, *, binary):
+    with Image.open(BytesIO(raw), formats=["PNG"]) as image:
+        if (image.mode != "L" or image.size != size or raw[24:25] != b"\x08"
+                or getattr(image, "n_frames", 1) != 1 or "transparency" in image.info):
+            raise ValueError(f"Supply a native single-frame 8-bit L PNG for {label}.")
+        pixels = image.copy()
+    if binary and any(pixels.histogram()[1:255]):
+        raise ValueError(f"Supply a binary PNG with only values 0 and 255 for {label}.")
+    return pixels
+
+
+def compact_support(root, size, feature, work, import_bytes):
+    shape = feature.shape
+    label = f"feature {feature.id!r}"
+    points = []
+    if feature.gradient is not None:
+        points.extend((feature.gradient.start, feature.gradient.end))
+    if isinstance(shape, CurvedStroke):
+        points.append(shape.start.point)
+        for segment in shape.segments:
+            points.extend((segment.control, segment.end.point))
+    if any(not (0 <= x < size[0] and 0 <= y < size[1]) for x, y in points):
+        raise ValueError(f"{label} has an axis or curve point outside the source.")
+    if isinstance(shape, CurvedStroke):
+        return render_curve(size, shape, work, label)
+
+    charge_work(work, size, label)
+    if isinstance(shape, ImportedMask):
+        ref = shape.mask_ref
+        raw = read_pinned(root, ref.path, ref.sha256, limit=import_bytes[0])
+        import_bytes[0] -= len(raw)
+        mask = load_native_l(raw, size, f"{label} ({ref.path})", binary=True)
+    else:
+        mask = paint_marks(size, [shape], label)
+    box = mask.getbbox()
+    return (box, mask.crop(box)) if box else (None, None)
+
+
+def render_compact(root, size, recipe):
+    work = [MAX_COMPACT_WORK]
+    import_bytes = [MAX_IMPORT_BYTES]
+    mask = Image.new("L", size)
+    excluded = Image.new("L", size)
+    opacity = Image.new("L", size)
+    has_exclusions = any(feature.role == "exclusion" for feature in recipe.features)
+    has_opacity = any(feature.feather_px or feature.gradient is not None for feature in recipe.features)
+    for role in ("exclusion", "editable"):
+        for feature in recipe.features:
+            if feature.role != role:
+                continue
+            try:
+                box, support = compact_support(root, size, feature, work, import_bytes)
+            except (ValueError, OSError, Image.DecompressionBombError) as exc:
+                raise ActionableToolError(f"Check compact feature {feature.id!r} and its pinned inputs. {exc}") from exc
+            if box is None:
+                continue
+            if role == "exclusion":
+                excluded.paste(255, box, support)
+                continue
+            support = ImageChops.subtract(support, excluded.crop(box))
+            mask.paste(255, box, support)
+            if has_opacity:
+                weights = support
+                if feature.feather_px > 1:
+                    weights = feather_opacity(support, MaskRecipe(feather_px=feature.feather_px))
+                if feature.gradient is not None:
+                    apply_gradient(weights, box[:2], feature.gradient)
+                opacity.paste(ImageChops.lighter(opacity.crop(box), weights), box)
+    if not mask.getbbox():
+        raise ActionableToolError("Leave at least one editable pixel after compact feature exclusions.")
+    images = {"mask": mask}
+    if has_exclusions:
+        images["exclusions"] = excluded
+    if has_opacity:
+        images["opacity"] = opacity
+    return images
+
+
+def load_prior(root, ref, source_hash, size, *, compact=False):
     try:
         evidence = json.loads(read_pinned(root, ref.path, ref.sha256, limit=2 * 1024 * 1024))
-        if evidence["version"] not in (1, 2) or evidence["status"] != "built":
-            raise ValueError("Use version 1 or 2 build_edit_mask evidence.")
+        versions = (3,) if compact else (1, 2)
+        if evidence["version"] not in versions or evidence["status"] != "built":
+            expected = "version 3" if compact else "version 1 or 2"
+            raise ValueError(f"Use {expected} build_edit_mask evidence.")
         if evidence["source_sha256"] != source_hash or evidence["source_dimensions"] != list(size):
             raise ValueError("Use the prior definition with the same source PNG bytes and dimensions.")
-        recipe = MaskRecipe.model_validate(evidence["geometry"])
+        model = CompactRecipe if compact else MaskRecipe
+        recipe = model.model_validate(evidence["geometry"])
         parent = Path(ref.path).parent
         images = {}
         for role in ("mask", "exclusions", "opacity"):
@@ -330,6 +541,19 @@ def png_content(image):
     return MCPImage(data=buffer.getvalue(), format="png").to_image_content()
 
 
+def update_legacy_recipe(recipe, replacements, refinement):
+    if refinement is not None:
+        updates = {
+            name: getattr(refinement, name) for name in refinement.model_fields_set
+            if getattr(refinement, name) is not None
+        }
+        for name in ("add", "subtract"):
+            if updates.get(name):
+                updates[name] = (getattr(recipe, name) or []) + updates[name]
+        replacements.update(updates)
+    return recipe.model_copy(update=replacements)
+
+
 def register_mask_builder(mcp, root: Path):
     @mcp.tool()
     def build_edit_mask(
@@ -339,6 +563,9 @@ def register_mask_builder(mcp, root: Path):
         opacity_marks: OpacityMarks | None = None,
         prior_definition: DefinitionRef | None = None,
         refinement: Refinement | None = None,
+        recipe_version: Literal[3] | None = None,
+        compact_recipe: CompactRecipe | None = None,
+        compact_revisions: CompactRevisions | None = None,
     ) -> Annotated[CallToolResult, MaskResult]:
         """Build a native binary edit mask and optional separate opacity from integer pixel centers.
 
@@ -346,14 +573,30 @@ def register_mask_builder(mcp, root: Path):
         groups replace inherited groups and empty groups clear them. Apply add then subtract,
         morphology, hard exclusions, inward feather widths, and explicit opacity in that order.
         All effective mark groups together can contain at most 4096 points.
+        Set recipe_version to 3 for compact_recipe or to replay a pinned v3 definition.
+        Use compact_revisions to replace a feature by ID or remove it with a null replacement.
+        Version 3 combines editable binary shapes by union and removes all hard exclusions.
+        Per-feature inward feather and directional gradient multiply, then overlap takes the maximum.
         """
+        compact = recipe_version == 3
+        if compact:
+            if any(value is not None for value in (editable, exclusions, opacity_marks, refinement)):
+                raise ActionableToolError("Use only compact features with recipe_version 3.")
+            if prior_definition is None:
+                if compact_recipe is None or compact_revisions is not None:
+                    raise ActionableToolError("Supply compact_recipe for a fresh version 3 build.")
+            elif compact_recipe is not None:
+                raise ActionableToolError("Use compact_revisions to replace or remove named prior features.")
+        elif compact_recipe is not None or compact_revisions is not None:
+            raise ActionableToolError("Set recipe_version to 3 to use compact features.")
+
+        refined = compact or prior_definition is not None or refinement is not None
         replacements = {
             name: value for name, value in {
                 "editable": editable, "exclusions": exclusions, "opacity_marks": opacity_marks,
             }.items() if value is not None
         }
-        refined = prior_definition is not None or refinement is not None
-        if prior_definition is None:
+        if not compact and prior_definition is None:
             if editable is None and (refinement is None or not refinement.add):
                 raise ActionableToolError("Supply editable marks, refinement.add, or a pinned prior definition.")
             if any(not marks for marks in replacements.values()):
@@ -363,29 +606,26 @@ def register_mask_builder(mcp, root: Path):
         except ExpectedJobError as exc:
             raise ActionableToolError(str(exc)) from exc
 
-        recipe = MaskRecipe()
+        recipe = compact_recipe if compact else MaskRecipe()
         prior_images = None
         if prior_definition is not None:
-            recipe, prior_images = load_prior(root, prior_definition, source_hash, source.size)
-        if refinement is not None:
-            updates = {
-                name: getattr(refinement, name) for name in refinement.model_fields_set
-                if getattr(refinement, name) is not None
-            }
-            for name in ("add", "subtract"):
-                if updates.get(name):
-                    updates[name] = (getattr(recipe, name) or []) + updates[name]
-            replacements.update(updates)
-        recipe = recipe.model_copy(update=replacements)
-        count = sum(
-            len(mark.polygon if isinstance(mark, Polygon) else mark.stroke)
-            for name in ("editable", "exclusions", "opacity_marks", "add", "subtract", "feather_overrides")
-            for mark in getattr(recipe, name) or []
-        )
+            recipe, prior_images = load_prior(root, prior_definition, source_hash, source.size, compact=compact)
+        if compact:
+            if compact_revisions is not None:
+                recipe = revise_compact(recipe, compact_revisions)
+            mark_counts = compact_mark_counts(recipe)
+            count = mark_counts["points"]
+        else:
+            recipe = update_legacy_recipe(recipe, replacements, refinement)
+            count = sum(
+                len(mark.polygon if isinstance(mark, Polygon) else mark.stroke)
+                for name in ("editable", "exclusions", "opacity_marks", "add", "subtract", "feather_overrides")
+                for mark in getattr(recipe, name) or []
+            )
         if count > MAX_VERTICES:
             raise ActionableToolError(f"Use at most {MAX_VERTICES} points across all mark groups.")
 
-        images = render_masks(source.size, recipe)
+        images = render_compact(root, source.size, recipe) if compact else render_masks(source.size, recipe)
         permission = images["mask"]
         overlay = source.convert("RGBA")
         overlay.paste((0, 255, 255, 255), mask=permission.point(lambda value: value // 2))
@@ -403,11 +643,13 @@ def register_mask_builder(mcp, root: Path):
             "source_dimensions": list(source.size),
             "overlay_legend": {"editable": "cyan", "exclusions": "magenta"},
         }
+        if compact:
+            metadata.update(recipe_version=3, mark_counts=mark_counts)
         geometry = recipe.model_dump(mode="json")
         if not refined:
             geometry = {name: geometry[name] for name in ("editable", "exclusions", "opacity_marks")}
         evidence = {
-            "version": 2 if refined else 1,
+            "version": 3 if compact else 2 if refined else 1,
             **metadata,
             "coordinate_convention": "Native integer pixel centers [x, y], origin at the upper left.",
             "geometry": geometry,

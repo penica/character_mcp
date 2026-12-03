@@ -1,6 +1,6 @@
 # build_edit_mask
 
-Give `source_path` relative to the configured edit root and a nonempty `editable` group. Use an 8-bit RGB or RGBA PNG. Each mark is a polygon or a stroke. Positions are native integer pixel centers in `[x, y]` order, from the top left. All points must lie on the source canvas. Polygons include their rasterized boundaries, require three or more points, and must be simple with nonzero area. Repeating the start at the end is accepted. Strokes require two or more points and a positive integer `width_px`, with round ends. All groups combined accept at most 4,096 points.
+Give `source_path` relative to the configured edit root. For a legacy build, include a nonempty `editable` group. To use version 3, see [Compact editable masks](#compact-editable-masks). Use an 8-bit RGB or RGBA PNG. Each mark is a polygon or a stroke. Positions are native integer pixel centers in `[x, y]` order, from the top left. All points must lie on the source canvas. Polygons include their rasterized boundaries, require three or more points, and must be simple with nonzero area. Repeating the start at the end is accepted. Strokes require two or more points and a positive integer `width_px`, with round ends. All groups combined accept at most 4,096 points.
 
 Omit unused `exclusions` or `opacity_marks`, or pass null. Supplied groups must be nonempty. Exclusions subtract from the union of editable marks and must leave some permission. The optional opacity map starts at zero. Opacity marks use integer `opacity` values from 0 to 255, overwrite in array order, and are clipped to permission. Put `opacity` only on marks in `opacity_marks` and `width_px` only on strokes.
 
@@ -65,3 +65,151 @@ Call `build_edit_mask` again, substituting the returned evidence path and SHA-25
 Refined calls return a version 2 evidence definition with the complete effective recipe, verified artifact hashes and `definition_ref`. Revisions also return `difference_path`, `difference_sha256` and `difference_legend`. The saved RGBA overlay is full native size. When the longest side is at most 768 pixels, the response also includes it as a second image after the usual permission overlay. Green shows added permission, red shows removed permission, yellow shows changed opacity on retained permission, and magenta shows changed exclusions. Colors take precedence in that order. Evidence counts report each region independently. Missing opacity is treated as full strength inside permission for this comparison.
 
 On a configured job binding, call `inspect_file` with `{"root":"job","path":"<difference_path>","expected_sha256":"<difference_sha256>"}` to reopen the pinned overlay. Use the same call with the evidence path and hash to read the definition in `structuredContent.json`. Read `geometry`, `prior_definition`, `difference_counts` and `verification` there. The fixture adds six pixels, removes six pixels, and has zero opacity outside permission. For a full client run, see the [Phase 2 handoff](../handoffs/production-pilot-improvements.md#mask-refinement-handoff).
+
+## Compact editable masks
+
+Compact recipes use the same native pixel centers, binary permission mask and
+separate 8-bit opacity map as the original calls. Keep the returned
+`definition_ref` to revise a named component later.
+
+
+Set `recipe_version` to 3 and supply `compact_recipe.features` on a fresh
+call. Give each feature a distinct case-sensitive `id` of 1–64 letters,
+digits, underscores or hyphens, starting with a letter or digit. Set
+`role` to `editable` or `exclusion`. Under `shape`, use a legacy polygon
+or constant-width stroke, a quadratic stroke, or a pinned binary mask.
+
+This call builds a synthetic neck band and a curved taper on a 10×10
+`source.png`.
+
+```json
+{
+  "source_path": "source.png",
+  "recipe_version": 3,
+  "compact_recipe": {
+    "features": [
+      {
+        "id": "neck",
+        "role": "editable",
+        "shape": {"polygon": [[1, 1], [6, 1], [6, 4], [1, 4]]},
+        "gradient": {
+          "start": [1, 1], "end": [6, 4],
+          "stops": [
+            {"position": 0, "opacity": 32},
+            {"position": 500, "opacity": 160},
+            {"position": 1000, "opacity": 255}
+          ]
+        }
+      },
+      {
+        "id": "taper",
+        "role": "editable",
+        "shape": {
+          "start": {"point": [2, 6], "width_px": 4},
+          "segments": [{"control": [5, 9], "end": {"point": [8, 6], "width_px": 1}}]
+        },
+        "feather_px": 2
+      },
+      {
+        "id": "hard-cut",
+        "role": "exclusion",
+        "shape": {"stroke": [[4, 0], [4, 9]], "width_px": 1}
+      }
+    ]
+  }
+}
+```
+
+To import an existing native mask, set `shape` to
+`{"mask_ref":{"path":"<job-relative mask PNG>","sha256":"<file SHA-256>"}}`.
+The tool verifies the pin on every build or replay. The PNG must be
+source-sized, single-frame, 8-bit L with values 0 and 255 and no transparency
+declaration. Choose the feature role explicitly. To carry over permission
+from a legacy build, import its returned `mask_path` and `mask_sha256`.
+Import its exclusions as a separate `exclusion` feature to keep them hard
+when adding other editable shapes.
+
+Compact inputs use their own recipe. Legacy groups and refinement arguments
+are available on version 1 and 2 calls. In version 3 the tool first unions
+all hard exclusions, then subtracts them from each editable feature before
+calculating opacity. Feature feathering uses the same square-neighborhood
+distance and floor rounding as legacy feathering, applied to each feature’s
+remaining support. If a feature has both feathering and a gradient, its
+weight is `floor(feather × gradient / 255)`. Across overlapping editable
+features, the highest weight wins. Unstyled features contribute 255 on
+their support. Opacity stays zero outside the resulting binary permission.
+
+Pass the returned version 3 `definition_ref` as `prior_definition` and
+repeat `recipe_version: 3` to replay it. To change one component, include
+`compact_revisions` with its existing ID and full replacement. To remove an
+entry, set its replacement to null. The tool preserves the ID and list
+position of a replacement and keeps all other components in the saved
+recipe. Leave at least one editable feature.
+
+```json
+{
+  "source_path": "source.png",
+  "recipe_version": 3,
+  "prior_definition": {"path": "<evidence_path>", "sha256": "<evidence_sha256>"},
+  "compact_revisions": [
+    {
+      "id": "taper",
+      "replacement": {
+        "role": "editable",
+        "shape": {
+          "start": {"point": [2, 6], "width_px": 4},
+          "segments": [{"control": [5, 8], "end": {"point": [8, 6], "width_px": 1}}]
+        },
+        "feather_px": 2
+      }
+    }
+  ]
+}
+```
+
+The previous definition and artifacts stay available by pin. A revision
+returns the existing difference overlay and records the complete new
+recipe. The response and evidence include `mark_counts` with the numbers of
+features, coordinate points, gradient stops and imported masks.
+
+### Directional opacity
+
+The start and end points define a gradient axis. The tool projects each
+covered pixel center onto that axis. Position 0 is the start and position 1000
+is the end. Supply 2–16 stops in strictly increasing order with both endpoints. Opacity holds at the first and last stop outside their interval.
+Between stops, the tool interpolates linearly and rounds down to the lower
+integer. Two stops provide a single linear ramp. Additional stops give
+independent ramps and plateaus on the same axis.
+
+### Curved and tapered strokes
+
+Each quadratic segment has a control point and an endpoint. Start and end
+widths are integer diameters from 1 to 256 native pixels. Use 1–32 segments. The centerline is sampled at 16 equal
+parameter steps per segment, and width interpolates linearly over that
+parameter. Each successive pair of samples defines a straight sweep of disks
+with linearly changing radius. A pixel belongs to the stroke when its center
+falls inside or on one of those disks. This includes round endpoints, and the
+raster is clipped to the source canvas. To draw a straight taper, use a control
+point at the midpoint and choose different start and end widths.
+
+### Limits and measured recipes
+
+The compact format accepts up to 64 features and 4,096 coordinate points,
+including curve controls and gradient endpoints. The total imported file
+budget is 32 MiB. The raster work budget is 32,000,000 pixel positions.
+Polygon, straight-stroke and imported-mask features count their full canvas.
+Curved features count the footprint bounding rectangle and the clipped
+bounding rectangle of each sampled chord sweep.
+
+The synthetic regression fixtures compare every pixel with independent
+oracles and replay equivalent legacy horizontal-run marks. On the 16×14
+neck fixture, one editable feature with three stops replaces the editable
+shape and 93 separate opacity marks. Including the hard exclusion, the
+recipe goes from 95 marks to two features, with declared coordinates
+dropping from 192 to six plus one mask pin. The curved taper goes from 12
+horizontal strokes with 24 coordinates to one two-segment feature with five
+coordinates. The neck has 93 permitted pixels and the taper has 64. Every
+pixel in the permission and opacity artifacts matched its oracle.
+The recorded Daisy traces had 21, 21 and 57 opacity marks. Those counts
+describe the original workflow. The synthetic fixture counts measure the
+reduction shown here.

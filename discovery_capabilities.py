@@ -53,7 +53,15 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
         for scope, configured in scope_configured.items()
     }
 
+    governance = {}
+    if config and config.governance and "govern_project" in tools:
+        governance["governance"] = {
+            **describe("govern_project", bound, bases=("project_root", "job_root"), file_types=(".md", ".json")),
+            "allowlists": config.governance.model_dump(mode="json"),
+        }
+
     return {
+        **governance,
         "discovery": discover,
         "staging": describe(
             "stage_project_inputs", bound, bases=("project_root", "job_root"),

@@ -1,6 +1,74 @@
 # protected_edit
 
-Use root-relative paths. Supply `stage`, an 8-bit RGB or RGBA `base_path`, a native-size binary L `mask_path`, and exactly one of `donor_path` or `color`. The latter accepts `#RRGGBB` and is normalized to lowercase. Optional binary `exclusions_path` subtracts from permission. A supplied `opacity_path` is a native-size L PNG with weights 0–255. It applies only inside permission.
+For preview and apply, use root-relative paths. Supply `stage`, an 8-bit RGB or RGBA `base_path`, a native-size binary L `mask_path`, and exactly one of `donor_path` or `color`. The latter accepts `#RRGGBB` and is normalized to lowercase. Optional binary `exclusions_path` subtracts from permission. A supplied `opacity_path` is a native-size L PNG with weights 0–255. It applies only inside permission.
+
+## Recoverable previews
+
+On a server configured with a project and job binding, choose a fresh
+`request_id` for each review. Use 1–64 letters, digits, dots, underscores or
+hyphens, beginning with a letter or digit. The ID is scoped to the bound project
+and job. It makes the preview receipt and full proposed evidence automatic.
+
+```json
+{
+  "stage": "preview",
+  "request_id": "rear-review-01",
+  "base_path": "base.png",
+  "mask_path": "mask.png",
+  "color": "#c86e32",
+  "include_difference": true,
+  "preview_mode": "metadata"
+}
+```
+
+If the response disappears, reconnect to the same job and call:
+
+```json
+{"stage": "recover_preview", "request_id": "rear-review-01", "preview_mode": "metadata"}
+```
+
+- `missing` means the request has no durable reservation. Submit the original
+  preview call.
+- `pending` means a writer holds the request or the request was reserved and
+  has yet to seal. Retry the original preview call with the original input bytes.
+- `completed` returns the sealed review ID, apply key and receipt pin. Recovery
+  verifies saved artifacts and works after the source PNGs move or change.
+- `conflict` on a preview retry means the normalized review arguments or input
+  bytes differ from the reservation. Restore the original inputs and arguments,
+  or choose a fresh request ID for a new review.
+
+An identical preview retry checks the source pins and reuses the saved review.
+You can change `preview_mode` and `preview_roles` on retries or recovery.
+`all` is the default and offers the review images in priority order, with the
+compositor weight available by explicit selection. `metadata` sends zero
+images. `selected` accepts an ordered `preview_roles` list, for example
+`["proposed", "detail-1-proposed"]`. A returned `content_index` is the image's
+index in MCP content, with index 0 reserved for the JSON text. A null index
+means the saved image was omitted from the inline response.
+
+The operator can set `protected_preview.max_response_bytes` (4,096 to
+8,388,608, default 2,097,152) and `protected_preview.max_image_blocks`
+(0 to 32, default 8) in project configuration. `get_context` reports the
+effective policy. The byte limit covers the serialized tool result, including
+the mirrored JSON text and base64 image data. If the full metadata exceeds the
+budget, `delivery.compact` is true and the response includes the review
+identifiers and receipt inspection call.
+
+Execute the returned `inspect_receipt` and each artifact's `inspect` by
+calling its `tool` with its exact `arguments`. In a compact response, use
+`inspect_receipt` and find the artifact calls under
+`json.preview_artifacts`. The PNG calls verify the exact saved bytes in hash
+mode, including images above the decoded inspection limit. For a visual read
+within the inspection limits, use the same path and SHA-256 with
+`mode: "decoded"` and `preview: true`, optionally with a native `crop`.
+
+Show the sealed proposed image or relevant crops to the owner. For apply,
+repeat the edit inputs, use the sealed `review_id`, `review_receipt` and
+`apply_key`, set `confirmed: true`, and supply the owner's approval for the
+exact receipt SHA-256. Use the existing durable apply contract below.
+
+## Edit inputs
+
 
 For a donor, use a PNG matching the base dimensions and exact ICC profile bytes. `donor_blend` defaults to `replace`. Equal-mode replacement without opacity copies every donor channel inside permission, including RGBA alpha. An RGBA donor over an RGB base automatically uses alpha blending. An RGB donor over an RGBA base needs `donor_blend: "alpha"` or opacity. Alpha blending preserves base alpha. In the color case, donor_blend has no effect on pixels but remains part of the review identity. `donor_feature_path` is forbidden with `color`.
 

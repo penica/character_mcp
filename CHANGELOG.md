@@ -4,6 +4,11 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ## Unreleased
 
+### Added
+
+- Add opt-in compact edit masks with directional opacity gradients, curved variable-width strokes, per-feature feathering, pinned mask imports, and revisions by component ID.
+- Add opt-in `govern_project` for pinned candidate and QC registration, development status, development decisions, and narrowly authorized registry updates. Writes return durable readback receipts.
+
 ### Deployment
 
 - Rolled out the accepted r02 build `3a6a2ededa6a016dca1d6c4ea57705f6c7694639` to Daisy production. HTTPS checks verified 22 tools, the existing binding, published Master Body members, working seeds, and plan-only Back staging. The previous build is available for rollback. The GitHub changes are tracked in [PR #47](https://github.com/penica/character_mcp/pull/47).
@@ -12,12 +17,15 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 - Native image analysis supports full pinned PNGs with exact tiled coverage, global components across tile edges, and optional pinned JSON reports.
 - Add an opt-in r03 validation fixture and runbook for disposable 1024 × 1536 MCP verification.
+- Recover sealed protected previews by job-bound request ID after a reconnect, with bounded inline delivery and pinned inspection calls.
 
 - Publication writes require a caller-attested owner decision for the exact `publication_review_sha256` returned by a read-only plan. The digest binds destinations, sealed bytes, prior archive and retirement, and applicable policy. Completed legacy receipts remain replayable, and unfinished legacy journals support explicit owner-reviewed recovery.
 - Operator project configuration can require lowercase dotted `v.X.Y` or undotted `vX.Y` filename tokens for selected members and new derivatives. The legacy defaults and historical filenames are preserved.
 
 - Document MCP-only Codex discovery, native preview verification, and the owner-approval pause on a disposable validation run.
 - Document the r02 independent coverage checks, bounded diagnostic review, and migration paths for existing protected-edit clients.
+
+- Add opt-in portable evidence indexes, compact edit-record bundle references, and bulk project-only reconciliation through `export_job_results`.
 
 ### Fixed
 

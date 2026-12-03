@@ -54,6 +54,7 @@ class DiscoveryPoliciesTest(unittest.IsolatedAsyncioTestCase):
                 "evidence_bundles_enabled": True, "generated_markdown_enabled": True,
             },
             "asset_mappings_available": True,
+            "protected_preview": {"max_response_bytes": 2 * 1024 * 1024, "max_image_blocks": 8},
         })
         self.assertEqual(context["destinations"]["evidence_bundles"]["groups"], {"review": "Review"})
         self.assertEqual(context["path_bases"]["publish_approved_set"], "job_root")

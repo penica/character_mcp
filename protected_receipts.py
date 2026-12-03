@@ -1,6 +1,7 @@
 """Portable protected-edit receipts and durable apply identity."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+import fcntl
 from hashlib import sha256
 import json
 import os
@@ -13,6 +14,8 @@ from artifact_io import (
     _DIRECTORY, _directory, _parts, _read_file, canonical_json, plan_sha256, publish_packet, read_pinned,
 )
 
+PREVIEW_REQUEST_FAMILY = "protected-preview-request"
+PREVIEW_LOCK_FAMILY = "protected-preview-lock"
 REVIEW_FAMILY = "protected-edit-review"
 INTENT_FAMILY = "protected-edit-intent"
 APPLY_FAMILY = "protected-edit-apply"
@@ -61,12 +64,16 @@ def load_review(root, ref, key):
     if ref["path"] != expected_path:
         raise ValueError("Use the apply_key and review_receipt returned together by preview.")
     raw = read_pinned(root, expected_path, ref["sha256"], DOCUMENT_LIMIT)
-    seal = {
-        "plan_sha256": key,
-        "files": {"review.json": ref["sha256"]},
-    }
-    read_pinned(root, packet_path(REVIEW_FAMILY, key) + "/.seal.json", plan_sha256(seal), DOCUMENT_LIMIT)
     review = json.loads(raw)
+    files = {"review.json": ref["sha256"]}
+    if "preview_request" in review:
+        for role, artifact in review["preview_artifacts"].items():
+            name = f"{role}.png"
+            if artifact["path"] != f"{packet_path(REVIEW_FAMILY, key)}/{name}":
+                raise ValueError("Invalid sealed review artifact path.")
+            files[name] = artifact["sha256"]
+    seal = {"plan_sha256": key, "files": files}
+    read_pinned(root, packet_path(REVIEW_FAMILY, key) + "/.seal.json", plan_sha256(seal), DOCUMENT_LIMIT)
     if (review.get("kind"), review.get("version"), review.get("path_base"), review.get("apply_key")) != (
         REVIEW_FAMILY, RECEIPT_VERSION, "job_root", key,
     ):
@@ -79,11 +86,74 @@ def verify_review_artifacts(root, review):
         read_pinned(root, ref["path"], ref["sha256"], OUTPUT_LIMIT)
 
 
-def publish_review(root, key, document):
+def publish_review(root, key, document, artifacts=()):
     data = receipt_json(document)
-    packet = publish_packet(root, REVIEW_FAMILY, key, {"review.json": data},
+    packet = publish_packet(root, REVIEW_FAMILY, key, {**dict(artifacts), "review.json": data},
                             verify_published=True, durable=True)
     return pin(f"{packet}/review.json", data)
+
+
+@contextmanager
+def lock_preview(root_fd, key):
+    """Serialize a single request across processes without blocking other requests."""
+    with _directory(root_fd, ["artifact-packets", PREVIEW_LOCK_FAMILY, key], create=True) as folder:
+        try:
+            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
+def preview_key(project_id, job_id, request_id):
+    return plan_sha256({"kind": PREVIEW_REQUEST_FAMILY, "project_id": project_id,
+                        "job_id": job_id, "request_id": request_id})
+
+
+def read_preview_member(root_fd, family, key, name):
+    """Read an atomically published document and its seal pin, or return missing."""
+    with ExitStack() as stack:
+        try:
+            parent = stack.enter_context(_directory(root_fd, ["artifact-packets", family]))
+            folder = stack.enter_context(_directory(parent, [key]))
+        except FileNotFoundError:
+            return None
+        seal = json.loads(_read_file(folder, [".seal.json"], DOCUMENT_LIMIT))
+        raw = _read_file(folder, [name], DOCUMENT_LIMIT)
+        ref = pin(f"{packet_path(family, key)}/{name}", raw)
+        if seal["plan_sha256"] != key or seal["files"][name] != ref["sha256"]:
+            raise ValueError("The preview packet seal differs from its document.")
+        # Finish durability if the previous writer exited immediately after rename.
+        os.fsync(parent)
+        return json.loads(raw), ref
+
+
+def preview_intent(root_fd, key):
+    entry = read_preview_member(root_fd, PREVIEW_REQUEST_FAMILY, key, "request.json")
+    if entry is None:
+        return None
+    document, ref = entry
+    seal = {"plan_sha256": key, "files": {"request.json": ref["sha256"]}}
+    read_pinned(root_fd, packet_path(PREVIEW_REQUEST_FAMILY, key) + "/.seal.json",
+                plan_sha256(seal), DOCUMENT_LIMIT)
+    return document
+
+
+def reserve_preview(root_fd, key, intent):
+    publish_packet(root_fd, PREVIEW_REQUEST_FAMILY, key, {"request.json": receipt_json(intent)},
+                   verify_published=True, durable=True)
+
+
+def completed_preview(root_fd, key, intent):
+    entry = read_preview_member(root_fd, REVIEW_FAMILY, key, "review.json")
+    if entry is None:
+        return None
+    _, ref = entry
+    review = load_review(root_fd, ref, key)
+    if review.get("preview_request") != plan_sha256(intent) or review["inputs"] != intent["inputs"]:
+        raise ValueError("The sealed review differs from its preview request.")
+    verify_review_artifacts(root_fd, review)
+    return review, ref
 
 
 def apply_identity(key):
