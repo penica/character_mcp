@@ -19,7 +19,7 @@ from typing_extensions import NotRequired, TypedDict
 from approval_set import PROTECTED, _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import SnapshotTooLarge, _read_file, _validate_sha256, canonical_json, hash_snapshot, plan_sha256
 from bundle_provenance import collect_outputs
-from edit_record import BundleRef, Digest, FileRef, Identifier, RecordModel, decode_version
+from edit_record import BundleRef, Digest, ExportedSetProvenance, FileRef, Identifier, RecordModel, decode_version
 from file_inspection import MAX_BYTES as INSPECT_MAX_BYTES
 from file_inspection import MAX_PIXELS as INSPECT_MAX_PIXELS
 from file_inspection import MAX_TEXT_BYTES
@@ -231,23 +231,37 @@ def _bundle_snapshots(config, job_fd, bundle, generated, items, remaining, depen
         if sha256(data).hexdigest() != ref.sha256:
             raise ValueError("Edit record hash changed.")
         record = decode_version(data, config, ref.path)
-        candidate = record.provenance.candidate
-        if candidate and any(
-            _name_key(item["role"]) == "candidate" and item["expected_sha256"] != candidate.sha256
-            for item in items
-        ):
-            raise BundleCandidateMismatch
-        members.append((_generated_row("edit-record", generated["edit-record"], data), data))
-        if bundle.generate_markdown:
-            provenance = record.provenance
-            summary = (
-                "# Edit record\n\n"
-                f"Record: `{record.record_id}` version {record.version}\n\n"
-                f"Phase: `{provenance.phase}`\n\n"
+        provenance = record.provenance
+        candidates = [item for item in items if _name_key(item["role"]) == "candidate"]
+        if isinstance(provenance, ExportedSetProvenance):
+            exported = {
+                (member.candidate.path, member.export.path, member.export.sha256)
+                for member in provenance.members if member.candidate.root == "job"
+            }
+            if any((row["job_path"], row["destination"], row["expected_sha256"]) not in exported for row in candidates):
+                raise BundleCandidateMismatch
+            summary_status = (
+                f"Members: {len(provenance.members)}\n\n"
+                f"Aggregate image verification: `{provenance.aggregate_outcome}`\n\n"
+                f"Outstanding actions: {len(provenance.outstanding_actions)}\n\n"
+                f"See `record.json` (SHA-256 `{ref.sha256}`) for member pins and outstanding actions.\n"
+            )
+        else:
+            if provenance.candidate and any(row["expected_sha256"] != provenance.candidate.sha256 for row in candidates):
+                raise BundleCandidateMismatch
+            summary_status = (
                 f"Technical: `{provenance.technical.state}`\n\n"
                 f"Artistic: `{provenance.artistic.state}`\n\n"
                 f"Next action: `{provenance.next_action.action}`\n\n"
                 f"See `record.json` (SHA-256 `{ref.sha256}`) for provenance and the next action's instructions.\n"
+            )
+        members.append((_generated_row("edit-record", generated["edit-record"], data), data))
+        if bundle.generate_markdown:
+            summary = (
+                "# Edit record\n\n"
+                f"Record: `{record.record_id}` version {record.version}\n\n"
+                f"Phase: `{provenance.phase}`\n\n"
+                f"{summary_status}"
             ).encode("utf-8")
             members.append((_generated_row("edit-summary", generated["edit-summary"], summary), summary))
 
@@ -700,7 +714,8 @@ def register_export_job_results(mcp, config: ProjectConfig):
 
         Supply the operator-assigned project_id and job_id. Plan discovers omitted
         source pins. Use its exact write_arguments to write or retry. A complete
-        write can include an MCP PNG preview. Pass bundle_ref by itself with the
+        write can include an MCP PNG preview. Use verified candidate pins in prepare_approval_set.
+        Pass bundle_ref by itself with the
         binding IDs to verify and recover the evidence using project files only."""
         result = {"status": "blocked", "outputs": [], "blockers": []}
         previews = []

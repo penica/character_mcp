@@ -22,8 +22,10 @@ from image_region_analysis import register_region_analysis
 from prepare_candidates import register_prepare_candidates
 from prepare_donor import register_prepare_donor
 from project_config import load_project_config
+from project_validation import register_validate_project
 from project_export import register_export_job_results
 from project_governance import register_project_governance
+from project_owner_decision import register_project_owner_decisions
 from project_stage import register_stage_project_inputs
 from production_discovery import register_production_discovery
 from protected_edit import register_protected_edit
@@ -78,6 +80,7 @@ def create_server(
         register_stage_project_inputs(mcp, config)
         register_export_job_results(mcp, config)
         register_inspect_file(mcp, config)
+        register_validate_project(mcp, config)
         register_production_discovery(mcp, config)
         register_record_edit(mcp, config)
         register_project_governance(mcp, config)
@@ -126,6 +129,8 @@ def create_server(
     lifecycle_root = config.project_root.path if lifecycle_project_root else root
     register_prepare_approval_set(mcp, lifecycle_root, config=config)
     register_publish_approved_set(mcp, lifecycle_root, config=config)
+    if config is not None:
+        register_project_owner_decisions(mcp, config)
     return mcp
 
 

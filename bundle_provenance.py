@@ -3,7 +3,7 @@
 from pathlib import PurePosixPath
 
 from approval_set import _name_key
-from edit_record import FileRef, decode_version, protected_evidence
+from edit_record import ExportedSetProvenance, FileRef, decode_version, protected_evidence
 from file_inspection import MAX_TEXT_BYTES
 from project_stage import MAX_INPUTS, MAX_MEMBER_BYTES, MAX_TOTAL_BYTES
 from receipt_evidence import read_pin
@@ -28,6 +28,16 @@ RECEIPT_GROUPS = {
 
 
 def _record_edges(provenance):
+    if isinstance(provenance, ExportedSetProvenance):
+        for index, member in enumerate(provenance.members, 1):
+            yield "sources", f"set-source-{index}", member.source
+            yield "verification", f"set-candidate-{index}", member.candidate
+            yield "verification", f"set-export-{index}", member.export
+            if member.verification_evidence:
+                yield "verification", f"set-verification-{index}", member.verification_evidence
+        if provenance.owner_scope.evidence:
+            yield "verification", "set-owner-scope", provenance.owner_scope.evidence
+        return
     for group, role, items in (
         ("sources", "source", [item.ref for item in provenance.sources]),
         ("sources", "reference", [item.ref for item in provenance.references]),
@@ -99,24 +109,7 @@ def collect_outputs(config, job_fd, project_fd, bundle, dependencies=None):
             "destination": f"{root}/{name}{suffix}", "expected_sha256": ref.sha256,
         })
 
-    ref = bundle.record_ref
-    for depth in range(MAX_RECORD_VERSIONS):
-        data = read("job", ref.path, ref.sha256, MAX_TEXT_BYTES)
-        record = decode_version(data, config, ref.path)
-        prefix = f"v{record.version}-" if depth else ""
-        if depth:
-            add("records", f"record-{record.version:06d}", ref, "")
-        for bundle_ref in record.provenance.bundle_refs if dependencies is not None else ():
-            index = bundle_ref.index
-            index_data = read(index.root, index.path, index.sha256, MAX_TEXT_BYTES)
-            dependencies[(index.root, index.path, index.sha256)] = len(index_data)
-        for group, role, edge in _record_edges(record.provenance):
-            if edge.root == "job" and _name_key(edge.path.split("/")[0]) == "edit-records":
-                raise ValueError("Record links must use the pinned predecessor field. Evidence cannot point into edit-records.")
-            read(edge.root, edge.path, edge.sha256, MAX_MEMBER_BYTES)
-            parts = PurePosixPath(edge.path).parts
-            if parts[-1] != ".seal.json" and "protected-edit-intent" not in parts[:-1]:
-                add(group, role, edge, prefix)
+    def collect_legacy_edges(record, prefix):
         decision = record.provenance.artistic.owner_decision
         if decision:
             read(decision.evidence.root, decision.evidence.path, decision.evidence.sha256, MAX_TEXT_BYTES)
@@ -137,6 +130,27 @@ def collect_outputs(config, job_fd, project_fd, bundle, dependencies=None):
             group = RECEIPT_GROUPS.get(role, "protected")
             export_role = "protected-candidate" if role == "candidate" else role
             add(group, export_role, FileRef(root="job", **pin.model_dump()), prefix)
+
+    ref = bundle.record_ref
+    for depth in range(MAX_RECORD_VERSIONS):
+        data = read("job", ref.path, ref.sha256, MAX_TEXT_BYTES)
+        record = decode_version(data, config, ref.path)
+        prefix = f"v{record.version}-" if depth else ""
+        if depth:
+            add("records", f"record-{record.version:06d}", ref, "")
+        for bundle_ref in record.provenance.bundle_refs if dependencies is not None else ():
+            index = bundle_ref.index
+            index_data = read(index.root, index.path, index.sha256, MAX_TEXT_BYTES)
+            dependencies[(index.root, index.path, index.sha256)] = len(index_data)
+        for group, role, edge in _record_edges(record.provenance):
+            if edge.root == "job" and _name_key(edge.path.split("/")[0]) == "edit-records":
+                raise ValueError("Record links must use the pinned predecessor field. Evidence cannot point into edit-records.")
+            read(edge.root, edge.path, edge.sha256, MAX_MEMBER_BYTES)
+            parts = PurePosixPath(edge.path).parts
+            if parts[-1] != ".seal.json" and "protected-edit-intent" not in parts[:-1]:
+                add(group, role, edge, prefix)
+        if not isinstance(record.provenance, ExportedSetProvenance):
+            collect_legacy_edges(record, prefix)
         if record.previous_sha256 is None:
             return rows
         ref = FileRef(

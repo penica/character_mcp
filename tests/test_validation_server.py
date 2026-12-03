@@ -110,6 +110,53 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
         path = urlsplit(run["endpoint"]).path
         return run, path, await self.connect(client, path)
 
+    async def test_compact_discovery_routes_a_fresh_client(self):
+        async with self.transport(comfy_url="http://127.0.0.1:1") as client:
+            run, path, headers = await self.open_run(client)
+            legacy = await self.call(client, path, headers, "get_context")
+            self.assertEqual(await self.call(client, path, headers, "get_context", {"detail": "full"}), legacy)
+            compact = await self.call(client, path, headers, "get_context", {"detail": "compact"})
+            self.assertEqual(compact["binding"], legacy["binding"])
+            inventory = await self.rpc(client, path, headers, "tools/list")
+            names = {tool["name"] for tool in inventory["tools"]}
+            self.assertEqual(set(legacy["tools"]), names)
+            operations = set(compact["enabled_operations"])
+            self.assertEqual(operations - names, {
+                "prepare_candidates.with_project_id", "prepare_approval_set.with_project_id",
+                "publish_approved_set.with_project_id",
+            })
+            self.assertTrue(names <= operations)
+            self.assertEqual(compact["path_bases"]["stage_project_inputs.source"], "project_root")
+            self.assertEqual(compact["path_bases"]["stage_project_inputs.destination"], "job_root")
+            self.assertEqual(compact["path_bases"]["publish_approved_set"], "project_root")
+            self.assertEqual(compact["generation_workflows"], {"solid_color": "connectivity_probe"})
+            for field in ("guides", "guide_calls", "capabilities", "authorized_destinations"):
+                self.assertNotIn(field, compact)
+                self.assertIn(field, legacy)
+
+            guide_call = compact["first_call"]
+            self.assertEqual(guide_call, legacy["guide_calls"]["character-protected-edit"])
+            guide = await self.call(client, path, headers, guide_call["name"], guide_call["arguments"])
+            self.assertEqual(guide["status"], "available")
+
+            route = compact["validation"]
+            self.assertTrue(route["available"])
+            self.assertEqual(route["connection_scope"], "separate")
+            self.assertEqual(route["connection"]["transport"], "streamable-http")
+            bootstrap_path = urlsplit(route["connection"]["url"]).path
+            self.assertNotIn(route["call"]["name"], names)
+            bootstrap_headers = await self.connect(client, bootstrap_path)
+            boot = await self.call(client, bootstrap_path, bootstrap_headers, "get_context")
+            self.assertEqual(boot["first_call"], route["call"])
+            opened = await self.call(client, bootstrap_path, bootstrap_headers,
+                                     route["call"]["name"], route["call"]["arguments"])
+            self.assertNotEqual(opened["endpoint"], run["endpoint"])
+            next_path = urlsplit(opened["endpoint"]).path
+            next_headers = await self.connect(client, next_path)
+            first = opened["first_call"]
+            context = await self.call(client, next_path, next_headers, first["name"], first["arguments"])
+            self.assertNotEqual(context["binding"], compact["binding"])
+
     async def test_r02_prefixed_fixture_through_sealed_preview(self):
         prefix = "/validation/character-r02"
         origin = "https://validation.example.test"

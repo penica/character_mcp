@@ -15,13 +15,22 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from typing_extensions import NotRequired, TypedDict
 
 from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
-from artifact_io import _directory, _read_file, canonical_json, hash_snapshot, plan_sha256
+from artifact_io import _directory, _read_file, _rename_new, canonical_json, hash_snapshot, plan_sha256
 
 MAX_DOCUMENT = 8 * 1024 * 1024
 MAX_ARTIFACT = 32 * 1024 * 1024
 MAX_JOURNAL = 64 * 1024
 STATE_DIR = "governance-receipts"
-OperationName = Literal["register_candidate", "register_qc", "development_status", "decision", "update_registry"]
+OperationName = Literal[
+    "register_candidate", "register_qc", "development_status", "decision", "update_registry",
+    "create_markdown", "update_markdown_section", "record_release_transition",
+    "append_historical_mapping", "update_checksum",
+]
+NEW_OPERATIONS = {
+    "create_markdown", "update_markdown_section", "record_release_transition",
+    "append_historical_mapping", "update_checksum",
+}
+Markdown = Annotated[str, StringConstraints(min_length=1, max_length=8192, pattern=r"^[^\x00]+$")]
 Key = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
 Digest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 PathText = Annotated[str, StringConstraints(min_length=1, max_length=1024)]
@@ -33,10 +42,30 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class NewRegistryRow(StrictModel):
+    category: Key
+    companion_documentation: list[PathText] = Field(min_length=1, max_length=16)
+
+
+class RegistryGrant(StrictModel):
+    release_root: PathText
+    rows: dict[Key, list[PathText]] = Field(min_length=1)
+    new_rows: dict[Key, NewRegistryRow] = Field(default_factory=dict)
+
+
+class MappingPaths(StrictModel):
+    source_path: PathText
+    archived_path: PathText
+
+
 class GovernancePolicy(StrictModel):
     targets: dict[OperationName, list[PathText]] = Field(min_length=1)
     candidate_files: list[PathText] = Field(default_factory=list)
     qc_files: list[PathText] = Field(default_factory=list)
+    markdown_sections: dict[PathText, list[Line]] = Field(default_factory=dict)
+    release_registries: dict[PathText, RegistryGrant] = Field(default_factory=dict)
+    historical_mappings: dict[PathText, list[MappingPaths]] = Field(default_factory=dict)
+    checksum_entries: dict[PathText, list[PathText]] = Field(default_factory=dict)
     registry_rows: dict[PathText, dict[Key, PathText]] = Field(default_factory=dict)
 
 
@@ -87,11 +116,48 @@ class Registry(Targeted):
     known_limitations: list[Line] = Field(min_length=1, max_length=8)
 
 
-Operation = Annotated[Candidate | QC | Development | Decision | Registry, Field(discriminator="kind")]
+class CreateMarkdown(Targeted):
+    kind: Literal["create_markdown"]
+    content: Markdown
+
+
+class UpdateSection(Targeted):
+    kind: Literal["update_markdown_section"]
+    heading: Line
+    body: Markdown
+
+
+class TransitionMember(StrictModel):
+    asset_id: Key
+    artifact: Pin
+
+
+class ReleaseTransition(Targeted):
+    kind: Literal["record_release_transition"]
+    manifest: Pin
+    member: TransitionMember
+    previous: TransitionMember | None = None
+
+
+class HistoricalMapping(Targeted, MappingPaths):
+    kind: Literal["append_historical_mapping"]
+    source_sha256: Digest
+
+
+class ChecksumUpdate(Targeted):
+    kind: Literal["update_checksum"]
+    artifact: Pin
+    previous_sha256: Digest | None
+
+
+Operation = Annotated[
+    Candidate | QC | Development | Decision | Registry | CreateMarkdown | UpdateSection |
+    ReleaseTransition | HistoricalMapping | ChecksumUpdate, Field(discriminator="kind"),
+]
 
 
 class Review(StrictModel):
-    before_sha256: Digest
+    before_sha256: Digest | None
     after_sha256: Digest
     plan_sha256: Digest
 
@@ -130,7 +196,7 @@ def validate_governance(config):
     policy = config.governance
     if policy is None:
         return
-    targets_seen = set()
+    targets_seen = {}
     release_files = [path for paths in config.external_release_derivatives.values() for path in paths]
     release_files.extend(asset.project_path for asset in config.assets.values())
     reserved = {tuple(map(_name_key, _path_parts(path))) for path in release_files}
@@ -141,10 +207,19 @@ def validate_governance(config):
         for path in targets:
             parts = _safe_parts(path)
             key = tuple(map(_name_key, parts))
-            suffix = ".json" if kind == "update_registry" else ".md"
-            if PurePosixPath(path).suffix != suffix or key in targets_seen or key in reserved:
+            suffix = {
+                "update_registry": ".json", "record_release_transition": ".json",
+                "append_historical_mapping": ".json", "update_checksum": ".txt",
+            }.get(kind, ".md")
+            existing = targets_seen.get(key)
+            shared_kinds = (existing[1] | {kind}) if existing else {kind}
+            compatible = existing and existing[0] == path and kind not in existing[1] and (
+                shared_kinds <= {"create_markdown", "update_markdown_section", "decision"}
+                or shared_kinds == {"update_registry", "record_release_transition"}
+            )
+            if PurePosixPath(path).suffix != suffix or (existing and not compatible) or key in reserved:
                 raise ValueError("Use distinct governance targets with the documented extension and scope.")
-            targets_seen.add(key)
+            targets_seen[key] = (path, shared_kinds)
             if _under(path, bundle_roots):
                 raise ValueError("Keep governance targets outside sealed evidence bundles.")
             if kind in {"register_candidate", "register_qc"}:
@@ -153,6 +228,35 @@ def validate_governance(config):
                     raise ValueError("Place registration documents in the corresponding working directories.")
             elif _under(path, config.revision_roots + config.candidate_dirs + config.qc_dirs):
                 raise ValueError("Keep status, decision and registry documents outside release and evidence roots.")
+    for kind, grants in (
+        ("update_markdown_section", policy.markdown_sections),
+        ("record_release_transition", policy.release_registries),
+        ("append_historical_mapping", policy.historical_mappings),
+        ("update_checksum", policy.checksum_entries),
+    ):
+        if set(grants) != set(policy.targets.get(kind, [])):
+            raise ValueError(f"Supply exact scoped grants for every {kind} target.")
+        for target, grant in grants.items():
+            if isinstance(grant, RegistryGrant):
+                if grant.release_root not in config.revision_roots:
+                    raise ValueError("Use an exact configured revision root in release_registries.")
+                for paths in grant.rows.values():
+                    _validate_paths(paths, target, within=grant.release_root)
+                if not grant.new_rows.keys() <= grant.rows.keys():
+                    raise ValueError("Grant exact row paths for every new registry row.")
+                for row in grant.new_rows.values():
+                    _validate_paths(row.companion_documentation, target)
+                    if any(PurePosixPath(path).suffix != ".md" for path in row.companion_documentation):
+                        raise ValueError("Grant exact Markdown companion paths for new registry rows.")
+            elif kind == "append_historical_mapping":
+                if not grant or len({(row.source_path, row.archived_path) for row in grant}) != len(grant):
+                    raise ValueError("List distinct exact historical path pairs.")
+                for row in grant:
+                    _validate_paths([row.source_path, row.archived_path], target)
+            elif kind == "update_checksum":
+                _validate_paths(grant, target)
+            elif not grant or len({_name_key(heading) for heading in grant}) != len(grant):
+                raise ValueError("List distinct exact headings for the Markdown target.")
     spellings = set()
     for paths, folders, suffixes in (
         (policy.candidate_files, config.candidate_dirs, {".png"}),
@@ -175,9 +279,34 @@ def validate_governance(config):
         raise ValueError("QC registration requires exact QC file grants.")
 
 
+def _validate_paths(paths, target, within=None):
+    keys = [tuple(map(_name_key, _path_parts(path))) for path in paths]
+    if (not keys or len(set(keys)) != len(keys)
+            or tuple(map(_name_key, _path_parts(target))) in keys
+            or (within and any(not path.startswith(within + "/") for path in paths))):
+        raise ValueError("Grant distinct exact evidence paths within the operation's scope.")
+
+
 def _authorize(policy, operation):
     if operation.target not in policy.targets.get(operation.kind, []):
         raise ValueError("Use an exact target granted for this governance operation.")
+    if isinstance(operation, UpdateSection):
+        if operation.heading not in policy.markdown_sections[operation.target]:
+            raise ValueError("Use an exact allowlisted Markdown heading.")
+    if isinstance(operation, ReleaseTransition):
+        grant = policy.release_registries[operation.target]
+        if operation.manifest.path != f"{grant.release_root}/SET_MANIFEST.json":
+            raise ValueError("Use the configured release root's active SET_MANIFEST.json pin.")
+        for member in filter(None, (operation.member, operation.previous)):
+            if member.artifact.path not in grant.rows.get(member.asset_id, []):
+                raise ValueError("Use an exact allowlisted registry asset ID and destination path.")
+    if isinstance(operation, HistoricalMapping):
+        if not any((row.source_path, row.archived_path) == (operation.source_path, operation.archived_path)
+                   for row in policy.historical_mappings[operation.target]):
+            raise ValueError("Use an exact allowlisted historical path pair.")
+    if isinstance(operation, ChecksumUpdate):
+        if operation.artifact.path not in policy.checksum_entries[operation.target]:
+            raise ValueError("Use an exact allowlisted checksum entry path.")
     if isinstance(operation, Registry):
         if policy.registry_rows[operation.target].get(operation.asset_id) != operation.artifact.path:
             raise ValueError("Use the exact asset ID and working file authorized for this registry.")
@@ -313,24 +442,37 @@ def _update_registry(before, operation):
     }
 
 
-def _candidate_bytes(before, operation):
-    after, change = (
-        _update_registry(before, operation) if isinstance(operation, Registry) else _append_entry(before, operation)
-    )
+def _candidate_bytes(root, before, operation, policy):
+    if operation.kind in NEW_OPERATIONS:
+        from governance_documents import document_change
+
+        grant = policy.release_registries.get(operation.target)
+        after, change = document_change(root, before, operation, grant)
+    else:
+        after, change = (
+            _update_registry(before, operation) if isinstance(operation, Registry) else _append_entry(before, operation)
+        )
+    if before == after:
+        raise ValueError("The reviewed change would leave the file unchanged. Retry the original write if applicable.")
     if len(after) > MAX_DOCUMENT:
         raise ValueError("The proposed governance document exceeds the byte limit.")
     return after, change
 
 
-def _read_target(folder, name):
+def _read_target(folder, name, *, allow_missing=False):
     _check_alias(folder, name)
-    info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    try:
+        info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        if allow_missing:
+            return None, 0o600
+        raise
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise ValueError("Use an existing regular governance document without links.")
     return _read_file(folder, [name], MAX_DOCUMENT), stat.S_IMODE(info.st_mode) & 0o777
 
 
-def _save(folder, name, data, mode=0o600):
+def _save(folder, name, data, mode=0o600, *, create=False):
     _check_alias(folder, name)
     temporary = f".governance-tmp-{uuid4().hex}"
     fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=folder)
@@ -340,7 +482,10 @@ def _save(folder, name, data, mode=0o600):
             stream.flush()
             os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
-        os.replace(temporary, name, src_dir_fd=folder, dst_dir_fd=folder)
+        if create:
+            _rename_new(folder, temporary, name)
+        else:
+            os.replace(temporary, name, src_dir_fd=folder, dst_dir_fd=folder)
         os.fsync(folder)
     finally:
         try:
@@ -384,7 +529,7 @@ def _active_intent(state, pending, intent):
     return None
 
 
-def _apply(root, parts, job, operation, pins, review, plan):
+def _apply(root, parts, job, operation, pins, review, plan, policy):
     digest = review.plan_sha256
     record = {"status": "verified", "verified": True, **plan, "plan_sha256": digest}
     evidence = canonical_json(record)
@@ -394,6 +539,8 @@ def _apply(root, parts, job, operation, pins, review, plan):
     result = {**record, "receipt": {
         "path": f"{STATE_DIR}/{receipt}", "root": "job", "sha256": sha256(evidence).hexdigest(),
     }}
+    if operation.kind in NEW_OPERATIONS or isinstance(operation, Decision):
+        result["readback"] = {"path": operation.target, "root": "project", "sha256": review.after_sha256}
     with ExitStack() as stack:
         _check_alias(job, STATE_DIR)
         try:
@@ -405,22 +552,28 @@ def _apply(root, parts, job, operation, pins, review, plan):
         active = None if state is None else _active_intent(state, pending, intent)
         folder = stack.enter_context(_checked_directory(root, parts[:-1]))
         name = parts[-1]
-        before, mode = _read_target(folder, name)
-        actual = sha256(before).hexdigest()
+        allow_missing = isinstance(operation, CreateMarkdown)
+        before, mode = _read_target(folder, name, allow_missing=allow_missing)
+        actual = _byte_pin(before)
         if actual == review.before_sha256:
             _verify_evidence(root, pins)
-            after, _ = _candidate_bytes(before, operation)
+            after, _ = _candidate_bytes(root, before, operation, policy)
             if sha256(after).hexdigest() != review.after_sha256:
                 raise ValueError("The proposed output differs from the reviewed plan. Plan again.")
             if state is None:
                 state = stack.enter_context(_directory(job, [STATE_DIR], create=True, durable=True))
             if active is None:
                 _save(state, pending, intent)
-            if _read_target(folder, name)[0] != before:
-                raise ValueError("The target changed before replacement. Restore the reviewed bytes to retry.")
-            _save(folder, name, after, mode)
+            if _read_target(folder, name, allow_missing=allow_missing)[0] != before:
+                raise ValueError(f"{operation.target!r}: The target changed before replacement. "
+                                 f"Restore the reviewed bytes, then retry saved plan {digest}.")
+            if before is None:
+                _save(folder, name, after, mode, create=True)
+            else:
+                _save(folder, name, after, mode)
         elif actual != review.after_sha256 or active != intent:
-            raise ValueError("The target changed since planning. Review a new plan or restore the pinned bytes.")
+            raise ValueError(f"{operation.target!r}: The target changed since planning (observed {actual}). "
+                             "Inspect the target and review a new plan, or restore the pinned bytes to retry.")
         if sha256(_read_target(folder, name)[0]).hexdigest() != review.after_sha256:
             raise ValueError("Saved governance bytes differ. Restore the reviewed bytes and retry.")
         os.fsync(folder)
@@ -430,7 +583,12 @@ def _apply(root, parts, job, operation, pins, review, plan):
     return result
 
 
-def run_governance(config, project_id, job_id, operation, execution="plan", review=None):
+def _byte_pin(data):
+    return None if data is None else sha256(data).hexdigest()
+
+
+def run_governance(config, project_id, job_id, operation, execution="plan", review=None,
+                   expected_before_sha256=None):
     """Execute only the typed transformation and its reviewed byte delta."""
     from project_export import project_directory_lock
 
@@ -443,11 +601,20 @@ def run_governance(config, project_id, job_id, operation, execution="plan", revi
     with config.project_root.open() as root, project_directory_lock(root), config.job_root.open() as job:
         if execution == "plan":
             with _checked_directory(root, parts[:-1]) as folder:
-                before, _ = _read_target(folder, parts[-1])
+                before, _ = _read_target(folder, parts[-1], allow_missing=isinstance(operation, CreateMarkdown))
+            actual = _byte_pin(before)
+            if ((operation.kind in NEW_OPERATIONS or expected_before_sha256 is not None)
+                    and expected_before_sha256 != actual):
+                raise ValueError(f"Expected old SHA-256 does not match {operation.target!r} (observed {actual}). "
+                                 "Inspect the target and review a new plan.")
             _verify_evidence(root, pins)
-            after, change = _candidate_bytes(before, operation)
-            hashes = {"before_sha256": sha256(before).hexdigest(), "after_sha256": sha256(after).hexdigest()}
+            after, change = _candidate_bytes(root, before, operation, config.governance)
+            hashes = {"before_sha256": actual, "after_sha256": _byte_pin(after)}
         else:
+            if expected_before_sha256 is not None or (review.before_sha256 is None) != isinstance(
+                operation, CreateMarkdown
+            ):
+                raise ValueError("Use the exact write_arguments returned by planning.")
             hashes = review.model_dump(exclude={"plan_sha256"})
         args = {"project_id": project_id, "job_id": job_id, "operation": operation.model_dump(mode="json")}
         plan = {"schema_version": "1.0", **args, **hashes}
@@ -458,7 +625,7 @@ def run_governance(config, project_id, job_id, operation, execution="plan", revi
             }}
         if digest != review.plan_sha256:
             raise ValueError("The arguments differ from the reviewed governance plan. Plan again.")
-        return _apply(root, parts, job, operation, pins, review, plan)
+        return _apply(root, parts, job, operation, pins, review, plan, config.governance)
 
 
 class GovernanceResult(TypedDict):
@@ -469,12 +636,13 @@ class GovernanceResult(TypedDict):
     project_id: NotRequired[str]
     job_id: NotRequired[str]
     operation: NotRequired[dict[str, object]]
-    before_sha256: NotRequired[str]
+    before_sha256: NotRequired[str | None]
     after_sha256: NotRequired[str]
     plan_sha256: NotRequired[str]
     change: NotRequired[dict[str, object]]
     write_arguments: NotRequired[dict[str, object]]
     receipt: NotRequired[dict[str, str]]
+    readback: NotRequired[dict[str, str]]
 
 
 def register_project_governance(mcp, config):
@@ -491,10 +659,11 @@ def register_project_governance(mcp, config):
         operation: Operation,
         execution: Literal["plan", "write"] = "plan",
         review: Review | None = None,
+        expected_before_sha256: Digest | None = None,
     ) -> GovernanceResult:
-        """Plan or apply one operator-granted development governance operation."""
+        """Plan or apply one operator-granted documentation or registry operation."""
         try:
-            return run_governance(config, project_id, job_id, operation, execution, review)
+            return run_governance(config, project_id, job_id, operation, execution, review, expected_before_sha256)
         except (ValueError, RecursionError) as exc:
             return {"status": "blocked", "message": str(exc)}
         except OSError:

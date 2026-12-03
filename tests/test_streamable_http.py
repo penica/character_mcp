@@ -21,6 +21,7 @@ import unittest
 from unittest.mock import patch
 from zlib import crc32
 
+import httpx2
 from jsonschema import Draft202012Validator
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -28,7 +29,9 @@ from PIL import Image, ImageCms, PngImagePlugin
 
 
 import prepare_candidates as candidates
+from artifact_io import plan_sha256
 from prepare_donor import write_packet
+from project_owner_decision import DecisionRef, require_publication_decision
 from skill_catalog import SKILL_FILES, SKILL_NAME, SKILL_URI
 from validation_fixture import provision_fixture
 
@@ -45,6 +48,11 @@ ROOT_TOOLS = DISCOVERY_TOOLS | {
 BOUND_TOOLS = {
     "inspect_file", "stage_project_inputs", "export_job_results", "discover_artifacts", "record_edit",
     "resume_protected_workflow",
+}
+
+
+OWNER_TOOLS = {
+    "discover_project_reviews", "plan_publication_intent", "record_project_owner_decision", "get_project_owner_decision",
 }
 
 
@@ -117,8 +125,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     process.wait()
 
     @asynccontextmanager
-    async def session(self, *args):
-        async with self.server_url(*args) as url:
+    async def session(self, *args, entrypoint=SERVER):
+        async with self.server_url(*args, entrypoint=entrypoint) as url:
             async with asyncio.timeout(10):
                 async with streamable_http_client(url) as (read, write):
                     async with ClientSession(read, write) as session:
@@ -126,6 +134,89 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(info.server_info.name, "Character MCP")
                         self.assertIn("call get_context first", info.instructions)
                         yield session
+
+    async def test_sealed_native_overview_reopens_over_project_mcp(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            job, project = root / "job", root / "project"
+            job.mkdir()
+            config = root / "project.json"
+            config.write_text(json.dumps({
+                "project_id": "native", "job_id": "review", "project_root": str(project),
+                "revision_roots": ["body", "props"], "candidate_dirs": ["body/work", "props/work"],
+                "qc_dirs": [], "allow_project_lifecycle": True,
+            }))
+            for release, ids, ordered, size in (
+                ("body", [str(value) for value in range(0, 360, 45)],
+                 ["90", "0", "45", "135", "180", "225", "270"], (1024, 1536)),
+                ("props", ["left", "right", "base"], ["right", "left"], (7, 3)),
+            ):
+                candidates = project / release / "work"
+                candidates.mkdir(parents=True)
+                profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+                selection = []
+                for index, key in enumerate(ids):
+                    source = candidates / f"{key}.png"
+                    with Image.new("RGBA", size, (index, 30, 20, 0)) as image:
+                        image.putpixel((size[0] - 1, size[1] - 1), (255, index, 127, 255))
+                        image.save(source, icc_profile=profile)
+                    selection.append({
+                        "member_id": key, "sha256": sha256(source.read_bytes()).hexdigest(),
+                        "source_path": source.relative_to(project).as_posix(), "source_revision": "r01",
+                        "published_filename": f"{key}_v.1.0.png",
+                    })
+                arguments = {
+                    "project_id": "native", "release_root": release, "release_version": "v1.0",
+                    "candidates_path": f"{release}/work", "expected_member_ids": ids,
+                    "selection": selection, "native_overview_member_ids": ordered,
+                    "overview": [{"member_id": ids[-1], "label": "Thumbnail"}],
+                }
+                tool = "prepare_approval_set"
+                endpoint = ("--edit-root", str(job), "--project-config", str(config))
+                async with self.session(*endpoint) as session:
+                    tools = {item.name: item for item in (await session.list_tools()).tools}
+                    self.assertEqual(set(tools), ROOT_TOOLS | BOUND_TOOLS | OWNER_TOOLS)
+                    self.assertIn("native_overview_member_ids", tools[tool].input_schema["properties"])
+                    plan = (await session.call_tool(tool, arguments)).structured_content
+                    self.assertEqual(set(candidates.iterdir()), {project / row["source_path"] for row in selection})
+                    write = await session.call_tool(tool, plan["write_arguments"])
+                    self.assertFalse(write.is_error, write.content)
+                    sealed = write.structured_content
+                packet = project / sealed["packet_path"]
+                manifest = sealed["manifest"]
+                evidence = manifest["native_overview"]
+                strip_path = packet / evidence["path"]
+                self.assertEqual(len(manifest["members"]), len(ids))
+                self.assertEqual([row["member_id"] for row in evidence["panels"]], ordered)
+                self.assertEqual(manifest["overview"]["panels"], arguments["overview"])
+                self.assertEqual(sha256(strip_path.read_bytes()).hexdigest(), evidence["sha256"])
+                width, height = size
+                with Image.open(strip_path) as strip:
+                    self.assertEqual((strip.size, strip.mode), ((width * len(ordered), height), "RGBA"))
+                    self.assertEqual(strip.info["icc_profile"], profile)
+                    for index, panel in enumerate(evidence["panels"]):
+                        box = (index * width, 0, (index + 1) * width, height)
+                        self.assertEqual(panel["box"], list(box))
+                        self.assertEqual(panel["changed_pixels"], 0)
+                        source = packet / panel["review_copy_path"]
+                        self.assertEqual(sha256(source.read_bytes()).hexdigest(), panel["source_sha256"])
+                        with Image.open(source) as image, strip.crop(box) as crop:
+                            self.assertEqual(crop.tobytes(), image.tobytes())
+
+                for row in selection:
+                    (project / row["source_path"]).unlink()
+                async with self.session(*endpoint) as session:
+                    retry = await session.call_tool(tool, plan["write_arguments"])
+                    self.assertEqual(retry.structured_content, sealed)
+                    inspect = await session.call_tool("inspect_file", {
+                        "root": "project", "path": strip_path.relative_to(project).as_posix(),
+                        "expected_sha256": evidence["sha256"], "mode": "hash",
+                    })
+                    self.assertFalse(inspect.is_error, inspect.content)
+                    strip_path.write_bytes(b"tampered strip")
+                    bad_retry = await session.call_tool(tool, plan["write_arguments"])
+                    self.assertTrue(bad_retry.is_error, bad_retry.content)
+                    self.assertIn("packet conflicts", bad_retry.content[0].text)
 
     async def test_full_image_region_analysis_against_independent_oracle(self):
         size = (1024, 1536)
@@ -1215,8 +1306,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             config.write_text(json.dumps(fields))
             async with self.session(*args) as session:
                 tools = (await session.list_tools()).tools
-                self.assertEqual(tools, baseline)
-                self.assertEqual({tool.name for tool in tools}, ROOT_TOOLS | BOUND_TOOLS)
+                self.assertEqual([tool for tool in tools if tool.name not in OWNER_TOOLS], baseline)
+                self.assertEqual({tool.name for tool in tools}, ROOT_TOOLS | BOUND_TOOLS | OWNER_TOOLS)
                 for tool in tools:
                     if tool.name in {prepare, publish}:
                         self.assertIn("project_id", tool.input_schema["properties"])
@@ -2527,6 +2618,11 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 "review_manifest_sha256": packet["review_manifest_sha256"],
             }
             draft = await call("publish_approved_set", publication)
+            selector = {key: publication[key] for key in ("project_id", "release_root")}
+            inputs = {key: value for key, value in publication.items() if key not in selector}
+            intent = await call("plan_publication_intent", {**selector, "publication": inputs})
+            self.assertEqual(intent["publication_intent"], draft["publication_review"])
+            self.assertEqual(intent["publication_intent_sha256"], draft["publication_review_sha256"])
             approval["publication_review_sha256"] = draft["publication_review_sha256"]
             plan = await call("publish_approved_set", {**publication, "owner_approval": approval})
             self.assertEqual(plan["state"], "planned")
@@ -3589,6 +3685,520 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot(), after_write)
         self.assertEqual(approved.read_bytes(), approved_bytes)
         self.assertEqual(active_manifest.read_bytes(), active_bytes)
+
+    async def test_project_owner_decision_fault_restart_and_binding(self):
+        async def call(session, tool, args, error=None):
+            result = await session.call_tool(tool, args)
+            if error is not None:
+                self.assertTrue(result.is_error, result)
+                self.assertIn(error, result.content[0].text)
+                return None
+            self.assertFalse(result.is_error, result)
+            return result.structured_content
+
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            project, job, config = base / "project", base / "job", base / "config.json"
+            release, working = project / "Release", project / "Release/Candidates"
+            working.mkdir(parents=True)
+            job.mkdir()
+            config.write_text(json.dumps({
+                "project_id": "fixture", "job_id": "job", "project_root": str(project),
+                "revision_roots": ["Release"], "candidate_dirs": ["Release/Candidates"],
+                "qc_dirs": [], "allow_project_lifecycle": True, "publication_version_token": "undotted",
+            }))
+            selector = {"project_id": "fixture", "release_root": "Release"}
+            discovery = {**selector, "candidates_path": "Release/Candidates", "release_version": "v1.0"}
+            selection = []
+            for name, color in (("rear", "navy"), ("side", "orange")):
+                source = working / f"{name}.png"
+                Image.new("RGB", (4, 3), color).save(source)
+                selection.append({
+                    "source_path": str(source.relative_to(project)), "member_id": name, "source_revision": "r01",
+                    "sha256": sha256(source.read_bytes()).hexdigest(), "published_filename": f"{name}_v1.0.png",
+                })
+            record_tool = "record_project_owner_decision"
+            plan_tool = "plan_publication_intent"
+            get_tool = "get_project_owner_decision"
+            server_args = ("--edit-root", str(job), "--project-config", str(config))
+            async with self.session(*server_args) as session:
+                context = await call(session, "get_context", {})
+                for name in OWNER_TOOLS:
+                    self.assertEqual(context["path_bases"][name], "project_root")
+                guide = await call(session, "get_tool_guide", {"tool_name": plan_tool})
+                self.assertEqual(guide["status"], "available")
+                draft = await call(session, "prepare_approval_set", {
+                    **discovery, "expected_member_ids": ["rear", "side"], "selection": selection,
+                })
+                sealed = await call(session, "prepare_approval_set", draft["write_arguments"])
+                second = await call(session, "prepare_approval_set", {
+                    **discovery, "expected_member_ids": ["side"], "selection": selection[1:],
+                })
+                await call(session, "prepare_approval_set", second["write_arguments"])
+                reviews = await call(session, "discover_project_reviews", {**discovery, "limit": 1})
+                page2 = await call(session, "discover_project_reviews", {**discovery, "after": reviews["next_after"]})
+                self.assertEqual(
+                    {row["selection_id"] for row in reviews["reviews"] + page2["reviews"]},
+                    {sealed["selection_id"], second["selection_id"]},
+                )
+                opened = await call(session, "discover_project_reviews", {
+                    **discovery, "selection_id": sealed["selection_id"],
+                    "expected_review_manifest_sha256": sealed["review_manifest_sha256"],
+                })
+                self.assertIsNone(opened["active_manifest_sha256"])
+                self.assertEqual(opened["reviews"][0]["manifest"], sealed["manifest"])
+                self.assertTrue(opened["reviews"][0]["sealed_bytes_verified"])
+                publication = {
+                    **{key: sealed[key] for key in ("review_manifest_path", "review_manifest_sha256")},
+                    "release_version": "v1.0", "publication_kind": "first", "derived_files": [{
+                        "review_path": "members/side.png", "published_path": "Release/preview_v1.0.png",
+                        "sha256": selection[1]["sha256"], "role": "preview",
+                    }],
+                }
+                req = {**selector, "publication": publication}
+                before = {path: path.read_bytes() if path.is_file() else None for path in project.rglob("*")}
+                plan = await call(session, plan_tool, req)
+                self.assertEqual(await call(session, plan_tool, req), plan)
+                self.assertEqual(
+                    {path: path.read_bytes() if path.is_file() else None for path in project.rglob("*")}, before,
+                )
+                existing = await call(session, "publish_approved_set", {**selector, **publication})
+                self.assertEqual(existing["publication_review"], plan["publication_intent"])
+                legacy = await call(session, "publish_approved_set", {**selector, **publication, "owner_approval": {
+                    "mode": "caller_attested", "review_manifest_sha256": publication["review_manifest_sha256"],
+                    "release_version": "v1.0", "date": "2026-01-03", "scope": "exact fixture release",
+                    "intended_use": "fixture", "limitations": [], "evidence_reference": "fixture attestation",
+                    "publication_review_sha256": plan["publication_intent_sha256"],
+                }})
+                write = {
+                    **req, "request_id": "owner-1", "publication_intent_sha256": plan["publication_intent_sha256"],
+                    "attestation": {"mode": "caller_attested", "decision": "approve", "owner": "Fixture owner",
+                                    "scope": "release_and_derivatives", "date": "2026-01-03",
+                                    "instruction": "Release the selected rear and side images.\nInclude the side preview."},
+                }
+                get = {**selector, "request_id": write["request_id"]}
+                changed = {**publication, "derived_files": [
+                    {**publication["derived_files"][0], "published_path": "Release/other_v1.0.png"},
+                ]}
+                stale = {**write, "publication": changed}
+                await call(session, record_tool, stale, "intent changed")
+                await call(session, record_tool, {**write, "request_id": "../outside"}, "pattern")
+                await call(session, record_tool, {**write, "release_root": "Release/Candidates"}, "revision_roots")
+                await call(session, plan_tool, {**req, "project_id": "other"}, "authorized for project lifecycle")
+                await call(session, plan_tool, {**req, "publication": {
+                    **publication, "review_manifest_sha256": "0" * 64,
+                }}, "SHA-256 mismatch")
+                await call(session, record_tool, {**write, "publication": {
+                    **publication, **{key: second[key] for key in ("review_manifest_path", "review_manifest_sha256")},
+                }}, "intent changed")
+                self.assertEqual(await call(session, get_tool, get), {"state": "not_found"})
+
+            fault_server = base / "fault_server.py"
+            for fault, committed in (("before", False), ("after", True)):
+                fault_server.write_text(
+                    "import runpy, sys\n"
+                    f"sys.path.insert(0, {str(SERVER.parent)!r})\n"
+                    "import project_owner_decision as decisions\n"
+                    "import publish_approved_set as publisher\n"
+                    "atomic_file = decisions._atomic_file\n"
+                    "def fail(*args, **kwargs):\n"
+                    + ("    atomic_file(*args, **kwargs)\n" if committed else "")
+                    + "    raise OSError('injected decision interruption')\n"
+                    + ("decisions._atomic_file = fail\n" if committed else "publisher._rename_new = fail\n")
+                    + f"runpy.run_path({str(SERVER)!r}, run_name='__main__')\n"
+                )
+                async with self.session(*server_args, entrypoint=fault_server) as session:
+                    await call(session, record_tool, write, "I/O failed")
+                expected_files = ["owner-1.json"] if committed else []
+                self.assertEqual(sorted(path.name for path in (release / "_Owner_Approval").iterdir()),
+                                 expected_files, fault)
+
+            async with self.session(*server_args) as session:
+                recovered = await call(session, get_tool, get)
+                self.assertEqual(await call(session, record_tool, write), recovered)
+                await call(session, record_tool, stale, "different owner decision or publication intent")
+                concurrent = {**write, "request_id": "concurrent"}
+                replies = await asyncio.gather(*(session.call_tool(record_tool, concurrent) for _ in range(2)))
+                winner = await call(session, record_tool, concurrent)
+                self.assertTrue(any(not reply.is_error for reply in replies))
+                for reply in replies:
+                    if reply.is_error:
+                        self.assertIn("lock", reply.content[0].text)
+                    else:
+                        self.assertEqual(reply.structured_content, winner)
+                for choice, scope in (("reject", "release_and_derivatives"), ("approve", "art_only"),
+                                      ("approve", "release")):
+                    attestation = {**write["attestation"], "decision": choice, "scope": scope}
+                    await call(session, record_tool, {**write, "attestation": attestation}, "already records")
+                    if choice == "reject":
+                        attestation["instruction"] = "Keep this selection out of the release."
+                    result = await call(session, record_tool, {
+                        **write, "request_id": f"{choice}-{scope}", "attestation": attestation,
+                    })
+                    self.assertEqual(result["record"]["attestation"], attestation)
+                    with (
+                        self.subTest(scope=scope),
+                        self.assertRaisesRegex(ValueError, "does not authorize"),
+                    ):
+                        fd = os.open(release, os.O_DIRECTORY)
+                        try:
+                            require_publication_decision(fd, "fixture", "Release",
+                                                         DecisionRef(**result["decision_ref"]),
+                                                         plan["publication_intent"])
+                        finally:
+                            os.close(fd)
+                decision_file = project / recovered["decision_path"]
+                self.assertEqual(sha256(decision_file.read_bytes()).hexdigest(), recovered["decision_ref"]["sha256"])
+                self.assertEqual(plan_sha256(plan["publication_intent"]), plan["publication_intent_sha256"])
+                ref = DecisionRef(**recovered["decision_ref"])
+                changed_plan = await call(session, plan_tool, {**req, "publication": changed})
+                fd = os.open(release, os.O_DIRECTORY)
+                try:
+                    self.assertEqual(require_publication_decision(
+                        fd, "fixture", "Release", ref, plan["publication_intent"],
+                    ), recovered["record"])
+                    with self.assertRaisesRegex(ValueError, "different publication intent"):
+                        require_publication_decision(fd, "fixture", "Release", ref, changed_plan["publication_intent"])
+                    with self.assertRaisesRegex(ValueError, "exact pinned project owner decision"):
+                        require_publication_decision(
+                            fd, "fixture", "Release", DecisionRef(request_id=ref.request_id, sha256="0" * 64),
+                            plan["publication_intent"],
+                        )
+                finally:
+                    os.close(fd)
+
+                candidate = project / selection[0]["source_path"]
+                candidate_bytes = candidate.read_bytes()
+                candidate.write_bytes(b"changed")
+                await call(session, plan_tool, req, "SHA-256 mismatch")
+                await call(session, "publish_approved_set", legacy["write_arguments"], "SHA-256 mismatch")
+                await call(session, record_tool, {**write, "request_id": "new-drifted"}, "SHA-256 mismatch")
+                self.assertEqual(await call(session, record_tool, write), recovered)
+                candidate.write_bytes(candidate_bytes)
+                active = release / "SET_MANIFEST.json"
+                active.write_bytes(b"{}")
+                await call(session, plan_tool, req, "active manifest changed")
+                await call(session, record_tool, {**write, "request_id": "new-stale"}, "active manifest changed")
+                active.unlink()
+                (release / "preview_v1.0.png").write_bytes(b"occupied")
+                await call(session, plan_tool, req, "Unpinned collision")
+                self.assertEqual(await call(session, get_tool, get), recovered)
+                self.assertFalse((release / ".publication").exists())
+                self.assertEqual(list(job.iterdir()), [])
+
+    async def test_decision_publication_native_archive_and_restart(self):
+        async def call(session, tool, args, error=None):
+            response = await session.call_tool(tool, args)
+            if error is not None:
+                self.assertTrue(response.is_error, response)
+                self.assertIn(error, response.content[0].text)
+                return None
+            self.assertFalse(response.is_error, response)
+            return response.structured_content
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project, job, config = root / "project", root / "job", root / "config.json"
+            release = project / "Release"
+            working = release / "Candidates"
+            working.mkdir(parents=True)
+            job.mkdir()
+            (project / "QC").mkdir()
+            (project / "Previews").mkdir()
+            settings = {
+                "project_id": "fixture", "job_id": "job", "project_root": str(project),
+                "revision_roots": ["Release"], "candidate_dirs": ["Release/Candidates"],
+                "qc_dirs": [], "allow_project_lifecycle": True, "publication_version_token": "undotted",
+                "validation": {"release_roots": ["Release"]},
+                "governance": {
+                    "targets": {"record_release_transition": ["registry.json"],
+                                "update_markdown_section": ["STATUS.md"]},
+                    "markdown_sections": {"STATUS.md": ["Release"]},
+                    "release_registries": {"registry.json": {
+                        "release_root": "Release",
+                        "rows": {"rear-first": ["Release/rear_v1.0.png", "Release/Approved/v1.0/rear_v1.0.png"],
+                                 "rear-next": ["Release/rear_v1.1.png"],
+                                 "side": ["Release/side_v1.0.png", "Release/side_v1.1.png"]},
+                        "new_rows": {
+                            asset_id: {"category": "fixture", "companion_documentation": ["STATUS.md"]}
+                            for asset_id in ("rear-first", "rear-next", "side")
+                        },
+                    }},
+                },
+            }
+            (project / "registry.json").write_text("[]\n")
+            (project / "STATUS.md").write_text("# Release\n\nPending.\n\n# Other\n\nKeep this.\n")
+            config.write_text(json.dumps(settings))
+            endpoint = ("--edit-root", str(job), "--project-config", str(config))
+            selector = {"project_id": "fixture", "release_root": "Release"}
+            prepare, publish = "prepare_approval_set", "publish_approved_set"
+            active = release / "SET_MANIFEST.json"
+            source = working / "rear.png"
+            side = working / "side.png"
+            Image.new("RGB", (4, 3), "navy").save(source)
+            Image.new("RGB", (4, 3), "white").save(side)
+            candidate = source.read_bytes()
+            pins = {path.stem: sha256(path.read_bytes()).hexdigest() for path in (source, side)}
+
+            async def seal(version, order, prior=None):
+                selection = [
+                    {"member_id": name, "source_path": f"Release/Candidates/{name}.png",
+                     "source_revision": "r01", "sha256": pins[name], "published_filename": f"{name}_{version}.png"}
+                    for name in ("rear", "side")
+                ]
+                if prior:
+                    selection[1].update(source_path="Release/side_v1.0.png", source_revision="v1.0",
+                                        carry_forward=True)
+                async with self.session(*endpoint) as session:
+                    plan = await call(session, prepare, {
+                        **selector, "release_version": version, "expected_member_ids": ["rear", "side"],
+                        "selection": selection, "native_overview_member_ids": order,
+                        "expected_current_manifest_sha256": prior,
+                    })
+                    sealed = await call(session, prepare, plan["write_arguments"])
+                native = sealed["manifest"]["native_overview"]
+                path = f"Previews/overview_{version}.png"
+                settings.setdefault("external_release_derivatives", {}).setdefault("Release", {})[path] = native["sha256"]
+                settings["validation"]["external_derivatives"] = settings["external_release_derivatives"]
+                config.write_text(json.dumps(settings))
+                publication = {
+                    "review_manifest_path": sealed["review_manifest_path"],
+                    "review_manifest_sha256": sealed["review_manifest_sha256"],
+                    "release_version": version, "publication_kind": "supersession" if prior else "first",
+                    "expected_current_manifest_sha256": prior,
+                    "derived_files": [{"review_path": native["path"], "published_path": path,
+                                       "sha256": native["sha256"], "role": "native overview"}],
+                }
+                return publication, project / path, project / sealed["packet_path"] / native["path"]
+
+            async def decide(session, publication, request_id, *, scope="release_and_derivatives", choice="approve"):
+                request = {**selector, "publication": publication}
+                intent = await call(session, "plan_publication_intent", request)
+                return await call(session, "record_project_owner_decision", {
+                    **request, "request_id": request_id, "publication_intent_sha256": intent["publication_intent_sha256"],
+                    "attestation": {"mode": "caller_attested", "decision": choice, "scope": scope, "owner": "Fixture owner",
+                                    "date": "2026-01-03", "instruction": f"Fixture instruction {request_id}"},
+                })
+
+            async def document_release(session, publication, version, rows):
+                async def govern(operation):
+                    target = operation["target"]
+                    before = sha256((project / target).read_bytes()).hexdigest()
+                    request = {"project_id": "fixture", "job_id": "job", "operation": operation,
+                               "expected_before_sha256": before}
+                    plan = await call(session, "govern_project", request)
+                    result = await call(session, "govern_project", plan["write_arguments"])
+                    self.assertEqual(await call(session, "govern_project", plan["write_arguments"]), result)
+                    pin = result["readback"]
+                    await call(session, "inspect_file", {"root": "project", "path": pin["path"],
+                                                        "expected_sha256": pin["sha256"], "preview": False})
+
+                manifest = {"path": publication["manifest_path"], "sha256": publication["new_manifest_sha256"]}
+                for member_id, asset_id, previous in rows:
+                    operation = {
+                        "kind": "record_release_transition", "target": "registry.json", "manifest": manifest,
+                        "member": {"asset_id": asset_id, "artifact": {
+                            "path": f"Release/{member_id}_{version}.png", "sha256": pins[member_id],
+                        }},
+                    }
+                    if previous:
+                        operation["previous"] = previous
+                    await govern(operation)
+                await govern({"kind": "update_markdown_section", "target": "STATUS.md",
+                              "heading": "Release", "body": f"Published {version}."})
+                validation = await call(session, "validate_project", {
+                    "project_id": "fixture", "scope": {"mode": "release", "release_root": "Release"}, "persist": True,
+                })
+                self.assertEqual(validation["status"], "pass", validation)
+                for key in ("release_panels", "archive_panels") if version == "v1.1" else ("release_panels",):
+                    self.assertEqual(validation["checks"][key]["checked"], 3)
+                report = validation["evidence"]
+                await call(session, "inspect_file", {"root": "job", "path": report["path"],
+                                                    "expected_sha256": report["sha256"], "preview": False})
+
+            first, external_old, strip = await seal("v1.0", ["side", "rear"])
+            strip_bytes = strip.read_bytes()
+            async with self.session(*endpoint) as session:
+                tools = {tool.name for tool in (await session.list_tools()).tools}
+                self.assertTrue({
+                    prepare, publish, "plan_publication_intent", "record_project_owner_decision",
+                    "govern_project", "validate_project", "record_edit", "inspect_file",
+                } <= tools)
+                full = await call(session, "get_context", {})
+                compact = await call(session, "get_context", {"detail": "compact"})
+                self.assertEqual(full["binding"], compact["binding"])
+                guide_call = compact["first_call"]
+                await call(session, guide_call["name"], guide_call["arguments"])
+                decision = await decide(session, first, "first")
+                args = {**selector, **first, "decision_ref": decision["decision_ref"]}
+                await call(session, publish, {**args, "project_id": None}, "only on the project route")
+                await call(session, publish, {**args, "decision_ref": {**decision["decision_ref"], "sha256": "0" * 64}},
+                           "exact pinned project owner decision")
+                for choice, scope, error in (
+                    ("reject", "release_and_derivatives", "does not authorize publication"),
+                    ("approve", "art_only", "does not authorize publication"),
+                    ("approve", "release", "does not authorize the selected derivatives"),
+                ):
+                    denied = await decide(session, first, f"{choice}-{scope}", scope=scope, choice=choice)
+                    await call(session, publish, {**args, "decision_ref": denied["decision_ref"]}, error)
+                await call(session, publish, {**args, "derived_files": []}, "different publication intent")
+                await call(session, publish, {**args, "owner_approval": {
+                    "mode": "caller_attested", "review_manifest_sha256": first["review_manifest_sha256"],
+                    "release_version": "v1.0", "date": "2026-01-03", "scope": "fixture",
+                    "intended_use": "fixture", "limitations": [], "evidence_reference": "fixture",
+                }}, "without inline owner_approval")
+                alternate = await decide(session, first, "changed-instruction")
+                plan = await call(session, publish, args)
+                self.assertEqual(plan["publication_review"], decision["record"]["publication_intent"])
+                write = plan["write_arguments"]
+                self.assertNotIn("owner_approval", write)
+                source.write_bytes(b"candidate drift")
+                await call(session, publish, write, "SHA-256 mismatch")
+                source.write_bytes(candidate)
+                strip.write_bytes(b"derivative drift")
+                await call(session, publish, write, "SHA-256 mismatch")
+                strip.write_bytes(strip_bytes)
+                self.assertFalse(active.exists())
+                self.assertFalse((release / ".publication").exists())
+
+            fault = root / "fault.py"
+            fault.write_text(
+                "import runpy, sys\n"
+                f"sys.path.insert(0, {str(SERVER.parent)!r})\n"
+                "import publish_approved_set as publisher\n"
+                "install = publisher._install\n"
+                "def fail(*args, **kwargs):\n"
+                "    install(*args, **kwargs)\n"
+                "    raise OSError('injected pre-switch interruption')\n"
+                "publisher._install = fail\n"
+                f"runpy.run_path({str(SERVER)!r}, run_name='__main__')\n"
+            )
+            async with self.session(*endpoint, entrypoint=fault) as session:
+                await call(session, publish, write, "Publication I/O failed")
+            self.assertFalse(active.exists())
+            self.assertEqual(len(list((release / ".publication").glob("*.intent.json"))), 1)
+            settings["qc_dirs"] = ["QC"]
+            config.write_text(json.dumps(settings))
+            async with self.session(*endpoint) as session:
+                await call(session, publish, write, "publication policy changed")
+            settings["qc_dirs"] = []
+            config.write_text(json.dumps(settings))
+            async with self.session(*endpoint) as session:
+                source.write_bytes(b"candidate drift after journal")
+                await call(session, publish, write, "SHA-256 mismatch")
+                source.write_bytes(candidate)
+                strip.write_bytes(b"derivative drift after journal")
+                await call(session, publish, write, "SHA-256 mismatch")
+                strip.write_bytes(strip_bytes)
+                await call(session, publish, {**write, "decision_ref": alternate["decision_ref"]},
+                           "conflicts with the supplied write arguments")
+                first_result = await call(session, publish, write)
+                self.assertEqual(await call(session, publish, write), first_result)
+                await document_release(session, first_result, "v1.0",
+                                       [("rear", "rear-first", None), ("side", "side", None)])
+            old_manifest = active.read_bytes()
+            old_pin = sha256(old_manifest).hexdigest()
+            self.assertEqual(external_old.read_bytes(), strip_bytes)
+            self.assertEqual(json.loads(old_manifest)["approval"], decision["record"]["attestation"])
+
+            Image.new("RGB", (4, 3), "red").save(source)
+            pins["rear"] = sha256(source.read_bytes()).hexdigest()
+            second, external_new, second_strip = await seal("v1.1", ["rear", "side"], old_pin)
+            async with self.session(*endpoint) as session:
+                await call(session, publish, {**selector, **second, "decision_ref": decision["decision_ref"]},
+                           "different publication intent")
+                next_decision = await decide(session, second, "supersession")
+                plan = await call(session, publish, {**selector, **second, "decision_ref": next_decision["decision_ref"]})
+                next_write = plan["write_arguments"]
+                (release / "Approved" / "v1.0").mkdir(parents=True)
+                await call(session, publish, next_write, "already occupied")
+                (release / "Approved" / "v1.0").rmdir()
+                self.assertEqual(active.read_bytes(), old_manifest)
+
+            for suffix in ("SET_MANIFEST.json", ".receipt.json"):
+                fault.write_text(
+                    "import os, runpy, sys\n"
+                    f"sys.path.insert(0, {str(SERVER.parent)!r})\n"
+                    "import publish_approved_set as publisher\n"
+                    "atomic_file = publisher._atomic_file\n"
+                    "def fail(folder, name, data, **kwargs):\n"
+                    "    atomic_file(folder, name, data, **kwargs)\n"
+                    f"    if name.endswith({suffix!r}):\n"
+                    + ("        os._exit(77)\n" if suffix == ".receipt.json" else
+                       "        raise OSError('injected interruption after manifest switch')\n")
+                    + "publisher._atomic_file = fail\n"
+                    f"runpy.run_path({str(SERVER)!r}, run_name='__main__')\n"
+                )
+                if suffix == ".receipt.json":
+                    async with self.server_url(*endpoint, entrypoint=fault) as url:
+                        async with httpx2.AsyncClient(headers={"Accept": "application/json, text/event-stream"}) as client:
+                            init = await client.post(url, json={
+                                "jsonrpc": "2.0", "id": 0, "method": "initialize",
+                                "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                                           "clientInfo": {"name": "lost-response-test", "version": "1"}},
+                            })
+                            init.raise_for_status()
+                            client.headers["Mcp-Session-Id"] = init.headers["Mcp-Session-Id"]
+                            ready = await client.post(url, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+                            ready.raise_for_status()
+                            with self.assertRaises(httpx2.RemoteProtocolError):
+                                await client.post(url, json={
+                                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                    "params": {"name": publish, "arguments": next_write},
+                                })
+                    self.assertTrue((release / ".publication" / f"{plan['plan_sha256']}.receipt.json").is_file())
+                else:
+                    async with self.session(*endpoint, entrypoint=fault) as session:
+                        await call(session, publish, next_write, "Publication I/O failed")
+                self.assertEqual(sha256(active.read_bytes()).hexdigest(), plan["new_manifest_sha256"])
+                # After the switch, the old carry-forward source can be retired and the sealed packet can drift.
+                source.write_bytes(b"post-switch candidate drift")
+                next_strip_bytes = external_new.read_bytes()
+                second_strip.write_bytes(b"post-switch derivative source drift")
+
+            archive = plan["archive"]
+            archived_manifest = project / archive["archived_manifest_path"]
+            self.assertEqual(archived_manifest.read_bytes(), old_manifest)
+            async with self.session(*endpoint) as session:
+                decision_path = project / next_decision["decision_path"]
+                decision_bytes = decision_path.read_bytes()
+                decision_path.write_bytes(b"decision drift")
+                await call(session, publish, next_write, "exact pinned project owner decision")
+                decision_path.write_bytes(decision_bytes)
+                await call(session, publish, write, "different active manifest")
+                archived_manifest.write_bytes(b"archive drift")
+                await call(session, publish, next_write, "SHA-256 mismatch")
+                archived_manifest.write_bytes(old_manifest)
+                external_new.write_bytes(b"active derivative drift")
+                await call(session, publish, next_write, "SHA-256 mismatch")
+                external_new.write_bytes(next_strip_bytes)
+                result = await call(session, publish, next_write)
+                self.assertEqual(await call(session, publish, next_write), result)
+                old_rear = archive["archived_files"]["Release/rear_v1.0.png"]
+                await document_release(session, result, "v1.1", [
+                    ("rear", "rear-next", {"asset_id": "rear-first", "artifact": {
+                        "path": old_rear["archived_path"], "sha256": old_rear["sha256"],
+                    }}),
+                    ("side", "side", None),
+                ])
+            self.assertEqual(result["decision_ref"], next_decision["decision_ref"])
+            self.assertEqual(result["decision_attestation"], next_decision["record"]["attestation"])
+            self.assertTrue(all(result["verification"].values()))
+            self.assertFalse(external_old.exists())
+            for path, row in archive["archived_files"].items():
+                self.assertEqual(sha256((project / row["archived_path"]).read_bytes()).hexdigest(), row["sha256"])
+                self.assertFalse((project / path).exists())
+            for row in result["members"]:
+                self.assertEqual(sha256((release / row["published_filename"]).read_bytes()).hexdigest(), row["sha256"])
+            self.assertEqual(sha256(external_new.read_bytes()).hexdigest(), second["derived_files"][0]["sha256"])
+            self.assertEqual(len(list((release / ".publication").glob("*.receipt.json"))), 2)
+            self.assertEqual(len(list((release / "_Owner_Approval").glob("*.json"))), 6)
+            registry = {row["asset_id"]: row for row in json.loads((project / "registry.json").read_bytes())}
+            self.assertEqual(registry["rear-first"]["superseded_by"], "rear-next")
+            self.assertEqual(registry["rear-next"]["supersedes"], ["rear-first"])
+            self.assertEqual(len(registry["side"]["approval_evidence"]), 2)
+            self.assertEqual((project / "STATUS.md").read_text(),
+                             "# Release\n\nPublished v1&#46;1&#46;\n\n# Other\n\nKeep this.\n")
 
     async def test_publish_first_release_and_supersession(self):
         async def call(session, tool, arguments):

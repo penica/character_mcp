@@ -1,6 +1,7 @@
 """Typed, immutable edit provenance for a bound project job."""
 
 import json
+from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
@@ -14,6 +15,7 @@ from approval_set import _path_parts
 from artifact_io import canonical_json, plan_sha256
 from file_inspection import MAX_TEXT_BYTES
 from project_config import ProjectConfig
+from project_stage import MAX_PIXELS, _image_metadata
 from receipt_evidence import JobReceiptPin, read_pin, receipt_edges
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4096)]
@@ -21,6 +23,7 @@ Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 Version = Annotated[StrictInt, Field(ge=1, le=999999)]
 Phase = Literal["drafted", "planned", "reviewed", "applied", "verified", "exported", "superseded"]
+IMAGE_SUFFIXES = {"PNG": {".png"}, "JPEG": {".jpg", ".jpeg"}, "WEBP": {".webp"}}
 
 
 class RecordModel(BaseModel):
@@ -187,6 +190,62 @@ class EditProvenance(RecordModel):
         return self
 
 
+class ExportedMember(RecordModel):
+    member_id: Identifier
+    source: FileRef
+    candidate: FileRef
+    export: FileRef
+    image_verification: Literal["pending", "passed", "failed"]
+    verification_evidence: FileRef | None = None
+
+    @model_validator(mode="after")
+    def check_export(self):
+        if self.export.root != "project":
+            raise ValueError("Use a project-relative export pin.")
+        if any(PurePosixPath(ref.path).suffix.lower() != ".png" for ref in (self.candidate, self.export)):
+            raise ValueError("Pin PNG files for the candidate and export.")
+        if self.candidate == self.export or self.candidate.sha256 != self.export.sha256:
+            raise ValueError("Pin a separate project export with the exact candidate bytes.")
+        evidence = self.verification_evidence
+        if self.image_verification != "pending" and evidence is None:
+            raise ValueError("Pin the member's independent image verification evidence.")
+        if evidence and any(
+            (evidence.root, evidence.path.casefold()) == (ref.root, ref.path.casefold())
+            for ref in (self.source, self.candidate, self.export)
+        ):
+            raise ValueError("Pin a separate image verification evidence file.")
+        return self
+
+
+class OwnerScope(RecordModel):
+    owner: Text
+    scope: Text
+    evidence: FileRef | None = None
+
+
+class ExportedSetProvenance(RecordModel):
+    phase: Literal["exported"]
+    members: Annotated[list[ExportedMember], Field(min_length=2, max_length=32)]
+    aggregate_outcome: Literal["pending", "passed", "failed"]
+    owner_scope: OwnerScope
+    outstanding_actions: list[NextAction] = Field(max_length=32)
+    bundle_refs: list[BundleRef] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def check_members(self):
+        if len({member.member_id.casefold() for member in self.members}) != len(self.members):
+            raise ValueError("Use distinct member IDs, ignoring case.")
+        if len({member.export.path.casefold() for member in self.members}) != len(self.members):
+            raise ValueError("Pin a distinct project export path for each member.")
+        states = {member.image_verification for member in self.members}
+        aggregate = "failed" if "failed" in states else "pending" if "pending" in states else "passed"
+        if self.aggregate_outcome != aggregate:
+            raise ValueError(f"The member image verdicts require aggregate_outcome={aggregate!r}.")
+        if len({ref.bundle_id.casefold() for ref in self.bundle_refs}) != len(self.bundle_refs):
+            raise ValueError("Use distinct evidence bundle IDs.")
+        return self
+
+
 def protected_evidence(provenance, read):
     if provenance.review_receipt is None:
         return {}
@@ -210,7 +269,7 @@ class EditVersion(RecordModel):
     record_id: Identifier
     version: Version
     previous_sha256: Digest | None
-    provenance: EditProvenance
+    provenance: EditProvenance | ExportedSetProvenance
 
     @model_validator(mode="after")
     def check_predecessor(self):
@@ -279,7 +338,7 @@ def register_record_edit(mcp, config: ProjectConfig):
         job_id: Identifier,
         record_id: Identifier,
         version: Version,
-        provenance: EditProvenance,
+        provenance: EditProvenance | ExportedSetProvenance,
         previous_sha256: Digest | None = None,
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: Digest | None = None,
@@ -287,7 +346,8 @@ def register_record_edit(mcp, config: ProjectConfig):
         """Plan or write one immutable, numbered job provenance record.
 
         Keep the returned write_arguments for retry. Reopen record_ref with inspect_file.
-        Record an artistic decision only with the actual caller-attested owner instruction.
+        For an exported set, supply ordered member pins, image verdicts, owner scope and outstanding actions.
+        Record a single-image artistic decision only with the actual caller-attested owner instruction.
         """
         result = {"status": "blocked", "blockers": []}
         if (project_id, job_id) != (config.project_id, config.job_id):
@@ -317,7 +377,7 @@ def register_record_edit(mcp, config: ProjectConfig):
 
         pin = sha256(data).hexdigest()
         try:
-            with config.job_root.open() as job_fd, project_directory_lock(job_fd):
+            with config.job_root.open() as job_fd, project_directory_lock(job_fd), ExitStack() as project_scope:
                 actual = _destination_hash(job_fd, path)
                 if actual is not None and actual != pin:
                     result["status"] = "conflict"
@@ -349,50 +409,79 @@ def register_record_edit(mcp, config: ProjectConfig):
                         remaining -= len(snapshot)
                         return snapshot
 
-                    try:
-                        protected_evidence(provenance, read_receipt)
-                    except (OSError, ValueError) as exc:
-                        result["blockers"].append(_block("invalid_protected_evidence", str(exc)))
-                        return result
+                    image_refs = {}
+                    decision = None
+                    exported_set = isinstance(provenance, ExportedSetProvenance)
+                    if exported_set:
+                        for member in provenance.members:
+                            for ref in (member.source, member.candidate, member.export):
+                                image_refs.setdefault((ref.root, ref.path, ref.sha256), set()).add(member.member_id)
+                    else:
+                        try:
+                            protected_evidence(provenance, read_receipt)
+                        except (OSError, ValueError) as exc:
+                            result["blockers"].append(_block("invalid_protected_evidence", str(exc)))
+                            return result
+                        decision = provenance.artistic.owner_decision
                     refs = {(ref.root, ref.path, ref.sha256) for ref in _file_refs(provenance)}
-                    decision = provenance.artistic.owner_decision
-                    with config.project_root.open() as project_fd:
-                        for bundle_ref in provenance.bundle_refs:
-                            verified = verify_bundle(config, project_fd, bundle_ref, remaining)
-                            if verified["status"] != "complete":
-                                result["blockers"].append(_block(
-                                    "unverified_bundle", "Reconcile the pinned project bundle before recording it.",
-                                    path=bundle_ref.index.path,
-                                ))
-                                return result
-                            remaining -= verified["bytes_checked"]
-                        for root, ref_path, ref_pin in sorted(refs):
-                            owner_evidence = decision is not None and (root, ref_path, ref_pin) == (
-                                decision.evidence.root, decision.evidence.path, decision.evidence.sha256,
+                    remaining_pixels = MAX_PIXELS
+                    image_formats = {}
+                    project_fd = project_scope.enter_context(config.project_root.open())
+                    if exported_set:
+                        project_scope.enter_context(project_directory_lock(project_fd))
+                    for bundle_ref in provenance.bundle_refs:
+                        verified = verify_bundle(config, project_fd, bundle_ref, remaining)
+                        if verified["status"] != "complete":
+                            result["blockers"].append(_block(
+                                "unverified_bundle", "Reconcile the pinned project bundle before recording it.",
+                                path=bundle_ref.index.path,
+                            ))
+                            return result
+                        remaining -= verified["bytes_checked"]
+                    for root, ref_path, ref_pin in sorted(refs):
+                        owner_evidence = decision is not None and (root, ref_path, ref_pin) == (
+                            decision.evidence.root, decision.evidence.path, decision.evidence.sha256,
+                        )
+                        try:
+                            limit = MAX_TEXT_BYTES if owner_evidence else MAX_MEMBER_BYTES
+                            snapshot = _read_at(
+                                job_fd if root == "job" else project_fd, _path_parts(ref_path),
+                                min(remaining, limit),
                             )
+                            if sha256(snapshot).hexdigest() != ref_pin:
+                                raise ValueError("Reference pin differs.")
+                            if owner_evidence:
+                                text = snapshot.decode("utf-8")
+                                evidence = json.loads(text) if ref_path.lower().endswith(".json") else text
+                                if not _includes_instruction(evidence, decision.instruction):
+                                    result["blockers"].append(_block(
+                                        "owner_instruction_missing",
+                                        "Pin evidence containing the actual owner's instruction.",
+                                        root=root, path=ref_path,
+                                    ))
+                                    return result
+                            remaining -= len(snapshot)
+                        except (OSError, ValueError, RecursionError):
+                            result["blockers"].append(_block(
+                                "unverified_reference", "Supply readable evidence matching the exact file pin.",
+                                root=root, path=ref_path, expected_sha256=ref_pin,
+                            ))
+                            return result
+                        member_ids = image_refs.get((root, ref_path, ref_pin))
+                        if member_ids:
                             try:
-                                limit = MAX_TEXT_BYTES if owner_evidence else MAX_MEMBER_BYTES
-                                snapshot = _read_at(
-                                    job_fd if root == "job" else project_fd, _path_parts(ref_path),
-                                    min(remaining, limit),
-                                )
-                                if sha256(snapshot).hexdigest() != ref_pin:
-                                    raise ValueError("Reference pin differs.")
-                                if owner_evidence:
-                                    text = snapshot.decode("utf-8")
-                                    evidence = json.loads(text) if ref_path.lower().endswith(".json") else text
-                                    if not _includes_instruction(evidence, decision.instruction):
-                                        result["blockers"].append(_block(
-                                            "owner_instruction_missing",
-                                            "Pin evidence containing the actual owner's instruction.",
-                                            root=root, path=ref_path,
-                                        ))
-                                        return result
-                                remaining -= len(snapshot)
-                            except (OSError, ValueError, RecursionError):
+                                if ref_pin not in image_formats:
+                                    metadata = _image_metadata(snapshot, remaining_pixels)
+                                    image_formats[ref_pin] = metadata["format"]
+                                    width, height = metadata["size"]
+                                    remaining_pixels -= width * height
+                                if PurePosixPath(ref_path).suffix.lower() not in IMAGE_SUFFIXES[image_formats[ref_pin]]:
+                                    raise ValueError("Image format differs from the extension.")
+                            except (ValueError, OverflowError):
                                 result["blockers"].append(_block(
-                                    "unverified_reference", "Supply readable evidence matching the exact file pin.",
-                                    root=root, path=ref_path, expected_sha256=ref_pin,
+                                    "invalid_member_image",
+                                    "Use a readable single-frame image within the decoded pixel budget.",
+                                    root=root, path=ref_path, member_ids=", ".join(sorted(member_ids)),
                                 ))
                                 return result
 
@@ -401,7 +490,7 @@ def register_record_edit(mcp, config: ProjectConfig):
                         "state": "verified" if actual else "missing", "expected_sha256": pin,
                     }, data)
         except ProjectLockBusy:
-            result["blockers"].append(_block("record_busy", "Retry the same arguments when the job lock clears."))
+            result["blockers"].append(_block("record_busy", "Retry the same arguments when the storage lock clears."))
             return result
         except (OSError, ValueError):
             result["blockers"].append(_block(
