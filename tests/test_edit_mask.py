@@ -103,6 +103,30 @@ class EditMaskTest(unittest.TestCase):
         self.assertEqual(evidence["geometry"]["editable"], [RECTANGLE])
         self.assertEqual(evidence["artifacts"]["mask"]["sha256"], first["mask_sha256"])
 
+    def test_morphology_erodes_at_canvas_edge_before_exclusions(self):
+        canvas = {"polygon": [[0, 0], [9, 0], [9, 9], [0, 9]]}
+        result = self.call(
+            editable=[canvas],
+            exclusions=[{"stroke": [[4, 0], [4, 9]], "width_px": 1}],
+            refinement={"morphology": [{"operation": "erode", "radius_px": 2}]},
+        ).structured_content
+        mask = self.open_artifact(result, "mask")
+        self.assertEqual(mask.getbbox(), (2, 2, 8, 8))
+        self.assertEqual(mask.histogram()[255], 30)
+        self.assertEqual(mask.getpixel((4, 4)), 0)
+        self.assertEqual(mask.getpixel((5, 4)), 255)
+
+    def test_saved_pixel_mismatch_discards_the_job(self):
+        original_save = Image.Image.save
+
+        def corrupt_mask(image, path, *args, **kwargs):
+            if isinstance(path, Path) and path.name == "mask.png":
+                image = Image.new("L", image.size)
+            return original_save(image, path, *args, **kwargs)
+
+        with patch.object(Image.Image, "save", corrupt_mask):
+            self.assert_rejected(refinement={"feather_px": 3})
+
     def test_rejects_bad_source_paths_and_mode(self):
         (self.root / "symlink.png").symlink_to(self.source)
         Image.new("L", (10, 10)).save(self.root / "grayscale.png")

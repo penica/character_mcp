@@ -15,3 +15,7 @@ To read a guide, send `guides[tool_name].call` on this connection. If `validatio
 When a tool reports `binding_mismatch`, send the blocker's `next_call` and use the exact binding from the response.
 
 For a protected edit, send `guides["character-protected-edit"].call`. It loads the canonical workflow. To fetch a linked reference such as `references/protected-edit.md`, send `guides["character-protected-edit/references/protected-edit.md"].call` when you need it.
+
+`capabilities` describes registered inspection, inventory, review, exact preview, replay, generation, documentation and edit record support. Each entry supplies `available`, `tool`, an unavailable `reason`, `path_bases`, `file_types` and applicable limits. Discovery also reports whether each scope has an authorized location or mapping. An enabled scope can still report a missing file or directory when opened. Replay's `history_check` indicates whether ComfyUI is configured. Runtime reachability is unchecked.
+
+`job_retention.policy` is `operator_managed` when a job root is bound. Character MCP has no automatic job cleanup. Retention and deletion are controlled by the operator. With no job root, read `job_retention.reason`.

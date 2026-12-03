@@ -1,6 +1,7 @@
 """Preview and verify lossless masked edits on local PNG files."""
 
 from contextlib import ExitStack
+from functools import partial
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -136,23 +137,80 @@ def load_png(root, name, modes):
                 raw = stream.read(MAX_BYTES + 1)
                 if len(raw) != info.st_size:
                     raise ExpectedJobError("The PNG changed while reading. Retry with a stable source.")
-        if raw[24:25] != b"\x08":
-            raise ExpectedJobError("Use an 8-bit PNG.")
+        return decode_edit_png(raw, modes), sha256(raw).hexdigest()
+    except OSError as exc:
+        raise ExpectedJobError("Use a readable PNG within the configured edit root, without symlinks.") from exc
+
+
+def decode_edit_png(raw, modes):
+    if raw[24:25] != b"\x08":
+        raise ExpectedJobError("Use an 8-bit PNG.")
+    try:
         with Image.open(BytesIO(raw), formats=["PNG"]) as image:
             if (image.mode not in modes or image.width * image.height > MAX_PIXELS
                     or getattr(image, "n_frames", 1) != 1
                     or "transparency" in image.info):
                 raise ExpectedJobError("Use a single-frame PNG with the required mode and pixel limit.")
-            return image.copy(), sha256(raw).hexdigest()
-    except (OSError, Image.DecompressionBombError) as exc:
+            return image.copy()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
         raise ExpectedJobError("Use a readable PNG within the configured edit root, without symlinks.") from exc
 
 
 def load_mask(root, path, size):
-    mask, digest = load_png(root, path, {"L"})
+    return read_edit_mask(partial(load_png, root), path, size)
+
+
+def read_edit_mask(load, path, size):
+    mask, digest = load(path, {"L"})
     if mask.size != size or any(mask.histogram()[1:255]):
         raise ExpectedJobError("Use a native-size L-mode mask containing only 0 and 255.")
     return mask, digest
+
+
+def normalize_edit_color(donor, color):
+    if (donor is None) == (color is None):
+        raise ExpectedJobError("Supply exactly one of donor_path or color.")
+    if color is not None:
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ExpectedJobError("Supply a solid color in #RRGGBB form.")
+        return color.lower()
+    return None
+
+
+def load_edit_inputs(load, base_path, mask_path, exclusions_path, donor_path,
+                     opacity_path, color, donor_blend, donor_feature_path=None):
+    base, base_hash = load(base_path, {"RGB", "RGBA"})
+    permission, mask_hash = read_edit_mask(load, mask_path, base.size)
+    editable = permission
+    excluded = None
+    hashes = {"base": base_hash, "mask": mask_hash}
+    if exclusions_path is not None:
+        excluded, hashes["exclusions"] = read_edit_mask(load, exclusions_path, base.size)
+        editable = ImageChops.subtract(editable, excluded)
+    if not editable.getbbox():
+        raise ExpectedJobError("Supply a mask with editable pixels after exclusions.")
+    opacity = feature = alpha = None
+    if opacity_path is not None:
+        opacity, hashes["opacity"] = load(opacity_path, {"L"})
+        if opacity.size != base.size:
+            raise ExpectedJobError("Use a native-size L-mode opacity PNG.")
+    if donor_feature_path is not None:
+        feature, hashes["donor_feature"] = read_edit_mask(load, donor_feature_path, base.size)
+    use_alpha = opacity is not None
+    if donor_path is not None:
+        donor, hashes["donor"] = load(donor_path, {"RGB", "RGBA"})
+        if donor.size != base.size or donor.info.get("icc_profile") != base.info.get("icc_profile"):
+            raise ExpectedJobError("Use an aligned donor with the base dimensions and ICC profile.")
+        use_alpha = use_alpha or donor_blend == "alpha" or (base.mode, donor.mode) == ("RGB", "RGBA")
+        if use_alpha and donor.mode == "RGBA":
+            alpha = donor.getchannel("A")
+        if not use_alpha and donor.mode != base.mode:
+            raise ExpectedJobError("Use donor_blend='alpha' for an RGB donor on an RGBA base.")
+    else:
+        donor = Image.new("RGB", base.size, color)
+        if base.mode == "RGBA":
+            donor.putalpha(base.getchannel("A"))
+    return base, donor, permission, editable, excluded, opacity, feature, alpha, use_alpha, hashes
 
 
 def change_counts(base, result, editable, excluded):
@@ -313,12 +371,16 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
     return artifacts
 
 
+def encode_edit_png(base, result, destination):
+    result.save(destination, format="PNG", icc_profile=base.info.get("icc_profile"))
+
+
 def save_verified(root, base, result, editable, excluded=None, *,
                   proposed_digest=None, proposed_counts=None, preserve_alpha=False):
     with TemporaryDirectory(prefix=".character-mcp-", dir=root) as temporary:
         temporary = Path(temporary)
         path = temporary / "result.png"
-        result.save(path, format="PNG", icc_profile=base.info.get("icc_profile"))
+        encode_edit_png(base, result, path)
         with Image.open(path, formats=["PNG"]) as saved:
             saved.load()
             counts = change_counts(base, saved, editable, excluded)
@@ -380,8 +442,10 @@ def register_protected_edit(mcp, root: Path):
         preserve base alpha and blend stored RGB samples. Apply reopens the saved PNG
         and verifies that all channels outside effective permission are unchanged.
         """
-        if (donor_path is None) == (color is None):
-            raise ActionableToolError("Supply exactly one of donor_path or color.")
+        try:
+            color = normalize_edit_color(donor_path, color)
+        except ExpectedJobError as exc:
+            raise ActionableToolError(str(exc)) from exc
         if donor_blend not in {"replace", "alpha"}:
             raise ActionableToolError("Use replace or alpha for donor_blend.")
         if type(coverage_threshold) is not int or not 1 <= coverage_threshold <= 255:
@@ -395,42 +459,11 @@ def register_protected_edit(mcp, root: Path):
             raise ActionableToolError("Supply source_feature_path for preservation or strict coverage checks.")
         if source_feature_path is not None and donor_path is None:
             raise ActionableToolError("Supply donor_path for bidirectional feature coverage.")
-        if color is not None:
-            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-                raise ActionableToolError("Supply a solid color in #RRGGBB form.")
-            color = color.lower()
         try:
-            base, base_hash = load_png(root, base_path, {"RGB", "RGBA"})
-            editable, mask_hash = load_mask(root, mask_path, base.size)
-            permission = editable
-            excluded = None
-            hashes = {"base": base_hash, "mask": mask_hash}
-            if exclusions_path is not None:
-                excluded, hashes["exclusions"] = load_mask(root, exclusions_path, base.size)
-                editable = ImageChops.subtract(editable, excluded)
-            if not editable.getbbox():
-                raise ActionableToolError("Supply a mask with editable pixels after exclusions.")
-            opacity = feature = alpha = None
-            if opacity_path is not None:
-                opacity, hashes["opacity"] = load_png(root, opacity_path, {"L"})
-                if opacity.size != base.size:
-                    raise ActionableToolError("Use a native-size L-mode opacity PNG.")
-            if donor_feature_path is not None:
-                feature, hashes["donor_feature"] = load_mask(root, donor_feature_path, base.size)
-            use_alpha = opacity is not None
-            if donor_path is not None:
-                donor, hashes["donor"] = load_png(root, donor_path, {"RGB", "RGBA"})
-                if donor.size != base.size or donor.info.get("icc_profile") != base.info.get("icc_profile"):
-                    raise ActionableToolError("Use an aligned donor with the base dimensions and ICC profile.")
-                use_alpha = use_alpha or donor_blend == "alpha" or (base.mode, donor.mode) == ("RGB", "RGBA")
-                if use_alpha and donor.mode == "RGBA":
-                    alpha = donor.getchannel("A")
-                if not use_alpha and donor.mode != base.mode:
-                    raise ActionableToolError("Use donor_blend='alpha' for an RGB donor on an RGBA base.")
-            else:
-                donor = Image.new("RGB", base.size, color)
-                if base.mode == "RGBA":
-                    donor.putalpha(base.getchannel("A"))
+            base, donor, permission, editable, excluded, opacity, feature, alpha, use_alpha, hashes = load_edit_inputs(
+                partial(load_png, root), base_path, mask_path, exclusions_path, donor_path,
+                opacity_path, color, donor_blend, donor_feature_path,
+            )
             if source_feature_path is not None:
                 source, hashes["source_feature"] = load_mask(root, source_feature_path, base.size)
                 empty = Image.new("L", base.size)

@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
+from discovery_capabilities import describe_capabilities
 from project_config import ProjectConfig
 from skill_catalog import SKILL_FILES, SKILL_NAME, read_packaged_file
 
@@ -103,6 +104,8 @@ class ContextResult(TypedDict):
     guide_calls: dict[str, ToolCall]
     guides: dict[str, Guide]
     validation: ValidationEntry
+    capabilities: dict[str, dict[str, object]]
+    job_retention: dict[str, object]
 
 
 class GuideResult(TypedDict):
@@ -165,8 +168,9 @@ def register_discovery(
         job_id = config.job_id if config else None
         review_packet = "<candidates_path>/_For_Approval/<release_version>/<selection_id>"
         validation_call = {"name": "open_validation_run", "arguments": {}} if validation_url else None
-        solid_enabled = "solid_color" in workflows
-        qwen_enabled = "qwen_reference" in workflows
+        enabled_workflows = workflows if "comfy_generate" in tools else []
+        solid_enabled = "solid_color" in enabled_workflows
+        qwen_enabled = "qwen_reference" in enabled_workflows
         return {
             "server_version": server_version,
             "contract_version": CONTRACT_VERSION,
@@ -188,6 +192,8 @@ def register_discovery(
                 "prepare_candidates.with_project_id": project_base,
                 "prepare_approval_set": lifecycle_base,
                 "publish_approved_set": lifecycle_base,
+                "prepare_approval_set.with_project_id": project_base if config and config.allow_project_lifecycle else None,
+                "publish_approved_set.with_project_id": project_base if config and config.allow_project_lifecycle else None,
                 "job_relative": {
                     "base": job_base,
                     "description": "Relative to the job root when the corresponding tool uses job_root.",
@@ -230,7 +236,13 @@ def register_discovery(
                     "manifest_path": f"{review_packet}/REVIEW_MANIFEST.json",
                 },
             },
-            "generation_workflows": workflows,
+            "generation_workflows": enabled_workflows,
+            "capabilities": describe_capabilities(tools, config, has_job_root),
+            "job_retention": {
+                "policy": "operator_managed" if has_job_root else None,
+                "automatic_cleanup": False if has_job_root else None,
+                "reason": None if has_job_root else "No job root is bound.",
+            },
             "workflows": {
                 "solid_color": {
                     "enabled": solid_enabled,

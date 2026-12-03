@@ -2,6 +2,7 @@
 
 import json
 import re
+import zlib
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -14,10 +15,20 @@ from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import canonical_json, plan_sha256, publish_packet, read_pinned
 from comfy_generation import ComfyHTTP, ComfyResponseError
-from protected_edit import MAX_PIXELS
+from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
+from protected_edit import (
+    MAX_PIXELS,
+    change_counts,
+    compose_edit,
+    decode_edit_png,
+    encode_edit_png,
+    load_edit_inputs,
+    normalize_edit_color,
+)
 
 TOOL = "artifact_verify_replay"
 RECIPE = "masked_rgb_commit_v1"
+PROTECTED_RECIPE = "protected_composite_v1"
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 PROMPT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
@@ -132,6 +143,75 @@ def replay_fixture(root, refs, result, frozen_from_row, expected_permission_pixe
     return encoded
 
 
+def replay_protected(root, refs, result, color, donor_blend):
+    metrics = result["metrics"]
+    metrics.update(recipe_id=PROTECTED_RECIPE, input_integrity=False)
+    if any(refs[key] is None for key in ("base_ref", "mask_ref", "expected_ref")):
+        raise ValueError("Supply pinned base_ref, mask_ref and expected_ref PNGs.")
+    color = normalize_edit_color(refs["patch_ref"], color)
+
+    def load(label, modes):
+        ref = refs[label]
+        raw = pinned_bytes(root, ref, label)
+        result["inputs"][label] = ref.model_dump()
+        try:
+            return decode_edit_png(raw, modes), ref.sha256
+        except ValueError as exc:
+            raise ValueError(f"{label}: {exc}") from exc
+
+    base, donor, _, editable, excluded, opacity, _, alpha, use_alpha, _ = load_edit_inputs(
+        load, "base_ref", "mask_ref",
+        "exclusions_ref" if refs["exclusions_ref"] else None,
+        "patch_ref" if refs["patch_ref"] else None,
+        "opacity_ref" if refs["opacity_ref"] else None,
+        color, donor_blend,
+    )
+    expected, expected_file_hash = load("expected_ref", {"RGB", "RGBA"})
+    metrics["input_integrity"] = True
+    if expected.size != base.size or expected.mode != base.mode:
+        raise ValueError("Supply an expected result with the base dimensions and mode.")
+
+    composed = compose_edit(base, donor, editable, use_alpha=use_alpha, alpha=alpha, opacity=opacity)
+    stream = BytesIO()
+    encode_edit_png(base, composed, stream)
+    encoded = stream.getvalue()
+    saved = decode_edit_png(encoded, {base.mode})
+    counts = change_counts(base, saved, editable, excluded)
+    expected_counts = change_counts(base, expected, editable, excluded)
+    pixel_hash = decoded_pixel_sha256(saved)
+    expected_pixel_hash = decoded_pixel_sha256(expected)
+    file_hash = sha256(encoded).hexdigest()
+    profile = base.info.get("icc_profile")
+    preserve_alpha = use_alpha or color is not None
+    metrics.update(
+        mode=saved.mode, width=saved.width, height=saved.height,
+        color=color, donor_blend=donor_blend, preserve_alpha=preserve_alpha,
+        effective_permission_pixels=editable.histogram()[255],
+        pixel_digest_version=PIXEL_DIGEST_VERSION,
+        pixel_sha256=pixel_hash, expected_pixel_sha256=expected_pixel_hash,
+        pixel_match=pixel_hash == expected_pixel_hash,
+        file_sha256=file_hash, file_match=file_hash == expected_file_hash,
+        icc_profile_sha256=sha256(profile).hexdigest() if profile is not None else None,
+        icc_profile_match=profile == saved.info.get("icc_profile") == expected.info.get("icc_profile"),
+        counts=counts, expected_counts=expected_counts,
+        encoder={"name": "Pillow", "version": PILLOW_VERSION, "zlib_version": zlib.ZLIB_RUNTIME_VERSION},
+    )
+    if not metrics["file_match"]:
+        result["warnings"].append("Encoded PNG differs from the pinned expected artifact.")
+    for failed, message in (
+        (decoded_pixel_sha256(composed) != pixel_hash, "Encoded replay changed the composite pixels."),
+        (not metrics["pixel_match"], "Decoded pixels differ from the pinned expected artifact."),
+        (not metrics["icc_profile_match"], "PNG ICC profile differs from the base profile."),
+        (any(sample["changed_pixels_outside"] or sample["changed_exclusion_pixels"]
+             for sample in (counts, expected_counts)), "Protected pixels changed."),
+        (preserve_alpha and (counts["changed_alpha_pixels"] or expected_counts["changed_alpha_pixels"]),
+         "Base alpha changed."),
+    ):
+        if failed:
+            result["blockers"].append(message)
+    return encoded
+
+
 def reconcile_receipt(root, ref, prompt_id, result):
     raw = pinned_bytes(root, ref, "receipt_ref")
     result["inputs"]["receipt_ref"] = ref.model_dump()
@@ -215,12 +295,12 @@ def register_verify_replay(mcp, root, comfy_url=None):
     def artifact_verify_replay(
         task_id: StrictStr,
         check_kind: Annotated[Literal["offline_fixture", "live_receipt"], Field(
-            description="Offline needs recipe_id and four image refs. Receipt mode needs receipt_ref and expected_prompt_id."
+            description="Offline needs recipe_id and pinned PNG refs. Receipt mode needs receipt_ref and expected_prompt_id."
         )],
         schema_version: Literal["1.0"] = "1.0",
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: StrictStr | None = None,
-        recipe_id: Literal["masked_rgb_commit_v1"] | None = None,
+        recipe_id: Literal["masked_rgb_commit_v1", "protected_composite_v1"] | None = None,
         base_ref: FileRef | None = None,
         patch_ref: FileRef | None = None,
         mask_ref: FileRef | None = None,
@@ -232,10 +312,14 @@ def register_verify_replay(mcp, root, comfy_url=None):
         receipt_ref: FileRef | None = None,
         expected_prompt_id: StrictStr | None = None,
         check_history: StrictBool = False,
+        exclusions_ref: FileRef | None = None,
+        opacity_ref: FileRef | None = None,
+        color: StrictStr | None = None,
+        donor_blend: Literal["replace", "alpha"] | None = None,
     ) -> ReplayResult:
         """Check pinned job-root files using offline_fixture or live_receipt.
 
-        Offline replay compares exact RGB PNG bytes and decoded pixels. Receipt mode
+        Offline replay compares encoded PNG bytes and decoded RGB/RGBA pixels. Receipt mode
         checks an existing completed ComfyUI record with optional history lookup.
         Write seals evidence using the reviewed digest. See the artifact_verify_replay guide."""
         result = {
@@ -246,6 +330,8 @@ def register_verify_replay(mcp, root, comfy_url=None):
         refs = {"base_ref": base_ref, "patch_ref": patch_ref, "mask_ref": mask_ref,
                 "expected_ref": expected_ref}
         options = (frozen_from_row, expected_permission_pixels, expected_changed_pixels, srgb_intent)
+        protected_refs = {"exclusions_ref": exclusions_ref, "opacity_ref": opacity_ref}
+        protected_options = (*protected_refs.values(), color, donor_blend)
         encoded = None
         graph_hash = None
         try:
@@ -254,12 +340,21 @@ def register_verify_replay(mcp, root, comfy_url=None):
             if check_kind == "offline_fixture":
                 if receipt_ref is not None or expected_prompt_id is not None or check_history:
                     raise ValueError("Use receipt and history arguments with live_receipt.")
-                if recipe_id != RECIPE or any(ref is None for ref in refs.values()):
-                    raise ValueError(f"Supply recipe_id={RECIPE} and all four pinned PNG refs.")
-                encoded = replay_fixture(root, refs, result, *options)
+                if recipe_id == PROTECTED_RECIPE:
+                    if any(value is not None for value in options):
+                        raise ValueError("Use frozen rows, expected counts and sRGB intent with masked_rgb_commit_v1.")
+                    encoded = replay_protected(
+                        root, {**refs, **protected_refs}, result, color, donor_blend or "replace",
+                    )
+                else:
+                    if recipe_id != RECIPE or any(ref is None for ref in refs.values()):
+                        raise ValueError(f"Supply recipe_id={RECIPE} and all four pinned PNG refs.")
+                    if any(value is not None for value in protected_options):
+                        raise ValueError("Use exclusions, opacity, color and donor blend with protected_composite_v1.")
+                    encoded = replay_fixture(root, refs, result, *options)
             else:
                 result["metrics"]["local_check"] = "failed"
-                if recipe_id is not None or any(value is not None for value in (*refs.values(), *options)):
+                if recipe_id is not None or any(value is not None for value in (*refs.values(), *options, *protected_options)):
                     raise ValueError("Use the masked-replay arguments with offline_fixture.")
                 if receipt_ref is None or not PROMPT_ID.fullmatch(expected_prompt_id or ""):
                     raise ValueError("Supply a pinned receipt_ref and a portable expected_prompt_id.")

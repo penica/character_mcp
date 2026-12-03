@@ -1,0 +1,94 @@
+"""Public capability descriptions for the tools registered on this endpoint."""
+
+import comfy_generation
+import file_inspection as inspection
+import production_discovery as inventory
+import protected_edit
+import review_images
+from project_config import ProjectConfig
+
+
+def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_job_root: bool):
+    def describe(tool, unavailable_reason, *, bases=(), file_types=(), limits=None):
+        available = tool in tools
+        return {
+            "available": available,
+            "tool": tool if available else None,
+            "reason": None if available else unavailable_reason,
+            "path_bases": list(bases) if available else [],
+            "file_types": list(file_types) if available else [],
+            "limits": (limits or {}) if available else {},
+        }
+
+    bound = "Requires an operator-bound project and job."
+    job = "Requires an edit root."
+    discover = describe(
+        "discover_artifacts", bound, bases=("project_root", "job_root"),
+        file_types=inventory.FILE_TYPES, limits={
+            "page_entries": inventory.MAX_PAGE, "directory_entries": inventory.MAX_ENTRIES,
+            "manifest_members": inventory.MAX_ENTRIES, "file_bytes": inventory.MAX_FILE_BYTES,
+            "manifest_bytes": inventory.MAX_MANIFEST_BYTES, "path_components": inventory.MAX_DEPTH,
+            "path_bytes": inventory.MAX_PATH_BYTES,
+        },
+    )
+    scope_configured = {
+        "release": bool(config and config.revision_roots),
+        "candidate": bool(config and config.candidate_dirs),
+        "qc": bool(config and config.qc_dirs),
+        "job": has_job_root,
+        "asset": bool(config and config.assets),
+    }
+    discover["scopes"] = {
+        scope: {
+            "available": discover["available"] and configured,
+            "reason": discover["reason"] or (None if configured else f"No {scope} locations or mappings are configured."),
+        }
+        for scope, configured in scope_configured.items()
+    }
+
+    return {
+        "discovery": discover,
+        "inspection": describe(
+            "inspect_file", bound, bases=("project_root", "job_root"), file_types=inspection.FILE_TYPES,
+            limits={
+                "file_bytes": inspection.MAX_BYTES, "text_bytes": inspection.MAX_TEXT_BYTES,
+                "decoded_pixels": inspection.MAX_PIXELS, "samples": inspection.MAX_SAMPLES,
+                "preview_edge": inspection.PREVIEW_SIDE, "preview_bytes": inspection.MAX_PREVIEW_BYTES,
+                "magnification": inspection.MAX_MAGNIFICATION,
+            },
+        ),
+        "review": describe(
+            "review_images", job, bases=("job_root",), file_types=(".png",),
+            limits={
+                "input_bytes": protected_edit.MAX_BYTES, "decoded_pixels": protected_edit.MAX_PIXELS,
+                "panel_edge": review_images.PANEL_LIMIT, "inline_preview_edge": review_images.PREVIEW_LIMIT,
+            },
+        ),
+        "exact_preview": describe(
+            "protected_edit", job, bases=("job_root",), file_types=(".png",),
+            limits={
+                "review_boxes": protected_edit.MAX_REVIEW_BOXES, "review_edge": protected_edit.MAX_REVIEW_EDGE,
+                "inline_bytes": protected_edit.MAX_INLINE_BYTES, "inline_edge": protected_edit.MAX_INLINE_EDGE,
+            },
+        ),
+        "replay": {
+            **describe(
+                "artifact_verify_replay", job, bases=("job_root",), file_types=(".png", ".json"),
+                limits={"decoded_pixels": protected_edit.MAX_PIXELS},
+            ),
+            "history_check": "artifact_verify_replay" in tools and "comfy_generate" in tools,
+        },
+        "generation": {
+            **describe(
+                "comfy_generate", "Requires an edit root and a configured ComfyUI endpoint.",
+                bases=("job_root",), file_types=(".png", ".json"),
+                limits={
+                    "backend_json_bytes": comfy_generation.JSON_LIMIT,
+                    "solid_color_output_bytes": comfy_generation.PNG_LIMIT,
+                },
+            ),
+            "runtime_state": "unchecked" if "comfy_generate" in tools else "not_applicable",
+        },
+        "documentation": describe("get_tool_guide", "No tool guide transport is registered.", file_types=(".md",)),
+        "record": describe("record_edit", "No edit record tool is registered."),
+    }

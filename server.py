@@ -19,6 +19,7 @@ from prepare_candidates import register_prepare_candidates
 from project_config import load_project_config
 from project_export import register_export_job_results
 from project_stage import register_stage_project_inputs
+from production_discovery import register_production_discovery
 from protected_edit import register_protected_edit
 from publish_approved_set import register_publish_approved_set
 from reference_alignment import register_alignment
@@ -68,6 +69,7 @@ def create_server(
         register_stage_project_inputs(mcp, config)
         register_export_job_results(mcp, config)
         register_inspect_file(mcp, config)
+        register_production_discovery(mcp, config)
     elif edit_root is not None:
         try:
             root = Path(edit_root).resolve(strict=True)
@@ -102,8 +104,8 @@ def create_server(
     register_verify_replay(mcp, root, comfy_url=comfy_url)
     register_prepare_candidates(mcp, root, config=config)
     lifecycle_root = config.project_root.path if lifecycle_project_root else root
-    register_prepare_approval_set(mcp, lifecycle_root)
-    register_publish_approved_set(mcp, lifecycle_root)
+    register_prepare_approval_set(mcp, lifecycle_root, config=config)
+    register_publish_approved_set(mcp, lifecycle_root, config=config)
     return mcp
 
 

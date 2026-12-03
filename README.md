@@ -20,20 +20,21 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 
 | Tool | What to provide | What it returns |
 | --- | --- | --- |
+| `discover_artifacts` | Bound scope and optional authorized relative directory or exact mapped Asset ID. | Paged release members and declared scopes, candidate/QC/job listings, and verified file hashes. |
 | `inspect_file` | Bound root, relative PNG, JSON or Markdown path, and optional hash or native pixel region. | Byte pin, file metadata, document content or exact PNG samples and a native image preview. |
 | `stage_project_inputs` | Bound project and job IDs, ordered pinned project paths or mapped Asset MCP IDs. | A sealed job packet and verified job-relative input references. |
 | `export_job_results` | Bound IDs, job-relative outputs, and exact project-relative destinations. | A pinned export plan or verified batch receipt with an optional inline PNG preview. |
-| `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
+| `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. For refinements, include a pinned prior definition. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
 | `protected_edit` | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. |
 | `align_reference` | Source, target canvas dimensions, and either a crop placement or corresponding landmarks. | Aligned transparent PNG path, transform, residuals, hashes, and placement geometry when used. |
-| `review_images` | Base and result, with optional crop boxes and mask. | Comparison preview, comparison and crop paths, and JSON evidence. |
+| `review_images` | Base and result, with optional crop boxes, mask, ordered panels, or named pixel checks. | Comparison and diagnostic images, artifact pins, and JSON evidence. |
 | `comfy_generate` | A submission UUID and settings for the selected workflow. | A job record and status, with the executed graph and raw output hash when the job completes. |
 | `artifact_source_packet` | Pinned originals, piece IDs, and observations. | Source inventory, native crops, a contact sheet, and provenance. |
 | `artifact_stage_packet` | Ordered pinned images, a UTF-8 prompt, an API graph, and graph bindings. | Byte-exact staged inputs and a bound graph for later use. |
 | `artifact_verify_replay` | Pinned masked-edit fixtures or a completed ComfyUI receipt. | File and pixel comparisons for replay, or receipt reconciliation evidence. |
 | `prepare_candidates` | An active release root, optional working folder, filename mappings or archive selectors, and `project_id` for a configured project. | Next-minor seed and archive plan, exact write or resume arguments, and a verified archive receipt. |
-| `prepare_approval_set` | An intended release version, exact owner-selected members and hashes, and an optional PNG overview. | An immutable review packet with a selection ID and version 1 review manifest pending owner review. |
-| `publish_approved_set` | A pinned review manifest, intended version, caller-attested owner decision, and the prior manifest pin for supersession. | A publication plan or verified active manifest, archive evidence, and receipt. |
+| `prepare_approval_set` | An intended release version, exact owner-selected members and hashes, an optional PNG overview, and an optional authorized project ID. | An immutable review packet with a selection ID and version 1 review manifest pending owner review. |
+| `publish_approved_set` | A pinned review manifest, intended version, caller-attested owner decision, prior manifest pin for supersession, and optional authorized project ID. | A publication plan or verified active manifest, archive evidence, and receipt. |
 
 Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default workflow generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow.
 
@@ -81,6 +82,10 @@ The default call plans the packet. Send the returned `write_arguments` to the sa
 
 After a successful stage, replaying the exact original write arguments verifies the sealed job packet even if the project source has moved.
 
+### Discover artifacts in a bound project or job
+
+Use `get_context` to see which scopes the binding exposes. Call `discover_artifacts` with an exact release root, a configured candidate or QC directory or descendant, a job directory, or an exact mapped Asset ID. Use the returned path and hash to inspect or stage the file. [Discovery scopes, limits, and fixture calls](docs/mcp-guides/discover_artifacts.md)
+
 ### Inspect a bound file
 
 With `--project-config`, use `inspect_file` to reopen an exact project or job
@@ -127,6 +132,7 @@ Give each call a portable `task_id` of 1–64 characters, such as `rear-check`. 
 - **Source packet** accepts `originals` (pinned PNG, JPEG, or WebP), `piece_ids`, `observations`, and optional pinned `vendor_evidence`. Supply `feature_id`, `piece_id`, `view`, `purpose`, `certainty`, and `limitations` in each observation. For a supported observation, add `source_path` matching an original and a native `box` of `[left, top, right, bottom]` with the right and bottom edges excluded. Only observations with `certainty: "unknown"` may omit source support.
 - **Stage packet** accepts `slots` with `slot` (consecutive integers from 1), `role`, `ref`, `expected_format` (`PNG`, `JPEG`, or `WEBP`), `node_id`, and `input_key`. Pass `expected_roles` in slot order, pinned `prompt_ref` and `workflow_ref`, and `prompt_binding` with `node_id` and `input_key`. Bind each slot and the prompt to a distinct existing string field under a graph node's `inputs`. Staging seals the files for later use.
 - **Offline replay** uses `check_kind: "offline_fixture"` and `recipe_id: "masked_rgb_commit_v1"`. Pass equal-sized pinned PNGs as `base_ref` (RGB), `patch_ref` (RGBA), `mask_ref` (binary L), and `expected_ref` (RGB). Set `srgb_intent` if the expected PNG uses an sRGB intent. Optional guards include `frozen_from_row`, `expected_permission_pixels`, and `expected_changed_pixels`. A successful replay matches both the encoded PNG and decoded pixels.
+- **Protected composite replay** uses `check_kind: "offline_fixture"` and `recipe_id: "protected_composite_v1"`. Use the original protected edit inputs and pin the applied RGB or RGBA result as `expected_ref`. The plan reports decoded equality, encoded equality, ICC, and protected-pixel and alpha counts. [Replay guide](docs/mcp-guides/artifact_verify_replay.md#protected-composite-replay)
 - **Receipt verification** uses `check_kind: "live_receipt"`, a pinned completed `comfy_generate` job record as `receipt_ref`, and `expected_prompt_id`. It verifies retained local files by hash. With `--comfy-url` configured, `check_history: true` also reads the existing prompt's history using GET.
 
 ### Prepare candidates, review, and publish
@@ -136,6 +142,8 @@ Run `prepare_candidates` to plan the archive and next-minor seeds from the activ
 For a configured project, pass the bound `project_id`, an exact configured `revision_roots` entry, and optionally `candidates_root`. List the effective working directory in `candidate_dirs`, including `<release>/Candidates` when using the default. Give only operators and callers authorized to prepare revisions access to that job endpoint. [Project-scoped plan and write example](skills/character-protected-edit/references/asset-lifecycle.md#prepare-a-configured-project-batch)
 
 For `publish_approved_set`, obtain an explicit owner decision tied to the exact sealed review manifest and release version. Record it as caller-attested evidence and verify the instruction with the owner. Plan the publication, then send the entire returned `write_arguments`. If interrupted, retry that exact object with the original prior manifest pin. The manifest switch commits the release. A reader that started on an older manifest can finish with verified open handles, resolve the exact pinned archive, or restart the whole read. Use a local filesystem that supports advisory locking, exclusive creation, atomic same-directory replacement, and file and directory sync. [Publication JSON and interrupted write recovery](skills/character-protected-edit/references/asset-lifecycle.md#publish-the-approved-set)
+
+For project-relative approval and publication, set `"allow_project_lifecycle": true` in the operator's project config and pass the bound `project_id` to both tools. Grant access to that endpoint only to callers authorized for lifecycle operations. Use a release from `revision_roots` and a working directory from `candidate_dirs`. Review the exact file and SHA-256 from the verified export receipt. Requests without `project_id` keep the endpoint's default path base, which is the job root on the standard server. [Project lifecycle example and path restrictions](skills/character-protected-edit/references/asset-lifecycle.md#review-and-publish-a-configured-project)
 
 ## Use the cross-agent bundle
 

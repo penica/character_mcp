@@ -1,6 +1,6 @@
 # publish_approved_set
 
-Publish an owner-reviewed set under the job root. Publication switches SET_MANIFEST.json as its commit point. Obtain the actual owner decision covering the exact review manifest digest, release version, scope and intended use before planning publication.
+Publish an owner-reviewed set under the endpoint's default lifecycle root as reported by `get_context.path_bases.publish_approved_set`. Publication switches SET_MANIFEST.json as its commit point. Obtain the actual owner decision covering the exact review manifest digest, release version, scope and intended use before planning publication.
 
 | publication_kind | Required besides release_root, review_manifest_path, review_manifest_sha256, release_version and owner_approval | Optional or inapplicable |
 | --- | --- | --- |
@@ -11,7 +11,9 @@ For either kind, execution defaults to plan. Omit expected_plan_sha256 in plan. 
 
 owner_approval requires mode = caller_attested, review_manifest_sha256, release_version, date (ISO YYYY-MM-DD), scope, intended_use, limitations (string list), and evidence_reference. The digest and version must match the request. Record the owner's actual instruction and evidence reference. The server records the caller's attestation. It has no means to authenticate the owner decision.
 
-Optional derived_files rows require published_path, sha256, role and exactly one of review_path (relative to the sealed review packet) or project_path (relative to this tool's job root despite the field name). published_path and prior_derived_pins[].path are job-root-relative. Each prior pin row also requires sha256.
+Optional derived_files rows require published_path, sha256, role and exactly one of review_path (relative to the sealed review packet) or project_path (relative to the endpoint's default lifecycle root when using that route). published_path and prior_derived_pins[].path use the active route's path base. Each prior pin row also requires sha256.
+
+On an operator-enabled project endpoint, pass the exact `project_id` used to seal the packet. Discover the route under `get_context.path_bases["publish_approved_set.with_project_id"]`. The project route accepts sealed `review_path` derivatives only. Active destinations and prior files to archive or retire must be inside the selected `revision_roots` directory and outside other configured release, candidate and QC directories. An active manifest that references a prior file outside this scope blocks the plan.
 
 ## Response and handoff
 
@@ -19,7 +21,7 @@ Read structuredContent or its JSON text counterpart. No image block is returned.
 
 - state = planned or completed. Both have plan_sha256 and write_arguments, manifest_path, previous_manifest_sha256 (nullable), new_manifest_sha256, members, derived_files, review_packet, archive, owner_approval, verification and project_record_updates. Only completed includes receipt_path. On a completed write, use manifest_path and new_manifest_sha256 as the current active manifest pin.
 - members[] includes member_id, published_filename, release_version, sha256, size_bytes, source_candidate_path, source_candidate_revision, review_copy_path and carry_forward, with carry_forward_proof or preserved member metadata where applicable. Active member paths are relative to the release root. review_packet provides path, sha256 and selection_id. derived_files[] records the pinned sources and destinations.
-- archive is null on first publication. On supersession, archive includes release_version, archive_path, archived_manifest_path, archived_manifest_sha256 and archived_files mapping each old job-relative path to archived_path and sha256. Existing readers can consult this exact archived pin if the active manifest changes.
+- archive is null on first publication. On supersession, archive includes release_version, archive_path, archived_manifest_path, archived_manifest_sha256 and archived_files mapping each old path relative to the active route to archived_path and sha256. Existing readers can consult this exact archived pin if the active manifest changes.
 - verification is null on plan. Completed writes give active_files, prior_archive (null for first publication) and retirement. project_record_updates identifies records for the caller to update separately.
 
 ## First publication example
