@@ -412,7 +412,7 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Implemented the [canvas MCP workflow](docs/mcp-guides/canvas_geometry.md) on native candidate `5bedc99` and adapted the standalone helper and tests from `560558b`.
   - Verified synthetic Streamable HTTP through prepare, submit, restore, owner-approved protected apply, independent source and alpha readback and byte-exact replay. Tested stale pins, hidden RGB and a same-size protected detail pass on the preserved Lanczos baseline.
   - Disposable XPU outpaint verified original RGBA pixels, opaque generated border and exact replay through MCP. Merged in PR #101.
-- `[o]` Medium · Expose and qualify opt-in Real-ESRGAN 4× detail enlargement.
+- `[x]` Medium · Expose and qualify opt-in Real-ESRGAN 4× detail enlargement.
   - Use the owner-approved Comfy-Org checkpoint, a pinned RGB PNG and a bounded server-owned WF13 graph. Require typed dependency failures, exact encoded upload, verified 4× PNG geometry, durable UUID recovery and independent source/output pin verification over synthetic MCP. Coordinator owns staging and live XPU qualification.
   - Implemented the opt-in recipe and canvas handoff. Public Streamable HTTP tests passed with a disposable backend and synthetic model bytes, including blocked readiness, retained-file tamper detection and recovery after a lost response and restart. Existing CI discovers the tests. The [disposable XPU run](docs/mcp-guides/canvas_geometry.md#disposable-real-esrgan-runtime-check) verified 64 × 64 to 256 × 256 RGB PNG enlargement, same-key retry and a fresh-client ComfyUI history receipt. Merged in PR #104.
 - `[x]` Medium · Implement and qualify opt-in prepared-map structure control on disposable local fixtures. [Issue #87](https://github.com/penica/character_mcp/issues/87)
@@ -430,6 +430,22 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[x]` Release gate · Complete MCP guides, regression and live validation matrices, fresh-client acceptance, rollout and rollback instructions.
   - The combined disposable MCP catalogue passed a protected outpaint, original RGBA readback, exact replay, export retry, and independent project and active manifest inspection. A second fresh validation run submitted both pinned pose fixtures from the public manifest, verified graph receipts, reopened native previews, and recovered the original jobs after the validation server restarted with the packaged graphs.
   - [Acceptance report, exact hashes, operating scope and rollout/rollback](docs/handoffs/local-generation-acceptance.md). The expansion is opt-in. The production connection and Daisy project were outside these tests. Independent ChatGPT testing over private HTTPS requires an operator-provided validation URL.
+
+## Guide acknowledgment and MCP client contracts
+
+[Worker implementation plan and examples](docs/handoffs/guide-acknowledgment-plan.md)
+
+- `[]` P1 · Review the existing Character MCP against the `mcp-builder` guidance before the client-contract changes.
+  - Audit tool annotations and schemas, discovery and response size, actionable errors, and existing approval and retry flows. Record confirmed gaps and what already works.
+  - Reuse the live P1–P3 checks as baseline evidence. Validate tester-rendered schemas through [#108](https://github.com/penica/character_mcp/issues/108) and a fresh disposable protected-edit and publication recovery run through [#109](https://github.com/penica/character_mcp/issues/109). Keep the findings linked to the guide acknowledgment pilot in [#107](https://github.com/penica/character_mcp/issues/107).
+- `[]` P1 · Require a guide acknowledgment for scoped lifecycle writes. [Issue #107](https://github.com/penica/character_mcp/issues/107)
+  - Pilot on publication and governance. Verify the guide round trip, exact-write binding, approval separation, retry, and default-disabled compatibility.
+- `[]` P1 · Verify concurrent approved writes and receipt recovery. [Issue #109](https://github.com/penica/character_mcp/issues/109)
+  - Baseline independently, then rerun the same race and recovery checks on the strict-mode candidate.
+- `[]` P2 · Add compact schema-derived tool summaries. [Issue #110](https://github.com/penica/character_mcp/issues/110)
+  - Measure fresh-client discovery and response size without changing the existing default catalogue.
+- `[]` P2 · Baseline MCP schema size and verify rendered client contracts. [Issue #108](https://github.com/penica/character_mcp/issues/108)
+  - Pin existing contracts first, then verify the additive acknowledgment field and integrated discovery.
 
 ## Task Log
 
