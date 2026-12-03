@@ -13,12 +13,13 @@ from typing_extensions import TypedDict
 from artifact_io import canonical_json, plan_sha256, publish_packet, read_pinned
 from artifact_replay import FileRef
 from comfy_generation import GenerationFile
+import upscale_detail as upscale
 from protected_edit import (
     MAX_BYTES, MAX_PIXELS, ActionableToolError, decode_edit_png, encode_edit_png, png_color_description,
 )
 
 FAMILY = "canvas-geometry-v1"
-MAX_SIDE = 4096
+MAX_SIDE = upscale.MAX_SIDE
 MAX_OVERLAP = 128
 MAX_SCALE = 8
 BORDER_RGBA = (0, 0, 0, 255)
@@ -227,7 +228,7 @@ class UpscaleRequest(BaseModel):
     action: Literal["upscale"]
     source: FileRef
     method: Literal["lanczos", "model_based"]
-    scale: Annotated[StrictInt, Field(ge=2, le=MAX_SCALE)] = 2
+    scale: Annotated[StrictInt, Field(ge=2, le=MAX_SCALE)] | None = None
 
 
 class VerifyCanvasRequest(BaseModel):
@@ -250,6 +251,12 @@ class RegionalArguments(TypedDict):
     request: OutpaintRegionalRequest
 
 
+class UpscaleGenerationArguments(TypedDict):
+    action: Literal["submit"]
+    workflow_id: Literal["upscale_detail"]
+    source: GenerationFile
+
+
 class CanvasResult(TypedDict, total=False):
     status: Literal["prepared", "interpolated", "verified", "unavailable"]
     recipe: str
@@ -264,10 +271,12 @@ class CanvasResult(TypedDict, total=False):
     checks: dict[str, bool]
     regional_state: Literal["ready_for_prepare", "operator_enable_required", "normalize_source"]
     regional_arguments: RegionalArguments
+    model_state: Literal["operator_enable_required", "ready_for_submit"]
+    generation_arguments: UpscaleGenerationArguments
     next_step: str
 
 
-def register_canvas_geometry(mcp, root, *, enable_native_inpaint=False):
+def register_canvas_geometry(mcp, root, *, enable_native_inpaint=False, enable_upscale_detail=False):
     @mcp.tool()
     def canvas_geometry(
         request: Annotated[
@@ -279,6 +288,7 @@ def register_canvas_geometry(mcp, root, *, enable_native_inpaint=False):
         Outpaint preparation stages the opaque border and distinct generation and permission
         masks. Use regional_arguments with regional_generation, then review and apply through
         protected_edit. Verify the resulting PNG with the original canvas plan and output pin.
+        Model-based enlargement prepares a fixed 4× handoff to comfy_generate.
         """
         try:
             if isinstance(request, PrepareOutpaintRequest):
@@ -317,12 +327,26 @@ def register_canvas_geometry(mcp, root, *, enable_native_inpaint=False):
                     "checks": validate_canvas(root, plan, candidate),
                 }
             elif request.method == "model_based":
-                result = {"status": "unavailable", "method": "model_based", "next_step": (
-                    "Request method='lanczos' for deterministic enlargement, or ask the operator to "
-                    "qualify a dedicated model-based enlargement recipe."
-                )}
+                if not enable_upscale_detail:
+                    result = {"status": "unavailable", "method": "model_based",
+                              "model_state": "operator_enable_required", "next_step": (
+                        "Ask the operator to enable upscale_detail, or request method='lanczos'."
+                    )}
+                else:
+                    if request.scale not in (None, upscale.SCALE):
+                        raise ValueError(f"Use scale {upscale.SCALE} or omit it for model_based.")
+                    source = request.source.model_dump()
+                    source_size, output_size = upscale.input_geometry(_read(root, source), source["sha256"])
+                    result = {
+                        "status": "prepared", "method": "model_based", "source": source, "mode": "RGB",
+                        "transform": {"source_size": source_size, "output_size": output_size, "scale": upscale.SCALE},
+                        "model_state": "ready_for_submit",
+                        "generation_arguments": {"action": "submit", "workflow_id": upscale.WORKFLOW, "source": source},
+                        "next_step": "Add a submission_key UUID and pass generation_arguments to comfy_generate.",
+                    }
             else:
-                result = prepare_upscale(root, request.source.model_dump(), scale=request.scale)
+                scale = 2 if request.scale is None else request.scale
+                result = prepare_upscale(root, request.source.model_dump(), scale=scale)
                 result["status"] = "interpolated"
         except ValueError as exc:
             raise ActionableToolError(str(exc)) from exc

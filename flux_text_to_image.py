@@ -25,7 +25,7 @@ LIMITS = {
     "prompt_utf8_bytes": MAX_PROMPT_BYTES, "output_bytes": MAX_BYTES,
 }
 LOADERS = {"UNETLoader": "unet_name", "CLIPLoader": "clip_name", "VAELoader": "vae_name"}
-DependencyCode = Literal["node_missing", "model_missing", "incompatible_runtime", "failed_validation"]
+DependencyCode = Literal["node_missing", "model_missing", "model_mismatch", "incompatible_runtime", "failed_validation"]
 
 
 class TextToImageSettings(TypedDict):
@@ -90,7 +90,7 @@ def render_graph(template, job_name, settings):
     return graph
 
 
-def resolve_dependencies(client, graph) -> BackendEvidence:
+def resolve_dependencies(client, graph, *, loaders=LOADERS) -> BackendEvidence:
     stats = client.object("/system_stats")
     system, devices = stats.get("system"), stats.get("devices")
     version = system.get("comfyui_version") if isinstance(system, dict) else None
@@ -106,9 +106,9 @@ def resolve_dependencies(client, graph) -> BackendEvidence:
         spec = result[name]
         if not isinstance(spec, dict):
             raise RecipeDependencyError("incompatible_runtime", f"ComfyUI reported invalid metadata for {name}.")
-        if name not in LOADERS:
+        if name not in loaders:
             continue
-        model_input = LOADERS[name]
+        model_input = loaders[name]
         try:
             selector = spec["input"]["required"][model_input]
             choices = selector[1]["options"] if selector[0] == "COMBO" else selector[0]

@@ -15,6 +15,7 @@ from discovery_capabilities import describe_capabilities
 from discovery_policies import PublicPolicies, describe_policies, tool_schema_sha256
 import flux_image_recipes as flux_images
 from flux_text_to_image import describe_recipe
+from upscale_detail import WORKFLOW as UPSCALE_WORKFLOW, ModelPin, describe_recipe as describe_upscale
 from qwen_masked_graph import WORKFLOWS as NATIVE_INPAINT_WORKFLOWS, describe_recipe as describe_inpaint
 from project_config import ProjectConfig
 from skill_catalog import SKILL_FILES, SKILL_NAME, read_packaged_file
@@ -95,6 +96,8 @@ class Workflow(TypedDict):
     dependency_codes: NotRequired[list[str]]
     node_classes: NotRequired[list[str]]
     model_files: NotRequired[dict[str, str]]
+    model: NotRequired[ModelPin]
+    output_mode: NotRequired[Literal["RGB"]]
     validation_evidence: NotRequired[dict[str, str]]
     method: NotRequired[str]
     limitation: NotRequired[str]
@@ -383,6 +386,7 @@ def register_discovery(
                     "optional_inputs": [], "defaults": {}, "limits": {"output_bytes": PNG_LIMIT},
                 }} if "r03_fixture" in enabled_workflows else {}),
                 **({"text_to_image": describe_recipe()} if "text_to_image" in enabled_workflows else {}),
+                **({UPSCALE_WORKFLOW: describe_upscale()} if UPSCALE_WORKFLOW in enabled_workflows else {}),
                 **{name: describe_inpaint(name, QWEN_MAX_STEPS, QWEN_SEED_BITS) for name in NATIVE_INPAINT_WORKFLOWS
                    if name in enabled_workflows},
                 **{workflow: flux_images.describe_recipe(workflow) for workflow in image_workflows},

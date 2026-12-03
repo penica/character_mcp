@@ -27,6 +27,7 @@ from artifact_io import plan_sha256
 import flux_image_recipes as flux_images
 import flux_text_to_image as flux
 import qwen_masked_graph as native
+import upscale_detail as upscale
 from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX_PIXELS, decode_edit_png, load_png
 
 HTTP_TIMEOUT = 5
@@ -68,7 +69,7 @@ class GenerationFile(TypedDict):
 class GenerationInput(GenerationFile):
     slot: int
     role: Literal["target_canvas", "primary_reference", "secondary_reference", "primary",
-                  "generation_mask", "visual_reference", "source", "target", "appearance"]
+                  "generation_mask", "visual_reference", "source", "target", "appearance", "upscale_source"]
     upload_name: NotRequired[str]
 
 
@@ -90,6 +91,7 @@ class GenerationResult(TypedDict):
     settings: NotRequired[
         SolidSettings | QwenSettings | FixtureSettings | flux.TextToImageSettings | native.NativeSettings
         | flux_images.ImageToImageSettings | flux_images.MultiReferenceSettings
+        | upscale.UpscaleSettings
     ]
     seed: NotRequired[int | None]
     inputs: NotRequired[list[GenerationInput]]
@@ -107,6 +109,9 @@ class GenerationResult(TypedDict):
     submission_started_at: NotRequired[str]
     completed_at: NotRequired[str]
     working_size: NotRequired[list[int]]
+    source_size: NotRequired[list[int]]
+    output_size: NotRequired[list[int]]
+    model: NotRequired[upscale.ModelPin]
 
 
 class ComfyResponseError(ValueError):
@@ -376,7 +381,14 @@ def capture_flux_inputs(root_fd, settings):
     return inputs, snapshots
 
 
-def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload, flux_template, working_size=None):
+def tracked_workflow(workflow):
+    return workflow in FLUX_VERSIONS or workflow in native.WORKFLOWS or workflow == upscale.WORKFLOW
+
+
+def submit(
+    client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload, flux_template,
+    working_size=None, upscale_sizes=None, upscale_model_path=None,
+):
     try:
         queue = client.object("/queue")
         running, pending = queue.get("queue_running"), queue.get("queue_pending")
@@ -396,7 +408,8 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
     workflow = settings["workflow_id"]
     flux_recipe = workflow in FLUX_VERSIONS
     inpaint = workflow in native.WORKFLOWS
-    tracked = flux_recipe or inpaint
+    model_upscale = workflow == upscale.WORKFLOW
+    tracked = tracked_workflow(workflow)
     if inputs:
         upload_id = uuid4().hex
         for item in inputs:
@@ -406,6 +419,12 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
         template = native.recipe_template(workflow)
         recipe_version = native.RECIPE_VERSION
         record["working_size"] = working_size
+    elif model_upscale:
+        graph = upscale.render_graph(inputs[0]["upload_name"], job.name)
+        template = upscale.recipe_template()
+        recipe_version = upscale.RECIPE_VERSION
+        source_size, output_size = upscale_sizes
+        record.update(source_size=source_size, output_size=output_size, model=upscale.model_pin())
     elif flux_recipe:
         graph = (
             flux.render_graph(flux_template, job.name, settings) if workflow == "text_to_image"
@@ -415,7 +434,11 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
         recipe_version = FLUX_VERSIONS[workflow]
     if tracked:
         try:
-            backend = flux.resolve_dependencies(client, graph)
+            if model_upscale:
+                upscale.verify_model(upscale_model_path)
+                backend = flux.resolve_dependencies(client, graph, loaders={"UpscaleModelLoader": "model_name"})
+            else:
+                backend = flux.resolve_dependencies(client, graph)
         except flux.RecipeDependencyError as exc:
             return {"submission_key": key, "status": "dependency_error", "code": exc.code, "error": str(exc),
                     "recovery": "Ask the operator to resolve the reported dependency, then retry with the same key."}
@@ -487,11 +510,15 @@ def download_output(client, job, record, history):
     qwen = workflow == "qwen_reference"
     flux_recipe = workflow in FLUX_VERSIONS
     inpaint = workflow in native.WORKFLOWS
+    model_upscale = workflow == upscale.WORKFLOW
+    tracked = tracked_workflow(workflow)
     outputs = history.get("outputs")
     if inpaint:
         save_node = native.OUTPUT_NODE
     elif flux_recipe:
         save_node = flux.SAVE_NODE
+    elif model_upscale:
+        save_node = upscale.SAVE_NODE
     else:
         save_node = "save" if qwen else "2"
     node = outputs.get(save_node) if isinstance(outputs, dict) else None
@@ -507,18 +534,23 @@ def download_output(client, job, record, history):
         raise ExpectedJobError("ComfyUI reported a file outside this job's expected output.")
 
     query = urlencode({"filename": filename, "subfolder": "", "type": kind})
-    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen or flux_recipe or inpaint else PNG_LIMIT)
-    with NamedTemporaryFile(dir=job, suffix=".png") as temporary:
-        temporary.write(raw)
-        temporary.flush()
-        saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
-    expected_size = record["working_size"] if inpaint else (
-        [settings["width"], settings["height"]] if flux_recipe or workflow == "solid_color" else None
-    )
+    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen or tracked else PNG_LIMIT)
+    if model_upscale:
+        saved = upscale.decode_rgb(raw)
+        digest = sha256(raw).hexdigest()
+        expected_size = record["output_size"]
+    else:
+        with NamedTemporaryFile(dir=job, suffix=".png") as temporary:
+            temporary.write(raw)
+            temporary.flush()
+            saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
+        expected_size = record["working_size"] if inpaint else (
+            [settings["width"], settings["height"]] if flux_recipe or workflow == "solid_color" else None
+        )
     if expected_size is not None and list(saved.size) != expected_size:
         raise ExpectedJobError("ComfyUI returned a PNG with unexpected dimensions.")
-    destination = job / ("raw.png" if inpaint else filename)
-    if flux_recipe or inpaint:
+    destination = job / ("raw.png" if inpaint or model_upscale else filename)
+    if tracked:
         try:
             atomic_write(destination, raw, replace=False)
         except FileExistsError:
@@ -532,7 +564,7 @@ def download_output(client, job, record, history):
 
 def refresh(client, job, record):
     workflow = record["settings"].get("workflow_id")
-    tracked = workflow in FLUX_VERSIONS or workflow in native.WORKFLOWS
+    tracked = tracked_workflow(workflow)
     recovering = tracked and record["status"] == "ambiguous"
     if record["status"] != "submitted" and not recovering:
         return record
@@ -575,7 +607,7 @@ def refresh(client, job, record):
 def generation_status(client, job, record):
     result = refresh(client, job, record)
     if result["status"] == "completed" and result["settings"]["workflow_id"] in (
-        "qwen_reference", *native.WORKFLOWS, *flux_images.IMAGE_RECIPE_VERSIONS,
+        "qwen_reference", upscale.WORKFLOW, *native.WORKFLOWS, *flux_images.IMAGE_RECIPE_VERSIONS,
     ):
         return {**result, "record_ref": {
             "path": f"{job.name}/job.json", "sha256": sha256(record_bytes(result)).hexdigest(),
@@ -585,6 +617,7 @@ def generation_status(client, job, record):
 
 def run_generation(
     client, root, action, key, settings, *, flux_template=None, locked_root_fd=None, expected_template_sha256=None,
+    upscale_model_path=None,
 ):
     lock = locked_root(root) if locked_root_fd is None else nullcontext(locked_root_fd)
     job = root / f"character-mcp-comfy-{key}"
@@ -617,11 +650,17 @@ def run_generation(
                 return {"status": "unknown", "submission_key": key,
                         "recovery": "Check the submission key or submit a job with it."}
             inputs, snapshots = [], []
-            working_size = None
+            working_size = upscale_sizes = None
             if settings["workflow_id"] in native.WORKFLOWS:
                 inputs, snapshots, working_size = capture_native_inputs(root_fd, settings)
             elif settings["workflow_id"] in flux_images.IMAGE_RECIPE_VERSIONS:
                 inputs, snapshots = capture_flux_inputs(root_fd, settings)
+            elif settings["workflow_id"] == upscale.WORKFLOW:
+                source = settings["source"]
+                raw = capture_png_bytes(root_fd, source["path"])
+                upscale_sizes = upscale.input_geometry(raw, source["sha256"])
+                inputs = [{**source, "role": "upscale_source", "slot": 1}]
+                snapshots = [raw]
             elif settings["workflow_id"] == "qwen_reference":
                 inputs, snapshots = capture_inputs(root_fd, settings)
             elif settings["workflow_id"] == "r03_fixture":
@@ -641,6 +680,7 @@ def run_generation(
             return submit(
                 client, root_fd, job, key, settings, inputs, snapshots,
                 retry_upload=record is not None, flux_template=flux_template, working_size=working_size,
+                upscale_sizes=upscale_sizes, upscale_model_path=upscale_model_path,
             )
     except OSError as exc:
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
@@ -670,7 +710,8 @@ def normalize_text_to_image(prompt, width, height, steps, seed) -> flux.TextToIm
 
 def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False,
                    enable_text_to_image=False, enable_native_inpaint=False,
-                   enable_image_to_image=False, enable_multi_reference_generate=False):
+                   enable_image_to_image=False, enable_multi_reference_generate=False,
+                   enable_upscale_detail=False, upscale_model_path=None):
     """Register local generation with an operator-provided job root and ComfyUI URL."""
     root = Path(root)
     client = ComfyHTTP(url)
@@ -690,6 +731,8 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
     workflows.extend(flux_templates)
     if enable_native_inpaint:
         workflows.extend(native.WORKFLOWS)
+    if enable_upscale_detail:
+        workflows.append(upscale.WORKFLOW)
     workflow_choices = Literal[tuple(workflows)]
 
     def validate_edge(value, info):
@@ -733,6 +776,7 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         one target and one appearance. Role names label the prompt, and output is a raw candidate.
         For masked_inpaint and reference_inpaint, supply target_path, a pinned generation_mask,
         and a prompt. Reference_inpaint also requires exactly one reference_paths entry.
+        For upscale_detail, supply only the pinned RGB PNG as source. The output is 4× per side.
         """
         try:
             key = str(UUID(submission_key))
@@ -740,9 +784,12 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             raise ActionableToolError("Supply a UUID submission key.") from exc
         solid_options = any(value is not None for value in (width, height, color))
         qwen_options = any(value is not None for value in (target_path, reference_paths, prompt, seed, steps))
-        image_options = any(value is not None for value in (source, references, denoise))
-        if image_options and workflow_id not in flux_images.IMAGE_RECIPE_VERSIONS:
-            raise ActionableToolError("Source, references and denoise are specific to FLUX image workflows.")
+        flux_image_options = references is not None or denoise is not None
+        image_options = source is not None or flux_image_options
+        if flux_image_options and workflow_id not in flux_images.IMAGE_RECIPE_VERSIONS:
+            raise ActionableToolError("References and denoise are specific to FLUX image workflows.")
+        if source is not None and (action != "submit" or workflow_id not in ("image_to_image", upscale.WORKFLOW)):
+            raise ActionableToolError("Use source only when submitting image_to_image or upscale_detail.")
         if generation_mask is not None and (action != "submit" or workflow_id not in native.WORKFLOWS):
             raise ActionableToolError("Use generation_mask only when submitting a native inpaint recipe.")
         if action == "status":
@@ -762,6 +809,10 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
                 raise ActionableToolError("Supply a solid color in #RRGGBB form.")
             settings = {"workflow_id": workflow_id, "width": width, "height": height, "color": color.lower()}
+        elif workflow_id == upscale.WORKFLOW and enable_upscale_detail:
+            if source is None or solid_options or qwen_options:
+                raise ActionableToolError("Supply only the pinned RGB PNG as source for upscale_detail.")
+            settings = {"workflow_id": workflow_id, "source": source}
         elif workflow_id in flux_templates:
             if any(value is not None for value in (color, target_path, reference_paths)):
                 raise ActionableToolError("Omit color, target_path and reference_paths for FLUX workflows.")
@@ -839,7 +890,10 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         else:
             raise ActionableToolError("Choose a workflow enabled by the operator.")
         try:
-            result = run_generation(client, root, action, key, settings, flux_template=flux_templates.get(workflow_id))
+            result = run_generation(
+                client, root, action, key, settings, flux_template=flux_templates.get(workflow_id),
+                upscale_model_path=upscale_model_path,
+            )
         except ExpectedJobError as exc:
             raise ActionableToolError(str(exc)) from exc
         return CallToolResult(
