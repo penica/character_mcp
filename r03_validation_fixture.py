@@ -100,6 +100,72 @@ def _bundle_members(job, expected):
     return members
 
 
+def _feature(name, box, **options):
+    left, top, right, bottom = box
+    return {"id": name, "role": "editable", "shape": {
+        "polygon": [(left, top), (right - 1, top), (right - 1, bottom - 1), (left, bottom - 1)],
+    }, **options}
+
+
+def _import(name, ref, role="editable", **options):
+    return {"id": name, "role": role, "shape": {"mask_ref": ref}, **options}
+
+
+def _mask_recipe(inputs, job):
+    partial = (PARTIAL[0], PARTIAL[1], PARTIAL[0] + 1, PARTIAL[1] + 1)
+    crown = _mask(CROWN)
+    crown.paste(0, partial)
+    partial_gradient = {"start": PARTIAL, "end": (513, 512), "stops": [
+        {"position": 0, "opacity": 128}, {"position": 1000, "opacity": 128},
+    ]}
+    features = [
+        _import("crown", _png(job, "crown-without-partial", crown)),
+        _import("partial", inputs["deliberate_blend"], gradient=partial_gradient),
+        _feature("outgoing", OUTGOING), _feature("incoming", INCOMING_BODY),
+        _import("detached", _png(job, "detached", _mask(DETACHED))),
+        _feature("neck", (448, 640, 576, 649), gradient={
+            "start": (448, 640), "end": (448, 648),
+            "stops": [{"position": row * 125, "opacity": value} for row, value in enumerate(OPACITY_LEVELS)],
+        }),
+        _import("hard-exclusions", inputs["exclusions"], "exclusion"),
+        _feature("tip", (650, 510, 652, 513)),
+    ]
+    # The initial recipe omits the tip. A named replacement expands the same
+    # stable feature from the existing body to cover the full taper.
+    return {"recipe_version": 3, "compact_recipe": {"features": features}}
+
+
+def _governance_fixture(project, release):
+    candidate = "Synthetic Release/Candidates/back_v.1.2-r03.png"
+    qc = "QC/r03/proof.png"
+    paths = {
+        "register_candidate": "Synthetic Release/Candidates/REVIEW.md",
+        "register_qc": "QC/r03/REVIEW.md",
+        "development_status": "Development/Status.md",
+        "decision": "Decisions/Log.md",
+        "update_registry": "Registry.json",
+    }
+    historical = release["old_candidate"]
+    row = {
+        "asset_id": "prior-fixture", "relative_path": historical["path"], "sha256": historical["sha256"],
+        "approval_status": "CANDIDATE", "approved_scope": [], "approval_evidence": [],
+        "approved_applications": [], "known_limitations": ["Historical working reference."],
+    }
+    seeds = {
+        kind: (_json(project, path, [row]) if kind == "update_registry" else
+               _write(project, path, b"# Synthetic fixture governance record\n"))
+        for kind, path in paths.items()
+    }
+    return {
+        "candidate_destination": candidate, "qc_destination": qc, "seeds": seeds,
+        "registry_artifact": historical,
+    }, {
+        "targets": {kind: [path] for kind, path in paths.items()},
+        "candidate_files": [candidate, historical["path"]], "qc_files": [qc],
+        "registry_rows": {paths["update_registry"]: {row["asset_id"]: historical["path"]}},
+    }
+
+
 def provision_r03_fixture(staging, final, run_id):
     """Populate one isolated job and project without invoking any workflow tools."""
     job, project = staging / "job", staging / "project"
@@ -130,6 +196,16 @@ def provision_r03_fixture(staging, final, run_id):
         "roi": _png(job, "roi", _mask(CANVAS)),
         "masked_roi": _png(job, "masked-roi", _mask((0, 0, 512, 1536))),
     }
+    for name, mask in {
+        "source_feature": _mask(CROWN, OUTGOING),
+        "donor_feature": _mask(CROWN, INCOMING_BODY, INCOMING_TIP, DETACHED, (448, 640, 576, 649)),
+        "deliberate_blend": _mask((512, 512, 513, 513)),
+        "intentional_breaks": _mask((655, 509, 658, 514)),
+        "duplicate_factor": donor.getchannel("A"),
+    }.items():
+        if name in {"source_feature", "donor_feature"}:
+            mask.paste(0, OPENING)
+        inputs[name] = _png(job, name, mask)
     probe = expected.copy()
     probe.paste((21, 40, 60, 255), (511, 1023, 513, 1025))
     probe.putpixel((800, 1100), (27, 40, 60, 255))
@@ -170,22 +246,19 @@ def provision_r03_fixture(staging, final, run_id):
         },
     }
     release = _release(project, "Synthetic Release", "Synthetic Release/Candidates", ("back", "front"), base)
-    governance = {
-        "candidate_destination": "Synthetic Release/Candidates/back_v.1.2-r03.png",
-        "qc_destination": "QC/r03/proof.png",
-        "registry_seed": _json(project, "QC/r03/registry.json", {"candidates": [], "qc": []}),
-        "development_seed": _json(project, "QC/r03/development.json", {"status": "in_progress"}),
-        "decisions_seed": _json(project, "QC/r03/decisions.json", {"entries": [{"id": "prior-fixture-decision"}]}),
-    }
+    governance, governance_policy = _governance_fixture(project, release)
     untouched = [
         {"root": "project", **ref}
         for ref in [release["active_manifest"], *release["members"], release["old_candidate"],
                     *release["sidecars"], *release["untouched"], *refs.values()]
     ]
     untouched.append({"root": "job", **_json(job, "unrelated.json", {"keep": "job sentinel"})})
+    rejection_text = "SYNTHETIC TEST DECISION: reject the initial fixture edit with clipped strands."
+    rejection = _write(job, "r03/synthetic-rejection.md", (rejection_text + "\n").encode())
     _json(staging, "fixture.json", {
         "fixture_mode": "r03", "schema_version": 1, "run_id": run_id, "inputs": inputs,
         "project_refs": refs, "oracle": oracle, "untouched": untouched, "governance": governance,
+        "synthetic_rejection": {"instruction": rejection_text, "evidence": {"root": "job", **rejection}},
         "release_root": release["release_root"],
         "geometry": {
             "crown": CROWN, "opening": OPENING, "outgoing": OUTGOING,
@@ -196,6 +269,12 @@ def provision_r03_fixture(staging, final, run_id):
         },
         "bundle": {"members": _bundle_members(job, expected), "minimum_members": 64},
         "calls": {
+            "compact_mask": _mask_recipe(inputs, job),
+            "compact_revisions": [{
+                "id": "tip",
+                "replacement": {key: value for key, value in _feature("tip", (650, 510, 655, 513)).items()
+                                if key != "id"},
+            }],
             "stage": {
                 "project_id": f"r03-{run_id}", "job_id": f"job-{run_id}",
                 "inputs": [{"role": role, "project_path": ref["path"], "expected_sha256": ref["sha256"]}
@@ -218,6 +297,8 @@ def provision_r03_fixture(staging, final, run_id):
         "project_id": f"r03-{run_id}", "job_id": f"job-{run_id}", "project_root": str(final / "project"),
         "candidate_dirs": ["Synthetic Release/Candidates"], "qc_dirs": ["QC"],
         "revision_roots": ["Synthetic Release"],
+        "governance": governance_policy,
+        "protected_preview": {"max_response_bytes": 23000, "max_image_blocks": 1},
         "evidence_bundles": {
             "qc_root": "QC/Bundles", "automatic": True, "generated_markdown": True,
             "groups": {

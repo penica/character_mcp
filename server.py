@@ -37,10 +37,12 @@ def create_server(
     edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False,
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
-    serve_skills=False, r02_validation=False,
+    serve_skills=False, r02_validation=False, r03_validation=False,
 ):
     if environment not in {"production", "validation"}:
         raise ValueError("environment must be production or validation")
+    if r03_validation and (environment != "validation" or project_config is None):
+        raise ValueError("r03_validation requires a disposable validation binding")
     if validation_url is not None and bootstrap_url is not None and validation_url != bootstrap_url:
         raise ValueError("validation_url and bootstrap_url must designate the same entry point")
     entry_url = public_endpoint(
@@ -91,10 +93,12 @@ def create_server(
     workflows = [] if comfy_url is None else ["solid_color"]
     if enable_qwen_reference:
         workflows.append("qwen_reference")
+    if r03_validation and comfy_url:
+        workflows.append("r03_fixture")
     register_discovery(
         mcp, config=config, has_job_root=edit_root is not None, workflows=workflows,
         server_version=server_version, environment=environment, validation_url=entry_url,
-        lifecycle_project_root=lifecycle_project_root, r02_validation=r02_validation,
+        lifecycle_project_root=lifecycle_project_root, r02_validation=r02_validation, r03_validation=r03_validation,
     )
     if edit_root is None:
         return mcp
@@ -110,6 +114,8 @@ def create_server(
     if comfy_url is not None:
         try:
             options = {"enable_qwen_reference": True} if enable_qwen_reference else {}
+            if r03_validation:
+                options["enable_r03_fixture"] = True
             register_comfy(mcp, root, comfy_url, **options)
         except ValueError as exc:
             raise ValueError(f"--comfy-url: {exc}") from exc

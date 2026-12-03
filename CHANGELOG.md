@@ -6,6 +6,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Add an owner-attested continuation for existing disposable r03 HTTPS runs, with an exact coordinator apply handoff and a separate committed-apply evidence pass.
+
 - Add a Git-backed Codex marketplace for the canonical Character MCP skill and the existing production HTTPS connection. Document isolated installation, upgrades, and loopback development.
 - Add opt-in strand diagnostics, guarded mask-repair suggestions and exact pixel weight evidence for protected edits. Donor preparation supports incoming opacity independent of exterior restoration.
 
@@ -19,7 +21,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 ### Changed
 
 - Native image analysis supports full pinned PNGs with exact tiled coverage, global components across tile edges, and optional pinned JSON reports.
-- Add an opt-in r03 validation fixture and runbook for disposable 1024 × 1536 MCP verification.
+- Add a disposable 1024 × 1536 r03 coordinator rehearsal with an exact owner review stop and a separate post-apply developer mode using synthetic test consent.
 - Recover sealed protected previews by job-bound request ID after a reconnect, with bounded inline delivery and pinned inspection calls.
 - Add read-only protected workflow resumption from bound records, sealed receipts, and portable project evidence.
 
