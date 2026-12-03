@@ -132,7 +132,7 @@ For `publish_approved_set`, obtain an explicit owner decision tied to the exact 
 
 ## Use the cross-agent bundle
 
-The bundle contains one [Character MCP image workflow skill](skills/character-protected-edit/SKILL.md), Claude and Codex plugin manifests, and a private Pi package. All three clients use native Streamable HTTP. The skill is installed on the client. Claude also supports a separate Skills over MCP extension for server-hosted skills. [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers)
+The bundle contains one [Character MCP image workflow skill](skills/character-protected-edit/SKILL.md), Claude and Codex plugin manifests, and a private Pi package. All three clients use native Streamable HTTP. The skill is installed on the client. For server-hosted discovery in Claude Code beta, see the [opt-in Skills over MCP staging setup](docs/skills-over-mcp.md#run-the-staging-prototype). [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers)
 
 After installing the Python dependencies above, run these commands from the checkout root to start a local test server with synthetic PNGs:
 
@@ -241,7 +241,7 @@ With a configured endpoint, start with `get_context({})` to discover the exact b
 
 Client configuration and skill discovery can be checked separately from model login. The interactive tool-call check requires a signed-in Claude or Codex session, or a configured Pi model provider. A deployed endpoint can also require MCP sign-in.
 
-Confirm the server exposes the ten tools listed above that use only `--edit-root`. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
+Confirm the server exposes the ten tools that use only `--edit-root` alongside `get_context` and `get_tool_guide`. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
 
 ## Production tool plans
 

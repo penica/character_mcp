@@ -5,6 +5,7 @@ from base64 import b64decode
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from io import BytesIO
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import socket
@@ -20,8 +21,10 @@ from mcp.client.streamable_http import streamable_http_client
 from PIL import Image
 
 import prepare_candidates as candidates
+from skill_catalog import SKILL_FILES, SKILL_NAME, SKILL_URI
 
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
+HAS_SKILLS = find_spec("mcp.server.skills") is not None
 DISCOVERY_TOOLS = {"get_context", "get_tool_guide"}
 ROOT_TOOLS = DISCOVERY_TOOLS | {
     "protected_edit", "align_reference", "review_images", "build_edit_mask",
@@ -31,6 +34,16 @@ ROOT_TOOLS = DISCOVERY_TOOLS | {
 
 
 class CommandLineTest(unittest.TestCase):
+    @unittest.skipIf(HAS_SKILLS, "SDK supports Skills")
+    def test_skills_flag_requires_compatible_sdk(self):
+        result = subprocess.run(
+            [sys.executable, str(SERVER), "--serve-skills"],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("installed MCP SDK lacks mcp.server.skills", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_invalid_configuration(self):
         with TemporaryDirectory() as directory:
             qwen_error = "--enable-qwen-reference requires --edit-root and --comfy-url"
@@ -56,7 +69,7 @@ class CommandLineTest(unittest.TestCase):
 
 class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
-    async def session(self, *args):
+    async def server_url(self, *args):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -65,15 +78,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
         with subprocess.Popen(command) as process:
             try:
                 await self.wait_for_listener(process, port)
-                async with asyncio.timeout(10):
-                    async with streamable_http_client(f"http://127.0.0.1:{port}/mcp") as (
-                        read,
-                        write,
-                    ):
-                        async with ClientSession(read, write) as session:
-                            info = await session.initialize()
-                            self.assertEqual(info.server_info.name, "Character MCP")
-                            yield session
+                yield f"http://127.0.0.1:{port}/mcp"
             finally:
                 process.terminate()
                 try:
@@ -81,6 +86,89 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+
+    @asynccontextmanager
+    async def session(self, *args):
+        async with self.server_url(*args) as url:
+            async with asyncio.timeout(10):
+                async with streamable_http_client(url) as (read, write):
+                    async with ClientSession(read, write) as session:
+                        info = await session.initialize()
+                        self.assertEqual(info.server_info.name, "Character MCP")
+                        yield session
+
+    @unittest.skipUnless(HAS_SKILLS, "Requires the pinned Skills SDK")
+    async def test_skills_extension_and_exact_resource_bytes(self):
+        from mcp import Client
+        from mcp.client.extensions.skills import Skills
+        from mcp.shared.exceptions import MCPError
+        from mcp.shared.skills import EXTENSION_ID
+
+        canonical = SERVER.parent / "skills" / SKILL_NAME
+        uri_base = SKILL_URI.removesuffix("SKILL.md")
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            job = root / "job"
+            project = root / "project"
+            job.mkdir()
+            project.mkdir()
+            (job / "private.md").write_text("private job data")
+            config = root / "project.json"
+            config.write_text(json.dumps({
+                "project_id": "sample-project", "job_id": "sample-job",
+                "project_root": str(project),
+                "candidate_dirs": [], "qc_dirs": [], "revision_roots": [],
+            }))
+            args = (
+                "--edit-root", str(job), "--project-config", str(config),
+                "--comfy-url", "http://127.0.0.1:1", "--enable-qwen-reference",
+                "--server-version", "fixture-build",
+                "--validation-url", "https://validation.example/character-validation/mcp",
+            )
+            async with self.server_url(*args) as url:
+                async with asyncio.timeout(10), Client(url, extensions=[Skills()]) as client:
+                    self.assertNotIn(EXTENSION_ID, client.server_capabilities.extensions or {})
+                    baseline = (await client.list_tools()).tools
+                    self.assertCountEqual(
+                        [tool.name for tool in baseline],
+                        ROOT_TOOLS | {"comfy_generate", "stage_project_inputs", "export_job_results"},
+                    )
+                    baseline_context = (await client.call_tool("get_context", {})).structured_content
+                    guide_call = baseline_context["guide_calls"]["acceptance"]
+                    baseline_guide = await client.call_tool(guide_call["name"], guide_call["arguments"])
+                    self.assertFalse(baseline_guide.is_error)
+            async with self.server_url("--serve-skills", *args) as url:
+                async with asyncio.timeout(10), Client(url, extensions=[Skills()]) as client:
+                    self.assertIn(EXTENSION_ID, client.server_capabilities.extensions)
+                    self.assertEqual((await client.list_tools()).tools, baseline)
+                    context = (await client.call_tool("get_context", {})).structured_content
+                    self.assertEqual(context, baseline_context)
+                    self.assertEqual(context["server_version"], "fixture-build")
+                    guide = await client.call_tool(guide_call["name"], guide_call["arguments"])
+                    self.assertEqual(guide.structured_content, baseline_guide.structured_content)
+
+                    skills = client.extension(Skills)
+                    skill, = await skills.list_skills()
+                    self.assertEqual(skill.uri, SKILL_URI)
+                    self.assertEqual(skill.frontmatter["name"], SKILL_NAME)
+                    self.assertEqual(await skills.get_skill(SKILL_URI), skill)
+                    self.assertCountEqual([entry.uri for entry in skill.resources], [
+                        uri_base + path for path in SKILL_FILES
+                    ])
+                    for entry in skill.resources:
+                        content, = (await client.read_resource(entry.uri)).contents
+                        expected = (canonical / entry.uri.removeprefix(uri_base)).read_bytes()
+                        self.assertEqual(content.text.encode("utf-8"), expected)
+                        self.assertEqual(entry.size, len(expected))
+                        self.assertEqual(entry.digest, f"sha256:{sha256(expected).hexdigest()}")
+
+                    for suffix in ("missing.md", "private.md", "references/../SKILL.md",
+                                   "references/%2e%2e/SKILL.md"):
+                        with self.subTest(suffix=suffix), self.assertRaises(MCPError):
+                            await client.read_resource(uri_base + suffix)
+                    for uri in ("skill://unknown/SKILL.md", uri_base + "references/../SKILL.md"):
+                        with self.subTest(uri=uri), self.assertRaises(MCPError):
+                            await skills.get_skill(uri)
 
     async def test_explicit_version_and_validation_endpoint(self):
         endpoint = "https://validation.example/character-validation/mcp"

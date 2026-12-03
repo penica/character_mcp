@@ -26,6 +26,7 @@ def create_server(
     edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False,
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
+    serve_skills=False,
 ):
     if environment not in {"production", "validation"}:
         raise ValueError("environment must be production or validation")
@@ -35,7 +36,6 @@ def create_server(
         validation_url if validation_url is not None else bootstrap_url, "--validation-url",
     )
     server_version = server_version or DEFAULT_SERVER_VERSION
-    mcp = MCPServer("Character MCP", version=server_version)
     if lifecycle_project_root and (environment != "validation" or project_config is None):
         raise ValueError("lifecycle_project_root requires validation and a project binding")
     if project_config is not None and edit_root is None:
@@ -44,6 +44,15 @@ def create_server(
         raise ValueError("--enable-qwen-reference requires --edit-root and --comfy-url")
     if comfy_url is not None and edit_root is None:
         raise ValueError("--comfy-url requires --edit-root")
+    if serve_skills:
+        from skill_catalog import create_skills_server
+
+        try:
+            mcp = create_skills_server(Path(__file__).resolve().parent, version=server_version)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"--serve-skills: {exc}") from exc
+    else:
+        mcp = MCPServer("Character MCP", version=server_version)
     config = None
     if project_config is not None:
         try:
@@ -104,6 +113,7 @@ if __name__ == "__main__":
         "--enable-qwen-reference", action="store_true",
         help="Enable the Qwen reference workflow (requires --edit-root and --comfy-url)",
     )
+    parser.add_argument("--serve-skills", action="store_true", help="Serve the bundled skill via SEP-2640")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
@@ -112,6 +122,7 @@ if __name__ == "__main__":
             args.edit_root, project_config=args.project_config,
             comfy_url=args.comfy_url, enable_qwen_reference=args.enable_qwen_reference,
             server_version=args.server_version, validation_url=args.validation_url,
+            serve_skills=args.serve_skills,
         )
     except ValueError as exc:
         parser.error(str(exc))
