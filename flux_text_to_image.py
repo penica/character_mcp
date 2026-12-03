@@ -24,7 +24,9 @@ LIMITS = {
     "min_steps": 1, "max_steps": MAX_STEPS, "seed_bits": SEED_BITS,
     "prompt_utf8_bytes": MAX_PROMPT_BYTES, "output_bytes": MAX_BYTES,
 }
-LOADERS = {"UNETLoader": "unet_name", "CLIPLoader": "clip_name", "VAELoader": "vae_name"}
+LOADERS = {
+    "UNETLoader": "unet_name", "CLIPLoader": "clip_name", "VAELoader": "vae_name", "ModelPatchLoader": "name",
+}
 DependencyCode = Literal["node_missing", "model_missing", "model_mismatch", "incompatible_runtime", "failed_validation"]
 
 
@@ -90,7 +92,41 @@ def render_graph(template, job_name, settings):
     return graph
 
 
-def resolve_dependencies(client, graph, *, loaders=LOADERS) -> BackendEvidence:
+def check_node_inputs(name, spec, inputs, model_input, *, link_types=None):
+    try:
+        sections = spec["input"]
+        required = sections["required"]
+        fields = {**required, **sections.get("optional", {})}
+        if set(required) - inputs.keys() or inputs.keys() - fields.keys():
+            raise ValueError
+        for field, value in inputs.items():
+            if field == model_input or (name, field) == ("LoadImage", "image"):
+                continue
+            descriptor = fields[field]
+            kind = descriptor[0]
+            options = descriptor[1] if len(descriptor) > 1 else {}
+            if isinstance(value, list) and link_types is not None:
+                source, slot = value
+                if link_types[source][slot] != kind:
+                    raise ValueError
+            elif isinstance(kind, list) or kind == "COMBO":
+                choices = kind if isinstance(kind, list) else options["options"]
+                if value not in choices:
+                    raise ValueError
+            elif type(value) in (int, float):
+                if kind != ("INT" if type(value) is int else "FLOAT"):
+                    raise ValueError
+                if not options.get("min", value) <= value <= options.get("max", value):
+                    raise ValueError
+            elif isinstance(value, str) and kind != "STRING":
+                raise ValueError
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+        raise RecipeDependencyError(
+            "incompatible_runtime", f"ComfyUI did not expose the expected input schema for {name}.",
+        ) from exc
+
+
+def resolve_dependencies(client, graph, *, loaders=LOADERS, check_schema=False) -> BackendEvidence:
     stats = client.object("/system_stats")
     system, devices = stats.get("system"), stats.get("devices")
     version = system.get("comfyui_version") if isinstance(system, dict) else None
@@ -99,6 +135,7 @@ def resolve_dependencies(client, graph, *, loaders=LOADERS) -> BackendEvidence:
         for device in devices
     ):
         raise RecipeDependencyError("incompatible_runtime", "ComfyUI did not report its version and devices.")
+    specs = {}
     for name, inputs in sorted({node["class_type"]: node["inputs"] for node in graph.values()}.items()):
         result = client.object(f"/object_info/{name}")
         if name not in result:
@@ -106,9 +143,10 @@ def resolve_dependencies(client, graph, *, loaders=LOADERS) -> BackendEvidence:
         spec = result[name]
         if not isinstance(spec, dict):
             raise RecipeDependencyError("incompatible_runtime", f"ComfyUI reported invalid metadata for {name}.")
-        if name not in loaders:
+        model_input = loaders.get(name)
+        specs[name] = spec
+        if model_input is None:
             continue
-        model_input = loaders[name]
         try:
             selector = spec["input"]["required"][model_input]
             choices = selector[1]["options"] if selector[0] == "COMBO" else selector[0]
@@ -121,4 +159,10 @@ def resolve_dependencies(client, graph, *, loaders=LOADERS) -> BackendEvidence:
         model = inputs[model_input]
         if model not in choices:
             raise RecipeDependencyError("model_missing", f"ComfyUI {name}.{model_input} must expose {model}.")
+    if check_schema:
+        link_types = {key: specs[node["class_type"]].get("output", []) for key, node in graph.items()}
+        for node in graph.values():
+            name = node["class_type"]
+            model_input = loaders.get(name)
+            check_node_inputs(name, specs[name], node["inputs"], model_input, link_types=link_types)
     return {"comfyui_version": version, "devices": [device["name"] for device in devices]}

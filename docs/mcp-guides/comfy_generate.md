@@ -223,3 +223,36 @@ It produces a fixed 4× raw RGB candidate and uses the same submission UUID
 for status and interrupted-response recovery. See the [canvas upscale
 guide](canvas_geometry.md#real-esrgan-detail-enlargement) for operator
 configuration, input bounds, dependency checks and receipt verification.
+
+## Z-Image Turbo Union structure control
+
+Discover `structure_control` in `get_context.workflows`. It is enabled
+per binding with `--enable-structure-control`. Submit a nonblank prompt
+and one already prepared, pinned, job-relative control PNG. Pose uses RGB.
+Depth uses grayscale with the intended polarity. Contour uses grayscale
+with white edges and black background. Each edge must be 256–1024 pixels
+in multiples of 16. The output retains the control map dimensions.
+Strength defaults to 1 and accepts values greater than 0 through 2.
+Steps default to 9 and accept 1–12. Seed defaults to 0.
+
+For example, after inspecting a staged pose and retaining its returned
+file SHA-256 as `pose_sha256`, call with a new UUID.
+
+```json
+{"action":"submit","workflow_id":"structure_control","submission_key":"46e44d7e-6877-43ae-8fa7-2e8045adc17f","prompt":"A white articulated mannequin against black","control":{"kind":"pose","path":"pose.png","sha256":"$pose_sha256","strength":1},"seed":42,"steps":9}
+```
+
+Poll `comfy_generate` with `action:"status"` and the same submission key.
+For an uncertain response, keep polling the original UUID. On completion,
+use `outputs[0]` for the job-relative PNG pin and `record_ref` with the
+returned `prompt_id` for `artifact_verify_replay` live receipt verification.
+A dependency blocker names the missing selector or node. An invalid PNG
+must be corrected and repinned. The tool consumes a prepared map. It
+provides no map extraction, preprocessing or multiple-map composition.
+
+Disposable local XPU runs verified complete receipts for pose, contour
+and depth pairs. Contour swaps and raised-arm swaps followed the maps.
+Depth outputs showed overlap changes and retained extra interior edges.
+Inspect every output before protected placement or candidate export.
+See the [qualification report](../handoffs/structure-conditioning-readiness.md#disposable-public-mcp-qualification)
+for hashes and deployment prerequisites.
