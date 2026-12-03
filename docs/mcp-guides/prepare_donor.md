@@ -114,3 +114,28 @@ panel boxes and is sent inline if its encoded PNG fits within 2 MiB.
 `evidence` pins the durable JSON copy of the result. Input paths, hashes, image
 modes and dimensions must match. Fix the indicated input and retry. A successful
 retry writes a fresh packet under the job root.
+
+## Incoming opacity and selected-pixel evidence
+
+Supply `incoming_opacity` as a pinned, target-size grayscale L PNG. The tool
+multiplies it into incoming alpha after matte, feature and permission clipping,
+and feathering. At this stage the product rounds to the nearest 8-bit value.
+Authorized exterior restoration still installs the exact restoration RGB at
+full weight. The returned `protected_edit` preview call uses the prepared
+alpha directly and leaves `opacity_path` unset.
+
+Use `samples` for up to 32 distinct native `[x,y]` points. The pinned evidence
+JSON records the raw donor and alpha, matte sample and mode, alpha after matte,
+feather sample, alpha before incoming opacity, incoming opacity and resulting
+incoming alpha. It also records exterior restoration, the prepared RGBA sample,
+the exact final weight over 65,025, and proposed RGB or RGBA. The packet's
+prepared donor byte pin and proposed pixel pin link these stages to the
+downstream preview.
+
+Repeated attenuation identifies matching decoded maps used at separate
+attenuation stages and reports them only at selected pixels where the shared
+factor is fractional and incoming coverage survives. The evidence includes
+the pixel hashes of the applied factor maps. A matte passed for
+`unmix_only` is used for RGB unmixing and zero-support gating, so it does not
+count as a second fractional multiplication. Equality at one coordinate
+does not establish reuse of a factor map.

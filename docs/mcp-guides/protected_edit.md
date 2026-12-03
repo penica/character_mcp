@@ -354,3 +354,61 @@ Each pin has a job-relative path and a SHA-256 digest. The digests and the key a
 Keep the exact apply arguments. On interruption, send them again with the same attestation. One key reserves one apply intent in this job root. A conflicting request fails. An interruption before commit can resume with the original pinned inputs and preview artifacts available. If a pin is stale, restore the pinned bytes or obtain approval of a fresh preview and key. Once committed, retries verify the sealed receipt and output and return the original result, even if source or preview files have moved. If committed bytes have changed, restore them from the pinned copy before retrying. Keep the receipt packets and internal reservation for the life of the job. Receipt-backed writes require a Linux job filesystem with directory locks, fsync and atomic no-replace rename. Legacy preview and apply requests retain their original responses and fresh-output behavior.
 
 See the [version 1 receipt fields and exact evidence roles](../handoffs/daisy-back-r02-tooling.md#gate-3-receipts-and-gate-6-handoff).
+
+## Strand and opacity diagnostics
+
+Set `coverage_inspection.strands` to an object to enable these findings. The
+existing independent inspection still requires the ROI and explicit incoming
+and outgoing feature pins.
+
+```json
+{
+  "samples": [[512, 693], [513, 693]],
+  "deliberate_blend": {"path": "blend-intent.png", "sha256": "<sha256>"},
+  "intentional_breaks": {"path": "strand-breaks.png", "sha256": "<sha256>"}
+}
+```
+
+All three fields are optional. Supply at most 32 distinct native points inside
+the ROI. The intent masks are pinned, native binary L PNGs. The findings and
+pins are bound to the review identity and optional receipt. Repeat the same
+inspection inputs on apply and obtain the usual explicit owner confirmation.
+
+Read the following under `feature_coverage.independent.strands`.
+
+- `verified` gives exact masks for incoming pixels with zero compositor weight,
+  deliberate partial blend, and partial blend without declared intent. Read
+  the existing independent verified findings for incoming clipping, unresolved
+  outgoing pixels, and measured background drift. A blend declaration only
+  labels partial weight. Exact clipping and unresolved outgoing findings are
+  reported independently.
+- `heuristic` reports a visible incoming tip with at most one visible 8-neighbor
+  next to missing incoming geometry, and a one-pixel gap between opposite
+  visible neighbors. The checks use nonzero compositor support and omit the
+  ROI boundary and the one-pixel neighborhood of declared breaks. If a
+  `suspected_selector` is supplied, changed background samples that match it
+  are suspected contamination. The selector runs on proposed stored samples.
+  Geometry, color matches and partial weight need visual interpretation.
+- `suggested_permission_additions` gives counts, native half-open bounds,
+  decoded mask hashes and up to 32 row-major points per category. Candidates
+  come from independently measured clipping or unresolved outgoing geometry
+  outside permission, with hard exclusions, preservation and declared breaks
+  removed. Outgoing additions also need an authorized restoration source.
+  Use the pinned diagnostic crop and the current mask definition to review a
+  local change. For a version 3 definition, use the existing component ID and
+  `compact_revisions` in a separate `build_edit_mask` call. Reprepare the donor
+  if its alpha was clipped to previous permission, then obtain a fresh preview.
+  Suggestions do not modify any recipe or mask.
+- `samples` records native base, donor and proposed samples, binary permission
+  and exclusion values, stored donor alpha, applied alpha, the opacity
+  sample, and the exact integer weight over 65,025. Null factor values mean
+  the factor was absent or, for matte, was unavailable to this compositor.
+  Repeated attenuation is reported at partially weighted samples when both
+  applied input maps have identical decoded pixels and the repeated factor is
+  fractional. `matching_applied_factors` includes the shared decoded map pin.
+  See the pinned donor preparation evidence for upstream matte and feather stages.
+
+Each nonempty finding and suggestion has a native mask crop and a corresponding
+proposed crop. The artifact box locates the crop on the canvas. Crops cover up
+to 256 pixels per edge. Use the full mask count and bounds in the report to
+determine when the crop shows only part of a finding.
