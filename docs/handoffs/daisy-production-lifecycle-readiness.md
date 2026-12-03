@@ -104,3 +104,11 @@ Disposable Streamable HTTP verification covers both exact targets, invalid
 evidence and aliases, unchanged bytes on refusal, repeat requests, and receipt
 recovery after a server restart. Production configuration and read-only smoke
 checks remain pending under issue #80.
+
+## Production verification
+
+Production HTTPS exposed 29 tools on build `a35ca610183ddb6bd7136bac064ba2f234ffef08`, contract 1.0, with the `daisy / master-body` binding. The three exact protected document grants were discoverable. Generic edits and publication-backed plans without completed publication evidence were blocked. File hashes for the three protected documents, active Body manifest, checksum inventory and asset registry matched the preflight pins.
+
+Both GitHub checks and automatic local disposable acceptance passed. The Master Body release check passed over production HTTPS with zero errors, warnings or unavailable checks. Whole-repository validation reported 3,797 errors, including 3,760 checksum findings and 37 broken-link errors, plus 185 warnings and 15 unavailable checks. Twelve unavailable checks came from asset verification limits and three came from unconfigured source, transport and live dependency checks. The response capped its detailed findings at 200. These totals need reconciliation with the repository validator before interpreting them as a Daisy repair list.
+
+The rollout adds the `80-protected-governance.conf` systemd drop-in. Roll back by removing that drop-in, reloading systemd, restarting Character MCP, and confirming the preceding `5a04e27e5efb3a4612d383a3060ce93689109033` build and binding through HTTPS.
