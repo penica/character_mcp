@@ -13,8 +13,11 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## Planned Codex integration
 
-- `[]` P1: Serve canonical workflow guidance through Character MCP. [Issue #28](https://github.com/penica/character_mcp/issues/28)
+- `[o]` P1: Serve canonical workflow guidance through Character MCP. [Issue #28](https://github.com/penica/character_mcp/issues/28)
   - Ready to code first. Add concise MCP initialization instructions to direct relevant requests to get_context. Return a callable workflow entry from context and extend get_tool_guide to serve the canonical character-protected-edit SKILL.md and its named references on demand. Preserve existing guide selectors and tool contracts, enforce a fixed catalog, and expose no host paths. Verify over Streamable HTTP that instructions arrive, the returned call works, canonical content matches, and unknown references are rejected.
+  - Implemented initialize instructions and exact calls under `guides` and `guide_calls`. Use `character-protected-edit` for the canonical workflow and `character-protected-edit/references/<name>.md` for its allowlisted references. The existing guide tool serves one bounded packaged file per call.
+  - Verified real Streamable HTTP on released MCP SDK 2.3.0 and upstream pin `77001c96f9507be0f4d009b83210a384a5e08bda`. Both runs passed 151 tests with one SDK-specific skip, including exact canonical Markdown and rejection of unknown and traversal selectors. A separate TCP comparison against `d5a0c9e` matched all input and output schemas for the two default and 15 fully configured tools on both SDKs. The pin also preserved those 15 schemas with `--serve-skills`. Ruff and Git whitespace checks passed.
+  - Pending maintainer review. Fresh Codex acceptance is tracked in issue #29.
 - `[]` P1: Verify fresh Codex discovery with only the MCP connection. [Issue #29](https://github.com/penica/character_mcp/issues/29)
   - Start after the guidance change is available on an isolated validation endpoint. With a fresh authenticated Codex session, no Character MCP plugin or installed skill, and a plain-language protected edit request, verify context discovery, guide loading, fixture tool handoffs, rendered preview, and pause for explicit owner approval. Record client version and observed call sequence. Add a repeatable harness or runbook where useful; write harness code only for gaps in existing tests.
 - `[]` P2: Package the production Codex plugin for Git-backed distribution. [Issue #30](https://github.com/penica/character_mcp/issues/30)

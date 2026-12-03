@@ -8,10 +8,20 @@ from urllib.parse import urlsplit
 from mcp.types import CallToolResult, TextContent
 
 from project_config import ProjectConfig
+from skill_catalog import SKILL_FILES, SKILL_NAME, read_packaged_file
 
 CONTRACT_VERSION = "1.0"
 DEFAULT_SERVER_VERSION = "unversioned"
-GUIDE_DIRECTORY = Path(__file__).resolve().parent / "docs" / "mcp-guides"
+REPO_ROOT = Path(__file__).resolve().parent
+GUIDE_DIRECTORY = REPO_ROOT / "docs" / "mcp-guides"
+INITIALIZE_INSTRUCTIONS = (
+    "For Character MCP tasks, call get_context first. For protected edits, "
+    "use its character-protected-edit guide call before choosing tools."
+)
+WORKFLOW_GUIDES = {
+    SKILL_NAME if path == "SKILL.md" else f"{SKILL_NAME}/{path}": f"skills/{SKILL_NAME}/{path}"
+    for path in SKILL_FILES
+}
 Environment = Literal["production", "validation"]
 PathBase = Literal["job_root", "project_root"]
 LifecycleBase = Literal["job_root", "project_root", "release_root", "review_packet"]
@@ -137,7 +147,7 @@ def register_discovery(
     async def get_context() -> ContextResult:
         """Call first to discover the binding, path bases, tools, guides, and validation entry."""
         tools = sorted(tool.name for tool in await mcp.list_tools())
-        guide_names = sorted(set(tools) | {"acceptance"})
+        guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES})
         guide_calls = {
             name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
             for name in guide_names
@@ -251,13 +261,15 @@ def register_discovery(
 
     @mcp.tool()
     def get_tool_guide(tool_name: str) -> Annotated[CallToolResult, GuideResult]:
-        """Read packaged Markdown for a tool by exact name, or use acceptance for the end-to-end guide."""
+        """Read packaged Markdown using an exact selector from get_context."""
         markdown = None
-        if re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool_name):
-            try:
-                markdown = (GUIDE_DIRECTORY / f"{tool_name}.md").read_bytes().decode("utf-8")
-            except (OSError, UnicodeError):
-                pass
+        try:
+            if tool_name in WORKFLOW_GUIDES:
+                markdown = read_packaged_file(REPO_ROOT, WORKFLOW_GUIDES[tool_name]).decode("utf-8")
+            elif re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool_name):
+                markdown = read_packaged_file(GUIDE_DIRECTORY, f"{tool_name}.md").decode("utf-8")
+        except (OSError, ValueError):
+            pass
         message = None if markdown is not None else "No packaged guide for that name. Get guide calls from get_context."
         return CallToolResult(
             content=[TextContent(type="text", text=markdown if markdown is not None else message)],

@@ -95,6 +95,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     async with ClientSession(read, write) as session:
                         info = await session.initialize()
                         self.assertEqual(info.server_info.name, "Character MCP")
+                        self.assertIn("call get_context first", info.instructions)
                         yield session
 
     @unittest.skipUnless(HAS_SKILLS, "Requires the pinned Skills SDK")
@@ -187,6 +188,36 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
     async def test_default_has_discovery_tools(self):
         async with self.session() as session:
             self.assertEqual({tool.name for tool in (await session.list_tools()).tools}, DISCOVERY_TOOLS)
+
+    async def test_workflow_guide_discovery(self):
+        canonical = SERVER.parent / "skills" / SKILL_NAME
+        async with self.session() as session:
+            context = (await session.call_tool("get_context", {})).structured_content
+            self.assertNotIn(str(SERVER.parent), json.dumps(context))
+            for path in SKILL_FILES:
+                selector = SKILL_NAME if path == "SKILL.md" else f"{SKILL_NAME}/{path}"
+                with self.subTest(selector=selector):
+                    call = context["guides"][selector]["call"]
+                    self.assertEqual(call, {
+                        "name": "get_tool_guide", "arguments": {"tool_name": selector},
+                    })
+                    self.assertEqual(call, context["guide_calls"][selector])
+                    result = await session.call_tool(call["name"], call["arguments"])
+                    expected = (canonical / path).read_bytes().decode("utf-8")
+                    self.assertFalse(result.is_error)
+                    self.assertEqual(result.content[0].text, expected)
+                    self.assertEqual(result.structured_content, {
+                        "status": "available", "tool_name": selector,
+                        "markdown": expected, "message": None,
+                    })
+            for suffix in ("references/unknown.md", "references/../SKILL.md",
+                           "references/%2e%2e/SKILL.md", "SKILL.md"):
+                selector = f"{SKILL_NAME}/{suffix}"
+                with self.subTest(selector=selector):
+                    result = await session.call_tool("get_tool_guide", {"tool_name": selector})
+                    self.assertEqual(result.structured_content["status"], "unavailable")
+                    self.assertIsNone(result.structured_content["markdown"])
+                    self.assertNotIn(str(SERVER.parent), result.content[0].text)
 
     async def test_alignment_review_and_comfy_status(self):
         with TemporaryDirectory() as directory:

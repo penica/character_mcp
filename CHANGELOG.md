@@ -6,6 +6,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- MCP initialization instructions direct Character MCP requests to `get_context`, which provides calls for loading the canonical protected-edit workflow and its named references through `get_tool_guide`.
+
 - Opt-in `--serve-skills` prototype for the canonical Character MCP skill and its references via SEP-2640 with a compatible staging SDK.
 
 - Typed MCP result envelopes for project input staging and candidate preparation, plus client guides for starting an isolated validation run, reading its fixture manifest, and independently checking stored files and decoded PNG pixels.

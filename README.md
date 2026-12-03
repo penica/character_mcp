@@ -235,7 +235,7 @@ Before setting up a deployed endpoint, confirm the HTTPS URL and the operator's 
 
 ### Run fresh-client acceptance
 
-With a configured endpoint, start with `get_context({})` to discover the exact binding, advertised tools and workflows, and validation entry. Fetch the in-client runbook using the returned `guide_calls.acceptance`, or open the [acceptance runbook](docs/mcp-guides/acceptance.md). The runbook gives the endpoint switches, copyable MCP calls, readback checks, and owner approval and resume steps.
+With a configured endpoint, start with `get_context({})` to discover the exact binding, advertised tools and workflows, and validation entry. For protected edits, send `guides["character-protected-edit"].call` from that response to load the canonical workflow, then fetch its named references as needed. Fetch the in-client runbook using the returned `guide_calls.acceptance`, or open the [acceptance runbook](docs/mcp-guides/acceptance.md). The runbook gives the endpoint switches, copyable MCP calls, readback checks, and owner approval and resume steps.
 
 ### Verify the workflow
 
