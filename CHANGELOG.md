@@ -4,6 +4,10 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ## Unreleased
 
+### Added
+
+- Add opt-in `govern_project` for pinned candidate and QC registration, development status, development decisions, and narrowly authorized registry updates. Writes return durable readback receipts.
+
 ### Deployment
 
 - Rolled out the accepted r02 build `3a6a2ededa6a016dca1d6c4ea57705f6c7694639` to Daisy production. HTTPS checks verified 22 tools, the existing binding, published Master Body members, working seeds, and plan-only Back staging. The previous build is available for rollback. The GitHub changes are tracked in [PR #47](https://github.com/penica/character_mcp/pull/47).

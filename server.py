@@ -23,6 +23,7 @@ from prepare_candidates import register_prepare_candidates
 from prepare_donor import register_prepare_donor
 from project_config import load_project_config
 from project_export import register_export_job_results
+from project_governance import register_project_governance
 from project_stage import register_stage_project_inputs
 from production_discovery import register_production_discovery
 from protected_edit import register_protected_edit
@@ -76,6 +77,7 @@ def create_server(
         register_inspect_file(mcp, config)
         register_production_discovery(mcp, config)
         register_record_edit(mcp, config)
+        register_project_governance(mcp, config)
     elif edit_root is not None:
         try:
             root = Path(edit_root).resolve(strict=True)

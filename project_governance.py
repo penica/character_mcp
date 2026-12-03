@@ -1,0 +1,492 @@
+"""Plan and apply narrowly scoped project governance changes."""
+
+import json
+import os
+import re
+import stat
+from contextlib import ExitStack
+from hashlib import sha256
+from pathlib import PurePosixPath
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from mcp.types import ToolAnnotations
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from typing_extensions import NotRequired, TypedDict
+
+from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
+from artifact_io import _directory, _read_file, canonical_json, hash_snapshot, plan_sha256
+
+MAX_DOCUMENT = 8 * 1024 * 1024
+MAX_ARTIFACT = 32 * 1024 * 1024
+MAX_JOURNAL = 64 * 1024
+STATE_DIR = "governance-receipts"
+OperationName = Literal["register_candidate", "register_qc", "development_status", "decision", "update_registry"]
+Key = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
+Digest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+PathText = Annotated[str, StringConstraints(min_length=1, max_length=1024)]
+Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600,
+                                        pattern=r"^[^\x00-\x1f\x7f\x85\u2028\u2029]+$")]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class GovernancePolicy(StrictModel):
+    targets: dict[OperationName, list[PathText]] = Field(min_length=1)
+    candidate_files: list[PathText] = Field(default_factory=list)
+    qc_files: list[PathText] = Field(default_factory=list)
+    registry_rows: dict[PathText, dict[Key, PathText]] = Field(default_factory=dict)
+
+
+class Pin(StrictModel):
+    path: PathText
+    sha256: Digest
+
+
+class Targeted(StrictModel):
+    target: PathText
+
+
+class Entry(Targeted):
+    entry_id: Key
+
+
+class Candidate(Entry):
+    kind: Literal["register_candidate"]
+    candidate: Pin
+    provenance: Line
+
+
+class QC(Entry):
+    kind: Literal["register_qc"]
+    candidate: Pin
+    evidence: list[Pin] = Field(min_length=1, max_length=16)
+    outcome: Literal["pass", "fail", "inconclusive"]
+
+
+class Development(Entry):
+    kind: Literal["development_status"]
+    workstream: Key
+    state: Literal["planned", "in_progress", "blocked", "ready_for_review"]
+    summary: Line
+
+
+class Decision(Entry):
+    kind: Literal["decision"]
+    disposition: Literal["proposed", "recorded", "deferred"]
+    subject: Line
+    rationale: Line
+
+
+class Registry(Targeted):
+    kind: Literal["update_registry"]
+    asset_id: Key
+    artifact: Pin
+    known_limitations: list[Line] = Field(min_length=1, max_length=8)
+
+
+Operation = Annotated[Candidate | QC | Development | Decision | Registry, Field(discriminator="kind")]
+
+
+class Review(StrictModel):
+    before_sha256: Digest
+    after_sha256: Digest
+    plan_sha256: Digest
+
+
+def _safe_parts(path):
+    from project_export import ARCHIVE_TIMESTAMP, PROTECTED_NAMES, PROTECTED_TOKEN, _bounded_parts
+
+    parts = _bounded_parts(path)
+    for part in map(_name_key, parts):
+        if (part in PROTECTED_NAMES or part in {"agents.md", "security.md"}
+                or PROTECTED_TOKEN.search(part) or ARCHIVE_TIMESTAMP.fullmatch(part)
+                or re.search(r"historical|superseded|archived|reconstruction|recovered|original_transport", part)):
+            raise ValueError("Governance paths must be outside approval, release manifests and historical areas.")
+    return parts
+
+
+def _under(path, directories):
+    keys = list(map(_name_key, _path_parts(path)))
+    return any(keys[:len(prefix)] == prefix for prefix in
+               (list(map(_name_key, _path_parts(folder))) for folder in directories))
+
+
+def validate_governance(config):
+    """Reject overlapping or protected grants before exposing the tool."""
+    policy = config.governance
+    if policy is None:
+        return
+    targets_seen = set()
+    release_files = [path for paths in config.external_release_derivatives.values() for path in paths]
+    release_files.extend(asset.project_path for asset in config.assets.values())
+    reserved = {tuple(map(_name_key, _path_parts(path))) for path in release_files}
+    bundle_roots = [config.evidence_bundles.qc_root] if config.evidence_bundles else []
+    for kind, targets in policy.targets.items():
+        if not targets:
+            raise ValueError("Each enabled governance operation requires an exact target.")
+        for path in targets:
+            parts = _safe_parts(path)
+            key = tuple(map(_name_key, parts))
+            suffix = ".json" if kind == "update_registry" else ".md"
+            if PurePosixPath(path).suffix != suffix or key in targets_seen or key in reserved:
+                raise ValueError("Use distinct governance targets with the documented extension and scope.")
+            targets_seen.add(key)
+            if _under(path, bundle_roots):
+                raise ValueError("Keep governance targets outside sealed evidence bundles.")
+            if kind in {"register_candidate", "register_qc"}:
+                folders = config.candidate_dirs if kind == "register_candidate" else config.qc_dirs
+                if not any(path.startswith(folder + "/") for folder in folders):
+                    raise ValueError("Place registration documents in the corresponding working directories.")
+            elif _under(path, config.revision_roots + config.candidate_dirs + config.qc_dirs):
+                raise ValueError("Keep status, decision and registry documents outside release and evidence roots.")
+    spellings = set()
+    for paths, folders, suffixes in (
+        (policy.candidate_files, config.candidate_dirs, {".png"}),
+        (policy.qc_files, config.qc_dirs, {".png", ".json"}),
+    ):
+        for path in paths:
+            key = tuple(map(_name_key, _safe_parts(path)))
+            if (key in spellings or key in targets_seen or PurePosixPath(path).suffix.lower() not in suffixes
+                    or not any(path.startswith(folder + "/") for folder in folders)):
+                raise ValueError("Grant exact, distinct evidence files in the corresponding working directories.")
+            spellings.add(key)
+    if set(policy.registry_rows) != set(policy.targets.get("update_registry", [])):
+        raise ValueError("Supply exact asset ID and working file grants for every registry target.")
+    for rows in policy.registry_rows.values():
+        if not rows or any(path not in policy.candidate_files + policy.qc_files for path in rows.values()):
+            raise ValueError("Registry rows must identify exact configured candidate or QC files.")
+    if ({"register_candidate", "register_qc"} & policy.targets.keys()) and not policy.candidate_files:
+        raise ValueError("Candidate and QC registration require exact candidate file grants.")
+    if "register_qc" in policy.targets and not policy.qc_files:
+        raise ValueError("QC registration requires exact QC file grants.")
+
+
+def _authorize(policy, operation):
+    if operation.target not in policy.targets.get(operation.kind, []):
+        raise ValueError("Use an exact target granted for this governance operation.")
+    if isinstance(operation, Registry):
+        if policy.registry_rows[operation.target].get(operation.asset_id) != operation.artifact.path:
+            raise ValueError("Use the exact asset ID and working file authorized for this registry.")
+        return [operation.artifact]
+    if isinstance(operation, (Candidate, QC)):
+        if operation.candidate.path not in policy.candidate_files:
+            raise ValueError("Use an exact allowlisted candidate file.")
+        if isinstance(operation, QC):
+            paths = [pin.path for pin in operation.evidence]
+            if len(set(paths)) != len(paths) or any(path not in policy.qc_files for path in paths):
+                raise ValueError("Use distinct exact allowlisted QC files.")
+            return [operation.candidate, *operation.evidence]
+        return [operation.candidate]
+    return []
+
+
+def _verify_evidence(root, pins):
+    for pin in pins:
+        parts = _safe_parts(pin.path)
+        with _checked_directory(root, parts[:-1]) as folder:
+            _check_alias(folder, parts[-1])
+            if os.stat(parts[-1], dir_fd=folder, follow_symlinks=False).st_nlink != 1:
+                raise ValueError(f"Use evidence without hard links at {pin.path!r}.")
+            if pin.path.lower().endswith(".json"):
+                raw = _read_file(folder, parts[-1:], MAX_ARTIFACT)
+                actual = sha256(raw).hexdigest()
+                prefix = None
+                if actual == pin.sha256:
+                    json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs, parse_constant=_reject_json_constant)
+            else:
+                actual, _, prefix = hash_snapshot(folder, parts[-1:], MAX_ARTIFACT, prefix_bytes=8)
+        if actual != pin.sha256:
+            raise ValueError(f"Evidence changed at {pin.path!r}. Restore the pin or review a fresh plan.")
+        if pin.path.lower().endswith(".png") and prefix != b"\x89PNG\r\n\x1a\n":
+            raise ValueError(f"Expected PNG evidence at {pin.path!r}.")
+
+
+def _inline(value):
+    # Encode Markdown and HTML punctuation as literal text, including path separators.
+    return "".join(char if char.isalnum() or char == " " else f"&#{ord(char)};" for char in value)
+
+
+def _pin_text(pin):
+    return f"{pin.path} (SHA-256 {pin.sha256})"
+
+
+def _append_entry(before, operation):
+    original = before.decode("utf-8")
+    marker = f"governance-entry: {plan_sha256(_name_key(operation.entry_id))}"
+    existing = re.compile(rf"^(?:<!-- {marker} -->|{re.escape(operation.entry_id)}:)", re.I | re.M)
+    if existing.search(original):
+        raise ValueError("This entry ID already exists. Retry the original write or choose a new entry ID.")
+    if isinstance(operation, Candidate):
+        title = "Working candidate registration"
+        fields = [("Candidate", _pin_text(operation.candidate)), ("Provenance", operation.provenance)]
+    elif isinstance(operation, QC):
+        title = "Technical QC registration"
+        fields = [("Candidate", _pin_text(operation.candidate)), ("Technical outcome", operation.outcome)]
+        fields.extend(("Evidence", _pin_text(pin)) for pin in operation.evidence)
+    elif isinstance(operation, Development):
+        title = "Development status"
+        fields = [("Workstream", operation.workstream), ("State", operation.state), ("Summary", operation.summary)]
+    else:
+        title = "Development decision"
+        fields = [("Disposition", operation.disposition), ("Subject", operation.subject),
+                  ("Rationale", operation.rationale)]
+    lines = ["", "", f"<!-- {marker} -->"]
+    if isinstance(operation, (Candidate, QC)):
+        evidence = sorted((pin.path, pin.sha256) for pin in operation.evidence) if isinstance(operation, QC) else []
+        fingerprint = plan_sha256({"candidate": operation.candidate.model_dump(), "evidence": evidence})
+        registration = f"<!-- governance-registration: {fingerprint} -->"
+        if registration in original.splitlines():
+            raise ValueError("This pinned evidence already has an entry. Retry the original write if applicable.")
+        lines.append(registration)
+    lines.extend([f"## {title} ({operation.entry_id})", ""])
+    lines.extend(f"- {label}: {_inline(value)}" for label, value in fields)
+    if isinstance(operation, (Candidate, QC, Decision)):
+        lines.append("- Scope: development only. No artistic approval or release authority.")
+    newline = "\r\n" if "\r\n" in original and "\n" not in original.replace("\r\n", "") else "\n"
+    entry = newline.join(lines) + newline
+    return before + entry.encode("utf-8"), {"append": entry}
+
+
+def _unique_pairs(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Resolve duplicate registry JSON keys before planning.")
+    return result
+
+
+def _reject_json_constant(value):
+    raise ValueError(f"Invalid registry JSON value {value}.")
+
+
+def _update_registry(before, operation):
+    document = before.decode("utf-8")
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_pairs, parse_constant=_reject_json_constant)
+    rows = decoder.decode(document.lstrip(" \t\r\n"))
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Use a registry consisting of a JSON array of asset objects.")
+    matches = [index for index, row in enumerate(rows)
+               if isinstance(row.get("asset_id"), str) and _name_key(row["asset_id"]) == _name_key(operation.asset_id)]
+    path_matches = [row for row in rows if isinstance(row.get("relative_path"), str)
+                    and _name_key(row["relative_path"]) == _name_key(operation.artifact.path)]
+    if len(matches) != 1 or len(path_matches) != 1:
+        raise ValueError("Resolve missing or duplicate registry IDs and paths before planning.")
+    index = matches[0]
+    row = rows[index]
+    if (row["asset_id"] != operation.asset_id or row.get("relative_path") != operation.artifact.path
+            or row.get("sha256") != operation.artifact.sha256):
+        raise ValueError("The authorized registry row must match the exact asset ID, path and SHA-256.")
+    if (row.get("approval_status") not in ("PROVISIONAL", "CANDIDATE", "QC")
+            or any(row.get(key) != [] for key in ("approved_scope", "approval_evidence", "approved_applications"))
+            or row.get("supersedes") or row.get("superseded_by")):
+        raise ValueError("Only working registry rows with explicit empty approval fields may be updated.")
+    previous = row.get("known_limitations")
+    if not isinstance(previous, list) or not all(isinstance(item, str) for item in previous):
+        raise ValueError("The registry row must have a known_limitations string list.")
+    if previous == operation.known_limitations:
+        raise ValueError("The registry row already has these limitations. Retry the original write if applicable.")
+
+    # Replace only the selected object. All other entries retain their original bytes.
+    cursor = document.index("[") + 1
+    for _ in range(index + 1):
+        while document[cursor] in " \t\r\n,":
+            cursor += 1
+        start = cursor
+        _, cursor = decoder.raw_decode(document, cursor)
+    row["known_limitations"] = operation.known_limitations
+    replacement = json.dumps(row, ensure_ascii=False, allow_nan=False)
+    return (document[:start] + replacement + document[cursor:]).encode("utf-8"), {
+        "field": "known_limitations", "before": previous, "after": operation.known_limitations,
+    }
+
+
+def _candidate_bytes(before, operation):
+    after, change = (
+        _update_registry(before, operation) if isinstance(operation, Registry) else _append_entry(before, operation)
+    )
+    if len(after) > MAX_DOCUMENT:
+        raise ValueError("The proposed governance document exceeds the byte limit.")
+    return after, change
+
+
+def _read_target(folder, name):
+    _check_alias(folder, name)
+    info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("Use an existing regular governance document without links.")
+    return _read_file(folder, [name], MAX_DOCUMENT), stat.S_IMODE(info.st_mode) & 0o777
+
+
+def _save(folder, name, data, mode=0o600):
+    _check_alias(folder, name)
+    temporary = f".governance-tmp-{uuid4().hex}"
+    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fchmod(stream.fileno(), mode)
+            os.fsync(stream.fileno())
+        os.replace(temporary, name, src_dir_fd=folder, dst_dir_fd=folder)
+        os.fsync(folder)
+    finally:
+        try:
+            os.unlink(temporary, dir_fd=folder)
+        except FileNotFoundError:
+            pass
+
+
+def _optional_read(folder, name):
+    _check_alias(folder, name)
+    try:
+        return _read_file(folder, [name], MAX_JOURNAL)
+    except FileNotFoundError:
+        return None
+
+
+def _completed_receipt(state, receipt, pending, evidence, intent):
+    saved = _optional_read(state, receipt)
+    if saved is None:
+        return False
+    if saved != evidence:
+        raise ValueError("The governance receipt conflicts with this write. Ask the operator to inspect it.")
+    if _optional_read(state, pending) == intent:
+        os.unlink(pending, dir_fd=state)
+    os.fsync(state)
+    return True
+
+
+def _active_intent(state, pending, intent):
+    active = _optional_read(state, pending)
+    if active is None or active == intent:
+        return active
+    try:
+        prior = json.loads(active)
+        prior_digest = Review.model_validate({key: prior[key] for key in Review.model_fields}).plan_sha256
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ValueError("The pending governance record is invalid. Ask the operator to inspect it.") from exc
+    completed = canonical_json({"status": "verified", "verified": True, **prior})
+    if _optional_read(state, f"{prior_digest}.json") != completed:
+        raise ValueError(f"Retry the interrupted governance plan first: {prior_digest}.")
+    return None
+
+
+def _apply(root, parts, job, operation, pins, review, plan):
+    digest = review.plan_sha256
+    record = {"status": "verified", "verified": True, **plan, "plan_sha256": digest}
+    evidence = canonical_json(record)
+    receipt = f"{digest}.json"
+    pending = plan_sha256({"target": operation.target}) + ".pending"
+    intent = canonical_json({**plan, "plan_sha256": digest})
+    result = {**record, "receipt": {
+        "path": f"{STATE_DIR}/{receipt}", "root": "job", "sha256": sha256(evidence).hexdigest(),
+    }}
+    with ExitStack() as stack:
+        _check_alias(job, STATE_DIR)
+        try:
+            state = stack.enter_context(_directory(job, [STATE_DIR]))
+        except FileNotFoundError:
+            state = None
+        if state is not None and _completed_receipt(state, receipt, pending, evidence, intent):
+            return result
+        active = None if state is None else _active_intent(state, pending, intent)
+        folder = stack.enter_context(_checked_directory(root, parts[:-1]))
+        name = parts[-1]
+        before, mode = _read_target(folder, name)
+        actual = sha256(before).hexdigest()
+        if actual == review.before_sha256:
+            _verify_evidence(root, pins)
+            after, _ = _candidate_bytes(before, operation)
+            if sha256(after).hexdigest() != review.after_sha256:
+                raise ValueError("The proposed output differs from the reviewed plan. Plan again.")
+            if state is None:
+                state = stack.enter_context(_directory(job, [STATE_DIR], create=True, durable=True))
+            if active is None:
+                _save(state, pending, intent)
+            if _read_target(folder, name)[0] != before:
+                raise ValueError("The target changed before replacement. Restore the reviewed bytes to retry.")
+            _save(folder, name, after, mode)
+        elif actual != review.after_sha256 or active != intent:
+            raise ValueError("The target changed since planning. Review a new plan or restore the pinned bytes.")
+        if sha256(_read_target(folder, name)[0]).hexdigest() != review.after_sha256:
+            raise ValueError("Saved governance bytes differ. Restore the reviewed bytes and retry.")
+        os.fsync(folder)
+        _save(state, receipt, evidence)
+        if not _completed_receipt(state, receipt, pending, evidence, intent):
+            raise ValueError("The governance receipt could not be verified. Retry the same arguments.")
+    return result
+
+
+def run_governance(config, project_id, job_id, operation, execution="plan", review=None):
+    """Execute only the typed transformation and its reviewed byte delta."""
+    from project_export import project_directory_lock
+
+    if config.governance is None or (project_id, job_id) != (config.project_id, config.job_id):
+        raise ValueError("Use the project and job bound to this governance endpoint.")
+    pins = _authorize(config.governance, operation)
+    parts = _safe_parts(operation.target)
+    if (execution == "write") != (review is not None):
+        raise ValueError("Pass the reviewed arguments for write, or request a new plan without a review.")
+    with config.project_root.open() as root, project_directory_lock(root), config.job_root.open() as job:
+        if execution == "plan":
+            with _checked_directory(root, parts[:-1]) as folder:
+                before, _ = _read_target(folder, parts[-1])
+            _verify_evidence(root, pins)
+            after, change = _candidate_bytes(before, operation)
+            hashes = {"before_sha256": sha256(before).hexdigest(), "after_sha256": sha256(after).hexdigest()}
+        else:
+            hashes = review.model_dump(exclude={"plan_sha256"})
+        args = {"project_id": project_id, "job_id": job_id, "operation": operation.model_dump(mode="json")}
+        plan = {"schema_version": "1.0", **args, **hashes}
+        digest = plan_sha256({"plan": plan, "binding": [config.project_root.identity, config.job_root.identity]})
+        if execution == "plan":
+            return {"status": "planned", **plan, "change": change, "plan_sha256": digest, "write_arguments": {
+                **args, "execution": "write", "review": {**hashes, "plan_sha256": digest},
+            }}
+        if digest != review.plan_sha256:
+            raise ValueError("The arguments differ from the reviewed governance plan. Plan again.")
+        return _apply(root, parts, job, operation, pins, review, plan)
+
+
+class GovernanceResult(TypedDict):
+    status: Literal["planned", "verified", "blocked"]
+    message: NotRequired[str]
+    verified: NotRequired[bool]
+    schema_version: NotRequired[str]
+    project_id: NotRequired[str]
+    job_id: NotRequired[str]
+    operation: NotRequired[dict[str, object]]
+    before_sha256: NotRequired[str]
+    after_sha256: NotRequired[str]
+    plan_sha256: NotRequired[str]
+    change: NotRequired[dict[str, object]]
+    write_arguments: NotRequired[dict[str, object]]
+    receipt: NotRequired[dict[str, str]]
+
+
+def register_project_governance(mcp, config):
+    if config.governance is None:
+        return
+
+    @mcp.tool(
+        structured_output=True,
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
+    )
+    def govern_project(
+        project_id: Key,
+        job_id: Key,
+        operation: Operation,
+        execution: Literal["plan", "write"] = "plan",
+        review: Review | None = None,
+    ) -> GovernanceResult:
+        """Plan or apply one operator-granted development governance operation."""
+        try:
+            return run_governance(config, project_id, job_id, operation, execution, review)
+        except (ValueError, RecursionError) as exc:
+            return {"status": "blocked", "message": str(exc)}
+        except OSError:
+            return {"status": "blocked", "message": (
+                "Check the exact file paths, access and storage. Retry with the same reviewed arguments."
+            )}

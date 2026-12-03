@@ -141,6 +141,10 @@ With a project binding, use `record_edit` to plan and write immutable JSON versi
 
 With an operator-configured `evidence_bundles` policy, `export_job_results` can group QC files, copy the exact record, generate a controlled Markdown summary, index member hashes, and return up to four named PNG previews. [Bundle configuration, readback and retry calls](docs/mcp-guides/export_job_results.md#indexed-evidence-bundles)
 
+### Record scoped project governance
+
+An operator binding can opt in to `govern_project` with exact targets, working evidence paths, and registry row grants. Use a read-only plan to review candidate or QC registration, development status, decision entries, or working registry limitations before applying the pinned change. [Operator grants, disposable fixture, and recovery](docs/mcp-guides/govern_project.md)
+
 ### Plan and write artifact packets
 
 Give each call a portable `task_id` of 1–64 characters, such as `rear-check`. Each pinned file reference is an object with `path` (relative to the job root) and `sha256` (64 lowercase hex characters from hashing the file bytes). Use `schema_version: "1.0"` and `execution: "plan"` or omit both to use those defaults. Review `blockers`, `metrics`, and `artifacts` from the read-only plan. To publish a successful plan, repeat the same inputs with `execution: "write"` and set `expected_plan_sha256` to the returned `plan_sha256`.
