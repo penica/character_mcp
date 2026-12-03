@@ -10,6 +10,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Changed
 
+- Add an opt-in r03 validation fixture and runbook for disposable 1024 × 1536 MCP verification.
+
 - Publication writes require a caller-attested owner decision for the exact `publication_review_sha256` returned by a read-only plan. The digest binds destinations, sealed bytes, prior archive and retirement, and applicable policy. Completed legacy receipts remain replayable, and unfinished legacy journals support explicit owner-reviewed recovery.
 - Operator project configuration can require lowercase dotted `v.X.Y` or undotted `vX.Y` filename tokens for selected members and new derivatives. The legacy defaults and historical filenames are preserved.
 

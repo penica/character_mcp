@@ -238,7 +238,9 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[]` P1 Portable evidence recovery. See gate 5 in the linked plan.
 - `[]` P1 Scoped governance. See gate 6 in the linked plan.
 - `[]` P1 Workflow resumption. See gate 7 in the linked plan.
-- `[]` P1 Real-size HTTPS acceptance. See gate 8 in the linked plan.
+- `[o]` P1 Real-size HTTPS acceptance. See gate 8 in the linked plan.
+  - Added an opt-in disposable r03 fixture with native oracle, controlled omissions, and pinned staging and evidence inputs.
+  - The [r03 runbook and measurement matrix](docs/mcp-guides/r03_validation.md) record the local smoke checks. Integrated developer and HTTPS verification await gates 1–7.
 
 ## Task Log
 

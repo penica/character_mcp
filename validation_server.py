@@ -33,6 +33,7 @@ from file_inspection import (
 )
 from project_config import load_project_config
 from r02_validation_fixture import provision_r02_fixture
+from r03_validation_fixture import provision_r03_fixture
 from server import create_server
 from validation_fixture import provision_fixture
 
@@ -146,8 +147,8 @@ def create_validation_app(
     """Serve a bootstrap and at most max_runs persistent, independently bound MCP endpoints."""
     if not ROUTE_PREFIX.fullmatch(route_prefix):
         raise ValueError("Choose a slash-prefixed route with alphanumeric, hyphen or underscore segments.")
-    if fixture_mode not in {"default", "r02"}:
-        raise ValueError("Choose fixture mode default or r02.")
+    if fixture_mode not in {"default", "r02", "r03"}:
+        raise ValueError("Choose fixture mode default, r02, or r03.")
     bootstrap_path = route_prefix + "/mcp"
     run_path = route_prefix + "/runs/{run_id}/mcp"
     if not 1 <= max_runs <= MAX_RUNS:
@@ -220,6 +221,8 @@ def create_validation_app(
                     staging = Path(temporary)
                     if fixture_mode == "r02":
                         provision_r02_fixture(staging, final, run_id)
+                    elif fixture_mode == "r03":
+                        provision_r03_fixture(staging, final, run_id)
                     else:
                         provision_fixture(staging, final, run_id, include_external_overview=True)
                     staging.rename(final)
@@ -290,7 +293,7 @@ def main():
     parser.add_argument("--public-origin", help="Origin published in validation endpoint URLs")
     parser.add_argument("--route-prefix", default=DEFAULT_ROUTE_PREFIX, help="Path prefix for bootstrap and run URLs")
     parser.add_argument(
-        "--fixture-mode", choices=["default", "r02"], default="default",
+        "--fixture-mode", choices=["default", "r02", "r03"], default="default",
         help="Synthetic dataset to provision in this instance's dedicated storage",
     )
     parser.add_argument("--max-runs", type=int, default=16)
