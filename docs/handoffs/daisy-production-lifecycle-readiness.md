@@ -112,3 +112,62 @@ Production HTTPS exposed 29 tools on build `a35ca610183ddb6bd7136bac064ba2f234ff
 Both GitHub checks and automatic local disposable acceptance passed. The Master Body release check passed over production HTTPS with zero errors, warnings or unavailable checks. Whole-repository validation reported 3,797 errors, including 3,760 checksum findings and 37 broken-link errors, plus 185 warnings and 15 unavailable checks. Twelve unavailable checks came from asset verification limits and three came from unconfigured source, transport and live dependency checks. The response capped its detailed findings at 200. These totals need reconciliation with the repository validator before interpreting them as a Daisy repair list.
 
 The rollout adds the `80-protected-governance.conf` systemd drop-in. Roll back by removing that drop-in, reloading systemd, restarting Character MCP, and confirming the preceding `5a04e27e5efb3a4612d383a3060ce93689109033` build and binding through HTTPS.
+
+## Repository validator parity
+
+Compared the local checkout with Daisy's read-only
+`09_Utilities/Validation/validate_repository.py` and `validation_checks.py`.
+The relevant reference routines are `markdown_links`, `content_checks`,
+`release_index`, `canonical_payloads`, `checksum_audit` and
+`original_attestation`. MCP runs its own implementation using the project
+root descriptor and validation budget.
+
+- The earlier 3,760 checksum findings remain the recorded production and
+  independent reproduction count. The current read-only comparison returned
+  3,771 in both validators. Identical path sets covered 3,745 eligible
+  omissions, six stale rows and 20 hash mismatches. The earlier
+  snapshot was unavailable for a path-level diff.
+- The 16 current Markdown errors and 186 historical warnings match by
+  document, severity and multiplicity. The canonical content exclusions
+  and byte-verified alias classification account for historical cases.
+  Eight links into the excluded Asset MCP tree resolve with single-path
+  descriptor-relative metadata checks. Missing targets still produce
+  findings. MCP retains in-root confinement and refuses to follow symlinks.
+  It discovers documented compatibility copies from eligible
+  `SET_MANIFEST.json` files without hard-coding Daisy's release tree names.
+- The canonical run verified 35 registered ZIPs. All 591 registry rows
+  passed MCP's asset registry check with zero unavailable records, including
+  those 35 ZIPs. The local MCP comparison used 16 GiB per-file,
+  64 GiB shared and 100,000-entry limits, consuming 12,427,932,024 charged
+  bytes and 16,505 entries. The default 2 GiB shared budget cannot finish
+  this workload. Registered ZIP CRC verification now uses the configured
+  file limit for both encoded and expanded sizes and retains the fixed
+  4 MiB directory-read and 20,000-member caps. It supports stored and
+  Deflate members. Other compression methods are unavailable. CRC checks
+  do not extract members or validate them for later extraction.
+- Source and transport grants were absent in the MCP comparison, and live
+  model, node, media and runtime checks remain unavailable. The canonical
+  run reported source and transport originals unavailable. MCP does not
+  infer or grant original roots from repository data.
+- The current MCP comparison returned 3,787 errors, 186 warnings and three
+  unavailable checks. Its public response still caps detailed findings at
+  200. This was a local read-only comparison using MCP's repository check
+  implementation. A deployed HTTPS rerun awaits coordinator review.
+  Full equivalence to Daisy's separate registry and release-role checks,
+  reconstruction occurrence accounting, non-Python script syntax and
+  workflow/dependency-record checks is outside this lane. In particular,
+  the canonical run surfaced an approval-evidence identity mismatch
+  outside MCP's current repository-check coverage.
+
+Disposable verification used the dependency-equipped Python 3.14 environment.
+The full suite ran 272 tests with one SDK-specific skip. The final validation
+module ran all 13 tests, including the additional large registered ZIP
+regression. Streamable HTTP fixtures covered verified and changed aliases,
+historical Markdown with mismatched asset bytes, missing and symlinked
+excluded-tree targets, unavailable dependencies after budget exhaustion, a
+registered ZIP above the former 64 MiB limit, CRC corruption, unsupported
+compression, expansion limits and shared ZIP budget exhaustion.
+Standalone loopback initialization and tool discovery passed on an ephemeral
+port because 8876 was occupied. Ruff and both Git whitespace checks passed.
+The base checkout's [CI run](https://github.com/penica/character_mcp/actions/runs/47193962839)
+passed. This lane is a local commit for coordinator review.

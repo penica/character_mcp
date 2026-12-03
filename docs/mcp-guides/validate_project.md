@@ -90,10 +90,19 @@ reconstruction-required paths and external originals. It retains Daisy's
 checksum exclusions for the review ZIP, events handover, administrative
 subtrees and bytecode caches. VCS metadata and virtual environments are
 also excluded. Source TSV audit requires the exact source file set.
-Transport TSV audit checks listed files. Both use `source_path`, `size` and
-`sha256` columns in the respective `99_Reconstruction/*_INVENTORY.tsv`.
-Live dependencies are reported as unavailable. Python sources are parsed as
-data. Project scripts are never executed.
+Transport TSV audit checks listed files. Both original inventories use
+`source_path`, `size` and `sha256` columns in the respective
+`99_Reconstruction/*_INVENTORY.tsv`. Missing operator grants for source or
+transport and unchecked live dependencies are reported as unavailable, even
+when the local scan exhausts its budget.
+
+Broken Markdown links produce warnings in registered historical or
+superseded documents and in either file of a byte-verified release
+compatibility copy. Other broken local links produce errors. The link sweep
+excludes Markdown under Staging and Assemblies. The validator can check
+whether an explicitly linked, excluded in-root path exists without scanning
+the excluded tree or following symlinks. Python sources are parsed as data.
+Project scripts are never executed.
 
 ## Read and compare a report
 
@@ -136,8 +145,12 @@ scan and reports `scan_budget_exhausted` with the exhausted field in
 which case it is `fail` with an unavailable scan.
 
 The hash limit applies to checksum, asset, release and external inventory
-pins. ZIP CRC checks remain bounded separately at 64 MiB encoded, 256 MiB
-expanded and 20,000 members. A checksum-only ZIP gets a byte digest check.
+pins. For registered ZIPs, the same limit applies separately to the encoded
+file and total declared expansion. CRC verification supports stored and
+Deflate members, with a 4 MiB central-directory read cap and a 20,000-member
+cap. The verifier hashes and reads from the same open snapshot in bounded
+blocks, charges compressed reads and expansion to the shared budget, and
+extracts no files. A checksum-only ZIP gets a byte digest check.
 Other fixed limits include 4 MiB for text, 64 MiB and 32 Mi pixels per PNG,
 512 files per release, 32 panels per derivative, and 32 linked archives.
 Results include counts for findings omitted by the response limit.
