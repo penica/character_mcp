@@ -4,7 +4,7 @@ Character MCP is a standalone Streamable HTTP server for AI-assisted character p
 
 ## Daisy production deployment
 
-On the authorized private network, connect to `https://mcp.hp-z4.penic.net/character/mcp` and call `get_context({})`. The current build is `5a04e27e5efb3a4612d383a3060ce93689109033`, contract `1.0`, with 27 callable tools on the `daisy / master-body` binding. The production filename token is dotted. Project lifecycle writes are enabled for the authorized Master Body release root. Publication still requires explicit owner approval tied to the exact reviewed selection and publication plan. Effective permissions and path bases are returned by `get_context`.
+On the authorized private network, connect to `https://mcp.hp-z4.penic.net/character/mcp` and call `get_context({})`. The current build is `5a04e27e5efb3a4612d383a3060ce93689109033`, contract `1.0`, with 27 callable tools on the `daisy / master-body` binding. The production filename token is dotted. Project lifecycle writes are enabled for the authorized Master Body release root. Publication still requires explicit owner approval tied to the exact reviewed selection and publication plan. For effective permissions and detailed path conventions, call `get_context({"detail":"full"})`.
 
 For the disposable acceptance workflow, see the [r02 runbook](docs/mcp-guides/r02_validation.md) and [verification matrix](docs/handoffs/daisy-back-r02-acceptance-matrix.md).
 
@@ -97,7 +97,7 @@ After a successful stage, replaying the exact original write arguments verifies 
 
 ### Discover artifacts in a bound project or job
 
-Use [compact discovery](docs/mcp-guides/get_context.md#compact-discovery) for the binding and enabled operations. Use `get_context({})` to see which scopes the binding exposes. Call `discover_artifacts` with an exact release root, a configured candidate or QC directory or descendant, a job directory, or an exact mapped Asset ID. Use the returned path and hash to inspect or stage the file. [Discovery scopes, limits, and fixture calls](docs/mcp-guides/discover_artifacts.md)
+Use [compact discovery](docs/mcp-guides/get_context.md#compact-discovery) for the binding and enabled operations. Use `get_context({"detail":"full"})` to see the exact scopes and grants the binding exposes. Call `discover_artifacts` with an exact release root, a configured candidate or QC directory or descendant, a job directory, or an exact mapped Asset ID. Use the returned path and hash to inspect or stage the file. [Discovery scopes, limits, and fixture calls](docs/mcp-guides/discover_artifacts.md)
 
 ### Inspect a bound file
 
@@ -294,7 +294,7 @@ Before setting up a deployed endpoint, confirm the HTTPS URL and the operator's 
 
 ### Run fresh-client acceptance
 
-With a configured endpoint, start with `get_context({})` to discover the exact binding, advertised tools and workflows, and validation entry. For protected edits, send `guides["character-protected-edit"].call` from that response to load the canonical workflow, then fetch its named references as needed. Fetch the in-client runbook using the returned `guide_calls.acceptance`, or open the [acceptance runbook](docs/mcp-guides/acceptance.md). The runbook gives the endpoint switches, copyable MCP calls, readback checks, and owner approval and resume steps.
+With a configured endpoint, start with `get_context({})` to discover the exact binding, advertised tools and workflows, and validation entry. For protected edits, send `guide_calls["character-protected-edit"]` from that response to load the canonical workflow, then fetch its named references as needed. Fetch the in-client runbook using the returned `guide_calls.acceptance`, or open the [acceptance runbook](docs/mcp-guides/acceptance.md). The runbook gives the endpoint switches, copyable MCP calls, readback checks, and owner approval and resume steps.
 
 ### Verify the workflow
 

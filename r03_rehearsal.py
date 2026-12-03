@@ -673,8 +673,7 @@ def https_continuation(client, options, report, evidence):
     mcp = reconnect()
     context = mcp.call("get_context", phase="discover")
     ids = {"project_id": f"r03-{options.run_id}", "job_id": f"job-{options.run_id}"}
-    require(context["environment"] == "validation" and
-            context["binding"] == ids | {"environment": "validation"},
+    require(context["binding"] == ids | {"environment": "validation"},
             "The endpoint is not bound to the exact disposable r03 run.")
     fixture = mcp.call("get_fixture_manifest", phase="discover")
     require(fixture["fixture_mode"] == "r03" and fixture["run_id"] == options.run_id and

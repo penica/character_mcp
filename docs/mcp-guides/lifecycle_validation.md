@@ -25,7 +25,7 @@ Report each outcome as PASS, FAIL, BLOCKED or NOT RUN, with pins and blockers.
 ## Discover, stage and present
 
 1. On the run endpoint send the returned `get_context({"detail":"compact"})`
-   and its `first_call`. Use `get_context({})` and `tools/list` for full tool
+   and its `first_call`. Use `get_context({"detail":"full"})` and `tools/list` for full tool
    exposure, capabilities and exact grants. Call `get_fixture_manifest({})`.
    Confirm `fixture_mode == "lifecycle"`, the matching run ID, validation
    environment and the same project and job IDs in the fixture's `stage`.

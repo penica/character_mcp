@@ -533,7 +533,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(set(tools), ROOT_TOOLS)
                 tool = tools["analyze_image_region"]
                 Draft202012Validator.check_schema(tool.input_schema)
-                context = (await session.call_tool("get_context", {})).structured_content
+                context = (await session.call_tool("get_context", {"detail": "full"})).structured_content
                 self.assertEqual(context["path_bases"][tool.name], "job_root")
                 self.assertEqual(context["capabilities"]["region_analysis"]["limits"]["components"], 256)
                 guide = await session.call_tool("get_tool_guide", {"tool_name": tool.name})
@@ -1645,7 +1645,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_version_and_validation_endpoint(self):
         endpoint = "https://validation.example/character-validation/mcp"
         async with self.session("--server-version", "fixture-build", "--validation-url", endpoint) as session:
-            result = await session.call_tool("get_context", {})
+            result = await session.call_tool("get_context", {"detail": "full"})
             self.assertFalse(result.is_error, result)
             self.assertEqual(result.structured_content["server_version"], "fixture-build")
             self.assertEqual(result.structured_content["validation"], {
@@ -1821,11 +1821,10 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             for path in SKILL_FILES:
                 selector = SKILL_NAME if path == "SKILL.md" else f"{SKILL_NAME}/{path}"
                 with self.subTest(selector=selector):
-                    call = context["guides"][selector]["call"]
+                    call = context["guide_calls"][selector]
                     self.assertEqual(call, {
                         "name": "get_tool_guide", "arguments": {"tool_name": selector},
                     })
-                    self.assertEqual(call, context["guide_calls"][selector])
                     result = await session.call_tool(call["name"], call["arguments"])
                     expected = (canonical / path).read_bytes().decode("utf-8")
                     self.assertFalse(result.is_error)
@@ -1898,7 +1897,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 async def discover(scope, **args):
                     return await call("discover_artifacts", scope=scope, **args)
 
-                context = await call("get_context")
+                context = await call("get_context", detail="full")
                 self.assertEqual(set(context["tools"]), set(tools))
                 self.assertEqual(context["binding"]["job_id"], config["job_id"])
                 self.assertEqual(context["job_retention"]["policy"], "operator_managed")
@@ -1963,7 +1962,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual({p: p.read_bytes() for p in root.rglob("*") if p.is_file()}, before)
 
         async with self.session() as session:
-            context = (await session.call_tool("get_context", {})).structured_content
+            context = (await session.call_tool("get_context", {"detail": "full"})).structured_content
             self.assertEqual(set(context["tools"]), DISCOVERY_TOOLS)
             self.assertFalse(context["capabilities"]["discovery"]["available"])
             self.assertTrue(context["job_retention"]["reason"])
@@ -2419,20 +2418,21 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(bool(result.is_error), error, result)
                         return result
 
-                    context = values["C"] = (await call(**run["first_call"])).structured_content
-                    self.assertEqual(context["environment"], "validation")
+                    context = (await call(**run["first_call"])).structured_content
+                    self.assertEqual(context["binding"]["environment"], "validation")
                     self.assertEqual(context["server_version"], "pilot-test")
                     self.assertEqual(set(context["tools"]), set(schemas))
                     for selector in ("get_fixture_manifest", "inspect_file", "protected_edit", "export_job_results"):
-                        result = await call(**context["guides"][selector]["call"])
+                        result = await call(**context["guide_calls"][selector])
                         self.assertEqual(result.structured_content["status"], "available")
-                    self.assertEqual(context["capabilities"]["record"]["tool"], "record_edit")
+                    full = values["C"] = (await call("get_context", {"detail": "full"})).structured_content
+                    self.assertEqual(full["capabilities"]["record"]["tool"], "record_edit")
                     self.assertEqual(context["path_bases"]["publish_approved_set.with_project_id"], "project_root")
                     fixture = values["F"] = (await call("get_fixture_manifest", {})).structured_content
                     self.assertEqual(fixture["run_id"], run["run_id"])
                     output = await self.check_travel_kit_pilot(call, values, examples)
                 folder = Path(directory) / run["run_id"]
-                await self.check_travel_kit_lifecycle(folder, context["project_id"], fixture, output)
+                await self.check_travel_kit_lifecycle(folder, context["binding"]["project_id"], fixture, output)
 
     async def check_travel_kit_pilot(self, call, values, examples):
         fixture = values["F"]
@@ -2792,7 +2792,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     await inspect(external["candidate"])
                     await absent(destination)
 
-                    review = {"project_id": context["project_id"], **external["review"]}
+                    review = {"project_id": context["binding"]["project_id"], **external["review"]}
                     plan = await call("prepare_approval_set", review)
                     self.assertEqual(plan["state"], "planned")
                     seal = await call("prepare_approval_set", plan["write_arguments"])
@@ -4059,8 +4059,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     prepare, publish, "plan_publication_intent", "record_project_owner_decision",
                     "govern_project", "validate_project", "record_edit", "inspect_file",
                 } <= tools)
-                full = await call(session, "get_context", {})
-                compact = await call(session, "get_context", {"detail": "compact"})
+                full = await call(session, "get_context", {"detail": "full"})
+                compact = await call(session, "get_context", {})
                 self.assertEqual(full["binding"], compact["binding"])
                 guide_call = compact["first_call"]
                 await call(session, guide_call["name"], guide_call["arguments"])

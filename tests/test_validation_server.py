@@ -236,15 +236,17 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             call = partial(self.call, client, path, headers)
             first = run["first_call"]
             compact = await call(first["name"], first["arguments"])
-            full = await call("get_context")
+            full = await call("get_context", {"detail": "full"})
             self.assertEqual(full["binding"], compact["binding"])
             self.assertEqual(full["binding"]["environment"], "validation")
             self.assertEqual(compact["path_bases"]["prepare_approval_set"], "job_root")
             self.assertEqual(compact["path_bases"]["prepare_approval_set.with_project_id"], "project_root")
             self.assertEqual(compact["generation_workflows"], {})
-            for selector in ("lifecycle_validation", "get_fixture_manifest", "inspect_fixture_file"):
-                guide = full["guide_calls"][selector]
-                self.assertEqual((await call(guide["name"], guide["arguments"]))["status"], "available")
+            self.assertIn("lifecycle_validation", compact["guide_calls"])
+            self.assertEqual(compact["guide_calls"], full["guide_calls"])
+            for selector, guide in compact["guide_calls"].items():
+                result = await call(guide["name"], guide["arguments"])
+                self.assertEqual(result["status"], "available", selector)
             self.assertEqual(compact["first_call"], full["guide_calls"]["lifecycle_validation"])
             fixture = await call("get_fixture_manifest")
             self.assertEqual(fixture["fixture_mode"], "lifecycle")
@@ -467,9 +469,9 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
     async def test_compact_discovery_routes_a_fresh_client(self):
         async with self.transport(comfy_url="http://127.0.0.1:1") as client:
             run, path, headers = await self.open_run(client)
-            legacy = await self.call(client, path, headers, "get_context")
-            self.assertEqual(await self.call(client, path, headers, "get_context", {"detail": "full"}), legacy)
-            compact = await self.call(client, path, headers, "get_context", {"detail": "compact"})
+            legacy = await self.call(client, path, headers, "get_context", {"detail": "full"})
+            compact = await self.call(client, path, headers, "get_context")
+            self.assertEqual(await self.call(client, path, headers, "get_context", {"detail": "compact"}), compact)
             self.assertEqual(compact["binding"], legacy["binding"])
             inventory = await self.rpc(client, path, headers, "tools/list")
             names = {tool["name"] for tool in inventory["tools"]}
@@ -484,10 +486,12 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(compact["path_bases"]["stage_project_inputs.destination"], "job_root")
             self.assertEqual(compact["path_bases"]["publish_approved_set"], "project_root")
             self.assertEqual(compact["generation_workflows"], {"solid_color": "connectivity_probe"})
-            for field in ("guides", "guide_calls", "capabilities", "authorized_destinations"):
+            for field in ("guides", "capabilities", "authorized_destinations", "policies"):
                 self.assertNotIn(field, compact)
                 self.assertIn(field, legacy)
 
+            self.assertEqual(compact["guide_calls"], legacy["guide_calls"])
+            self.assertEqual(set(compact["tools"]), names)
             guide_call = compact["first_call"]
             self.assertEqual(guide_call, legacy["guide_calls"]["character-protected-edit"])
             guide = await self.call(client, path, headers, guide_call["name"], guide_call["arguments"])
@@ -530,7 +534,7 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
                 return await self.call(client, path, headers, name, arguments, **options)
 
             context = await call("get_context")
-            self.assertEqual(context["validation"]["url"], origin + bootstrap_path)
+            self.assertEqual(context["validation"]["connection"]["url"], origin + bootstrap_path)
             guide_call = context["guide_calls"]["r02_validation"]
             guide = await call(guide_call["name"], guide_call["arguments"])
             self.assertEqual(guide["status"], "available")
@@ -711,7 +715,9 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manifest["run_id"], run["run_id"])
             context = await call("get_context")
             self.assertNotIn("r02_validation", context["guide_calls"])
-            self.assertIsNone(context["path_bases"]["publish_approved_set.with_project_id"])
+            guide = context["guide_calls"]["r03_validation"]
+            self.assertEqual((await call(guide["name"], guide["arguments"]))["status"], "available")
+            self.assertNotIn("publish_approved_set.with_project_id", context["path_bases"])
             oracle, inputs, calls = (manifest[key] for key in ("oracle", "inputs", "calls"))
             pin = calls["inspect_oracle"]
             readback = await call("inspect_file", pin)
@@ -858,7 +864,7 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(run["run_id"], other["run_id"])
             self.assertEqual(run["first_call"]["name"], "get_context")
             context = await self.call(client, path, headers, "get_context")
-            self.assertEqual(context["environment"], "validation")
+            self.assertEqual(context["binding"]["environment"], "validation")
             manifest = await self.call(client, path, headers, "get_fixture_manifest")
             self.assertEqual(manifest["run_id"], run["run_id"])
             tools = await self.rpc(client, path, headers, "tools/list")

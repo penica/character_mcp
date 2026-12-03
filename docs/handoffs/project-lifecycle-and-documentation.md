@@ -307,8 +307,8 @@ Streamable HTTP connection, initialize it, and call
 `get_context({"detail":"compact"})`. Compare the binding with the assignment.
 Send the returned `first_call` on that connection to load the
 `character-protected-edit` guide. Use the enabled operations and path bases to
-select the workflow. For exact grants or an older endpoint, call
-`get_context({})`. [Discovery contract](../mcp-guides/get_context.md)
+select the workflow. For exact grants, call
+`get_context({"detail":"full"})`. [Discovery contract](../mcp-guides/get_context.md)
 
 For disposable acceptance, initialize a separate Streamable HTTP connection
 at the advertised `validation.connection.url` and send `validation.call`

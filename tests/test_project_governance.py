@@ -282,7 +282,7 @@ class GovernanceHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(set(tools) - baseline, {"govern_project"})
                 schema = tools["govern_project"].input_schema["properties"]["operation"]
                 self.assertEqual(set(schema["discriminator"]["mapping"]), set(calls) | governance.NEW_OPERATIONS)
-                context = (await session.call_tool("get_context", {})).structured_content
+                context = (await session.call_tool("get_context", {"detail": "full"})).structured_content
                 self.assertTrue(context["capabilities"]["governance"]["available"])
                 guide = (await session.call_tool("get_tool_guide", {"tool_name": "govern_project"})).structured_content
                 self.assertEqual(guide["status"], "available")

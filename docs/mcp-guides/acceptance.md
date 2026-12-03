@@ -4,13 +4,13 @@ Use a fresh Streamable HTTP client session and the operator's production MCP URL
 
 ## 1. Discover and open a disposable run
 
-Call `get_context` with `{}` on production. Save its structured result as `P`. Record `server_version`, `contract_version`, `environment`, `project_id`, `job_id`, `path_bases`, `authorized_destinations`, `generation_workflows`, and `tools`. Compare the inventory with MCP `tools/list`, including pagination if needed. Fetch this guide using `P.guide_calls.acceptance` (the `get_tool_guide` call with `{"tool_name":"acceptance"}`). Fetch individual guides with the corresponding entries in `guide_calls`. Use the live input schema for any client-side validation.
+Call `get_context` with `{}` on production. Save its structured result as `P`. Record `server_version`, `contract_version`, `binding`, `path_bases`, `generation_workflows`, and `tools`. Record `authorized_destinations` from `get_context({"detail":"full"})`. Compare the inventory with MCP `tools/list`, including pagination if needed. Fetch this guide using `P.guide_calls.acceptance` (the `get_tool_guide` call with `{"tool_name":"acceptance"}`). Fetch individual guides with the corresponding entries in `guide_calls`. Use the live input schema for any client-side validation.
 
-1. Save the original production URL. Open a new MCP connection at `P.validation.url` and initialize. Call the exact `name` with the exact `arguments` from `P.validation.call`. If either field is null, mark disposable acceptance BLOCKED and stop. If bootstrap allocation fails, retain the error and ask the operator to check the validation service or run capacity.
-2. Save the allocation response as `Run`. Switch the client again, to `Run.endpoint`. Initialize a new session and issue `Run.first_call` exactly. Save the result as `C`. Confirm `environment: "validation"`, non-null project/job IDs, and that lifecycle paths for `prepare_approval_set` and `publish_approved_set` are project-relative on this endpoint. Compare `C.tools` with `tools/list`. Stop with BLOCKED if these prerequisites are absent.
+1. Save the original production URL. Open a new MCP connection at `P.validation.connection.url` and initialize. Call the exact `name` with the exact `arguments` from `P.validation.call`. If either field is null, mark disposable acceptance BLOCKED and stop. If bootstrap allocation fails, retain the error and ask the operator to check the validation service or run capacity.
+2. Save the allocation response as `Run`. Switch the client again, to `Run.endpoint`. Initialize a new session and issue `Run.first_call` exactly. Save the result as `C`. Confirm `binding.environment` is `"validation"`, non-null project/job IDs, and that lifecycle paths for `prepare_approval_set` and `publish_approved_set` are project-relative on this endpoint. Compare `C.tools` with `tools/list`. Stop with BLOCKED if these prerequisites are absent.
 3. On the run endpoint call `get_fixture_manifest` with `{}` and save the result as `F`. Match `F.run_id` to `Run.run_id`. Record `C.server_version`, `C.contract_version`, the inventory and the exact first call.
 
-Each JSON block below is the argument object for the named tool. Replace a full quoted token like `"@C.job_id"` with the actual prior response value, preserving its JSON type. Indices start at zero. Named lookups are defined where used. A call written as a field or object name means send that entire object as the arguments. Names such as `P` and `F` refer to MCP `structuredContent` (Python SDK `structured_content`). Text blocks may duplicate structured results or carry messages. Display PNGs from `content[]` entries of `type: "image"` and `mimeType: "image/png"`. Keep emitted preview dimensions, saved file hashes and decoded pixel hashes as separate evidence.
+Each JSON block below is the argument object for the named tool. Replace a full quoted token like `"@C.binding.job_id"` with the actual prior response value, preserving its JSON type. Indices start at zero. Named lookups are defined where used. A call written as a field or object name means send that entire object as the arguments. Names such as `P` and `F` refer to MCP `structuredContent` (Python SDK `structured_content`). Text blocks may duplicate structured results or carry messages. Display PNGs from `content[]` entries of `type: "image"` and `mimeType: "image/png"`. Keep emitted preview dimensions, saved file hashes and decoded pixel hashes as separate evidence.
 
 Project ID, job ID, run ID and endpoint come from the server. Task IDs and UUIDs in this guide are caller-chosen and scoped to a fresh run. Keep each UUID for one intent and all retries. Member IDs are case-sensitive and come from the fixture's release/selection contract. Use file pins and relative paths exactly as returned, including case and spaces.
 
@@ -42,7 +42,7 @@ Unless an expected negative is under test, stop the dependent path on `isError`,
 Call `prepare_candidates`.
 
 ```json
-{"project_id":"@C.project_id","release_root":"@F.lifecycle.release.release_root","candidates_root":"@F.lifecycle.release.candidates_root","archive_names":["old_v.1.1-r03.png"]}
+{"project_id":"@C.binding.project_id","release_root":"@F.lifecycle.release.release_root","candidates_root":"@F.lifecycle.release.candidates_root","archive_names":["old_v.1.1-r03.png"]}
 ```
 
 Expect `status: "planned"`, prior manifest pin matching the fixture, `candidate_version: "v1.2"`, two seeds and three archived files including the JSON and AppleDouble sidecars. Save and send `write_arguments` to the same tool. If it returns `resume_required`, send that response's `write_arguments`. Save the completed response as `Prep`. Require `verification: "verified"`, `verified_manifest: true`, two verified seeds and three verified archive entries. Inspect `Prep.archive_index_path` and compare `Prep.archive_index_sha256`; match its timestamp and rows to the receipt. Inspect every `Prep.files[].archived_path` against its `source_sha256` and confirm the old candidate and sidecar source paths are absent. For the AppleDouble row, call `inspect_file` with `root: "project"`, the exact returned path, `expected_sha256` set to the row's `source_sha256`, and `preview: false`. Expect `file_type: "archive_sidecar"`, matching byte count and SHA-256, and no content preview. The same readback applies to an indexed XMP row. Independently reopen seeds, active manifest, members, previous overview and untouched entries. Match the bytes to the starting pins or returned seed pins.
@@ -51,7 +51,7 @@ Name the row in `Prep.seeds[]` whose `source_path` equals `F.lifecycle.release.m
 
 ```json
 {
-  "project_id":"@C.project_id","job_id":"@C.job_id",
+  "project_id":"@C.binding.project_id","job_id":"@C.binding.job_id",
   "inputs":[
     {"role":"prepared-seed","project_path":"@Seed.seed_path","expected_sha256":"@Seed.sha256"},
     {"role":"reference-a","project_path":"@F.references[0].path","expected_sha256":"@F.references[0].sha256"},
@@ -237,7 +237,7 @@ Call `export_job_results` on the same validation endpoint.
 
 ```json
 {
-  "project_id":"@C.project_id","job_id":"@C.job_id","preview_role":"comparison",
+  "project_id":"@C.binding.project_id","job_id":"@C.binding.job_id","preview_role":"comparison",
   "outputs":[
     {"role":"candidate","job_path":"@Edit.output_path","expected_sha256":"@Edit.output_sha256","destination":"@F.lifecycle.mixed_review.selection[0].source_path"},
     {"role":"comparison","job_path":"@Review.artifacts.comparison.path","expected_sha256":"@Comparison.sha256","destination":"QC/front-v1.2-r01-comparison.png"},
@@ -281,7 +281,7 @@ For the stale-source negative in step 6, save a staging plan for the prior front
 
 ```json
 {
-  "project_id":"@C.project_id","job_id":"@C.job_id","execution":"plan",
+  "project_id":"@C.binding.project_id","job_id":"@C.binding.job_id","execution":"plan",
   "inputs":[{"role":"retiring-front-probe","project_path":"@F.lifecycle.release.members[0].path","expected_sha256":"@F.lifecycle.release.members[0].sha256"}]
 }
 ```
@@ -319,7 +319,7 @@ Inspect the manifest, all three members, old candidate, sidecars and untouched e
 
 ```json
 {
-  "project_id":"@C.project_id","release_root":"@F.lifecycle.prop_release.release_root",
+  "project_id":"@C.binding.project_id","release_root":"@F.lifecycle.prop_release.release_root",
   "candidates_root":"@F.lifecycle.prop_release.candidates_root","archive_names":["old_v.1.1-r03.png"]
 }
 ```
@@ -351,7 +351,7 @@ Call `export_job_results` with the following plan and save its exact `write_argu
 
 ```json
 {
-  "project_id":"@C.project_id","job_id":"@C.job_id",
+  "project_id":"@C.binding.project_id","job_id":"@C.binding.job_id",
   "outputs":[
     {"role":"probe-first","job_path":"@Review.artifacts.evidence_path","expected_sha256":"@Report.sha256","destination":"QC/preflight-first.json"},
     {"role":"probe-last","job_path":"@Edit.output_path","expected_sha256":"@Edit.output_sha256","destination":"QC/preflight-last.png"}
@@ -363,7 +363,7 @@ Call the same tool with this independent plan, then execute that plan's returned
 
 ```json
 {
-  "project_id":"@C.project_id","job_id":"@C.job_id",
+  "project_id":"@C.binding.project_id","job_id":"@C.binding.job_id",
   "outputs":[{"role":"probe-last","job_path":"@Review.artifacts.comparison.path","expected_sha256":"@Comparison.sha256","destination":"QC/preflight-last.png"}]
 }
 ```
@@ -376,7 +376,7 @@ Run the repository suite with the existing environment's Python, `python -m unit
 
 ## 7. Switch back to production for the Daisy plan
 
-After disposable acceptance, switch back to the original production endpoint and initialize a fresh session. Call `get_context({})` again; confirm `environment: "production"` and use the exact returned IDs. Use the operator's prior pinned staging request for the three Daisy inputs, in order (Body v1.2 Back candidate, approved rear Face v1.2, approved Hair v1.1). Preserve every original exact path or Asset MCP ID and SHA-256. Set `execution: "plan"` and replace only the binding with the discovered IDs. If the prior pinned request is unavailable, record BLOCKED and request it from the operator. Record the plan and any drift by role, path and pin. Leave any returned `write_arguments` unexecuted.
+After disposable acceptance, switch back to the original production endpoint and initialize a fresh session. Call `get_context({})` again; confirm `binding.environment` is `"production"` and use the exact returned IDs. Use the operator's prior pinned staging request for the three Daisy inputs, in order (Body v1.2 Back candidate, approved rear Face v1.2, approved Hair v1.1). Preserve every original exact path or Asset MCP ID and SHA-256. Set `execution: "plan"` and replace only the binding with the discovered IDs. If the prior pinned request is unavailable, record BLOCKED and request it from the operator. Record the plan and any drift by role, path and pin. Leave any returned `write_arguments` unexecuted.
 
 ## Evidence matrix for handoff
 
