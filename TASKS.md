@@ -211,6 +211,19 @@ synthetic HTTPS acceptance remain pending.
   - Reproduced the Pydantic error on Python 3.11.18 and switched discovery and its nested policy types to `typing_extensions`. Ruff, eight focused tests, and CLI Streamable HTTP discovery passed locally. The coordinator will publish the integration and verify the hosted Python 3.11 suite.
   - The full local Python 3.11.18 suite passed with 208 tests successful and the pinned Skills SDK test skipped.
 
+## Daisy Back r03 follow-up
+
+[Issue #53](https://github.com/penica/character_mcp/issues/53) · [Evidence and implementation gates](docs/handoffs/daisy-back-r03-tooling.md).
+
+- `[]` P0 Recoverable previews. See gate 1 in the linked plan.
+- `[]` P0 Full-image tiled analysis. See gate 2 in the linked plan.
+- `[]` P1 Compact editable masks. See gate 3 in the linked plan.
+- `[]` P1 Strand and opacity diagnostics. See gate 4 in the linked plan.
+- `[]` P1 Portable evidence recovery. See gate 5 in the linked plan.
+- `[]` P1 Scoped governance. See gate 6 in the linked plan.
+- `[]` P1 Workflow resumption. See gate 7 in the linked plan.
+- `[]` P1 Real-size HTTPS acceptance. See gate 8 in the linked plan.
+
 ## Task Log
 
 - `[x]` Bind publication approval to exact destinations and support project filename policy. [Issue #43](https://github.com/penica/character_mcp/issues/43)
