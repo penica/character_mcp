@@ -58,3 +58,31 @@ reused modules, exact changed files, tools and guides, fixtures and tests,
 production-style isolation, compatibility, remaining limits, and a fresh-client
 procedure. Record deployed build/contract and distinguish developer tests,
 deployed smoke tests and independent acceptance.
+
+## Independent fresh-client usability findings
+
+The deployed 22-tool `tools/list` definitions measured 118,604 compact JSON
+bytes and `get_context` measured 15,423 bytes. The two guide maps together
+accounted for 6,985 bytes. The raw input schemas already use local
+`$ref` entries: 29 in `record_edit`, 27 in `select_native_feature` and 15
+in `build_edit_mask`. The geometry duplication and proposed savings need to
+be measured separately in the actual rendered client declarations.
+
+- In gates 1–3, return a common additive continuation block on new lifecycle
+  writes. Standardize operation identity, operation state, durable receipt
+  and exact retry/recovery call while preserving each tool's existing
+  status fields. Prove a fresh client can replay the returned call.
+- In gate 6, add an opt-in compact context with binding, relevant path bases,
+  enabled operations, one guide entry point, and the next call. Preserve
+  existing `get_context({})` fields and defaults. Put full explanations in
+  the MCP guides, with brief predecessor/next-step cues in descriptions
+  where chaining is necessary.
+- Label `solid_color` as a connectivity probe. Explicitly identify validation
+  bootstrap as a separate connection. The production context advertised the
+  bootstrap and a read-only HTTPS call verified its two tools,
+  `get_context` and `open_validation_run`. Availability from a different
+  client's network must be checked on that client.
+- Follow up with a measured schema experiment for one geometry tool before
+  broad schema changes. Compare compact wire bytes and target-client
+  declarations and calls. Preserve supported numeric coordinates, semantic
+  constraints, tool names, and skill names.

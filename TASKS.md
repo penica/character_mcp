@@ -290,6 +290,8 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[]` P0 Repository and release validation through MCP. See gate 4.
 - `[]` P1 Deterministic visual review and multi-member export provenance. See gate 5.
 - `[]` P1 Fresh-client discovery, lifecycle acceptance and implementation report. See gate 6.
+  - Independent fresh-client findings add compact context, exact continuation calls and clearer validation routing to this gate. Preserve the existing default discovery response.
+- `[]` P2 Measure compact geometry schema delivery in the target client. See the independent findings in the linked handover. Record raw and rendered size, round-trip numeric geometry, and compatibility before wider changes.
 
 ## Task Log
 
