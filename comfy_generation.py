@@ -12,14 +12,15 @@ from pathlib import Path
 import re
 import stat
 from tempfile import NamedTemporaryFile
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote, urlencode, urlsplit
 from uuid import UUID, uuid4
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from PIL import Image
-from pydantic import StrictInt
+from pydantic import Field, StrictInt
+from typing_extensions import NotRequired, TypedDict
 
 from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX_PIXELS, load_png
 
@@ -27,6 +28,57 @@ HTTP_TIMEOUT = 5
 JSON_LIMIT = 1024 * 1024
 PNG_LIMIT = 2 * 1024 * 1024
 QWEN_ROLES = ("target_canvas", "primary_reference", "secondary_reference")
+
+
+class SolidSettings(TypedDict):
+    workflow_id: Literal["solid_color"]
+    width: int
+    height: int
+    color: str
+
+
+class QwenSettings(TypedDict):
+    workflow_id: Literal["qwen_reference"]
+    target_path: str
+    reference_paths: tuple[str, str]
+    prompt: str
+    seed: int
+    steps: int
+
+
+class GenerationFile(TypedDict):
+    path: str
+    sha256: str
+
+
+class GenerationInput(GenerationFile):
+    slot: int
+    role: Literal["target_canvas", "primary_reference", "secondary_reference"]
+    upload_name: NotRequired[str]
+
+
+class GraphNode(TypedDict):
+    class_type: str
+    inputs: dict[str, str | int | float | tuple[str, int]]
+
+
+class GenerationResult(TypedDict):
+    status: Literal[
+        "unknown", "unavailable", "busy", "uploading", "upload_error", "ambiguous",
+        "submitted", "failed", "output_error", "completed",
+    ]
+    submission_key: str
+    recovery: NotRequired[str]
+    error: NotRequired[str]
+    running: NotRequired[int]
+    pending: NotRequired[int]
+    settings: NotRequired[SolidSettings | QwenSettings]
+    seed: NotRequired[int | None]
+    inputs: NotRequired[list[GenerationInput]]
+    prompt_id: NotRequired[str | None]
+    record_path: NotRequired[str]
+    graph: NotRequired[dict[str, GraphNode]]
+    outputs: NotRequired[list[GenerationFile]]
 
 
 class ComfyResponseError(ValueError):
@@ -378,17 +430,19 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False):
     @mcp.tool()
     def comfy_generate(
         action: Literal["submit", "status"],
-        submission_key: str,
+        submission_key: Annotated[str, Field(description="Caller-generated UUID. Reuse for retries and status.")],
         workflow_id: workflow_choices = "solid_color",
         width: int | None = None,
         height: int | None = None,
         color: str | None = None,
         target_path: str | None = None,
-        reference_paths: list[str] | None = None,
+        reference_paths: Annotated[
+            list[str] | None, Field(description="Qwen references in primary, secondary order.")
+        ] = None,
         prompt: str | None = None,
         seed: StrictInt | None = None,
         steps: StrictInt | None = None,
-    ) -> CallToolResult:
+    ) -> Annotated[CallToolResult, GenerationResult]:
         """Submit solid_color (default 64×64 black) or, if enabled, qwen_reference. Poll by key.
 
         For qwen_reference, supply the target canvas, ordered primary and secondary PNG references,

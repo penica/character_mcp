@@ -5,11 +5,12 @@ import re
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from PIL import Image, ImageChops, PngImagePlugin, __version__ as PILLOW_VERSION
-from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr
+from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import canonical_json, plan_sha256, publish_packet, read_pinned
 from comfy_generation import ComfyHTTP, ComfyResponseError
@@ -190,6 +191,21 @@ def check_live_history(client, prompt_id, graph_hash):
     return {"status": "found", "graph_match": live_hash == graph_hash, "graph_sha256": live_hash}
 
 
+class ReplayResult(TypedDict):
+    tool: Literal["artifact_verify_replay"]
+    schema_version: Literal["1.0"]
+    task_id: str
+    check_kind: Literal["offline_fixture", "live_receipt"]
+    status: Literal["verified", "written", "blocked"]
+    plan_sha256: str
+    inputs: dict[str, dict[str, str]]
+    artifacts: dict[str, str]
+    metrics: dict[str, object]
+    warnings: list[str]
+    blockers: list[str]
+    live_history: NotRequired[dict[str, object]]
+
+
 def register_verify_replay(mcp, root, comfy_url=None):
     """Register replay and receipt verification at an operator-provided job root."""
     root = Path(root)
@@ -198,7 +214,9 @@ def register_verify_replay(mcp, root, comfy_url=None):
     @mcp.tool(structured_output=True)
     def artifact_verify_replay(
         task_id: StrictStr,
-        check_kind: Literal["offline_fixture", "live_receipt"],
+        check_kind: Annotated[Literal["offline_fixture", "live_receipt"], Field(
+            description="Offline needs recipe_id and four image refs. Receipt mode needs receipt_ref and expected_prompt_id."
+        )],
         schema_version: Literal["1.0"] = "1.0",
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: StrictStr | None = None,
@@ -214,8 +232,12 @@ def register_verify_replay(mcp, root, comfy_url=None):
         receipt_ref: FileRef | None = None,
         expected_prompt_id: StrictStr | None = None,
         check_history: StrictBool = False,
-    ) -> dict[str, object]:
-        """Replay a pinned masked RGB commit or verify a completed ComfyUI receipt."""
+    ) -> ReplayResult:
+        """Check pinned job-root files using offline_fixture or live_receipt.
+
+        Offline replay compares exact RGB PNG bytes and decoded pixels. Receipt mode
+        checks an existing completed ComfyUI record with optional history lookup.
+        Write seals evidence using the reviewed digest. See the artifact_verify_replay guide."""
         result = {
             "tool": TOOL, "schema_version": schema_version, "task_id": task_id, "check_kind": check_kind,
             "status": "blocked", "plan_sha256": None, "inputs": {}, "artifacts": {},

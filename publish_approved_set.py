@@ -9,10 +9,11 @@ from contextlib import contextmanager, nullcontext
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import NotRequired, TypedDict
 
 from approval_set import (
     APPROVED,
@@ -733,6 +734,23 @@ def _write(root, release_fd, release, spec, active, transaction):
         return _complete(root, release_fd, control, transaction, intent, active, files)
 
 
+class PublicationResult(TypedDict):
+    state: Literal["planned", "completed"]
+    plan_sha256: str
+    write_arguments: dict[str, Any]
+    manifest_path: str
+    previous_manifest_sha256: str | None
+    new_manifest_sha256: str
+    members: list[dict[str, Any]]
+    derived_files: list[dict[str, Any]]
+    archive: dict[str, Any] | None
+    review_packet: dict[str, str]
+    owner_approval: dict[str, Any]
+    verification: dict[str, bool | None] | None
+    project_record_updates: list[str]
+    receipt_path: NotRequired[str]
+
+
 def register_publish_approved_set(mcp, root: Path):
     @mcp.tool()
     def publish_approved_set(
@@ -740,15 +758,21 @@ def register_publish_approved_set(mcp, root: Path):
         review_manifest_path: str,
         review_manifest_sha256: str,
         release_version: str,
-        publication_kind: Literal["first", "supersession"],
+        publication_kind: Annotated[Literal["first", "supersession"], Field(
+            description="First requires an absent active manifest. Supersession requires the current manifest SHA-256."
+        )],
         owner_approval: OwnerApproval,
         expected_current_manifest_sha256: str | None = None,
         derived_files: list[DerivedFile] | None = None,
         prior_derived_pins: list[PriorDerivedPin] | None = None,
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: str | None = None,
-    ) -> dict[str, Any]:
-        """Plan or publish a pinned owner-reviewed set. Use the exact returned write_arguments.
+    ) -> PublicationResult:
+        """Plan first publication or supersession under this tool's job root.
+
+        Supply a sealed review manifest pin and actual owner approval for its digest,
+        version and scope. Supersession also requires the active manifest pin.
+        Use exact write_arguments to publish or retry.
 
         Caller-attested evidence records the caller's account of an owner instruction.
         A write retries the same durable transaction and commits by switching SET_MANIFEST.json.

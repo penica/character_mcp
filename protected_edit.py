@@ -17,6 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageChops, ImageMath
 from pydantic import Field
+from typing_extensions import NotRequired, TypedDict
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 8_000_000
@@ -28,6 +29,54 @@ class ExpectedJobError(ValueError):
 
 class ActionableToolError(ToolError, ValueError):
     """Expose expected failures through MCP and preserve direct-call compatibility."""
+
+
+class EditInputHashes(TypedDict):
+    base: str
+    mask: str
+    exclusions: NotRequired[str]
+    donor: NotRequired[str]
+    opacity: NotRequired[str]
+    donor_feature: NotRequired[str]
+
+
+class CoverageRegion(TypedDict):
+    pixels: int
+    bbox: tuple[int, int, int, int] | None
+
+
+class UnavailableCoverage(TypedDict):
+    threshold: int
+    available: Literal[False]
+    reason: Literal["opaque_donor_requires_feature_mask"]
+
+
+class MeasuredCoverage(TypedDict):
+    threshold: int
+    available: Literal[True]
+    meaningful_pixels: int
+    outside_permission: CoverageRegion
+    over_exclusions: CoverageRegion
+
+
+class EditOverlay(TypedDict):
+    editable: Literal["cyan"]
+    excluded: Literal["magenta"]
+    clipped_donor: NotRequired[Literal["orange"]]
+
+
+class EditResult(TypedDict):
+    review_id: str
+    input_sha256: EditInputHashes
+    color: str | None
+
+    status: Literal["awaiting_review", "verified"]
+    overlay: NotRequired[EditOverlay]
+    donor_coverage: NotRequired[MeasuredCoverage | UnavailableCoverage]
+    confirmation: NotRequired[Literal["caller_attestation"]]
+    output_path: NotRequired[str]
+    output_sha256: NotRequired[str]
+    changed_pixels_outside: NotRequired[Literal[0]]
 
 
 def load_png(root, name, modes):
@@ -182,8 +231,14 @@ def register_protected_edit(mcp, root: Path):
         opacity_path: str | None = None,
         donor_feature_path: str | None = None,
         coverage_threshold: Annotated[int, Field(strict=True, ge=1, le=255)] = 16,
-    ) -> CallToolResult:
-        """Preview a protected PNG edit, then apply after the owner reviews the overlay."""
+    ) -> Annotated[CallToolResult, EditResult]:
+        """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
+
+        Preview returns a PNG overlay and review_id. After owner review, apply with the
+        same edit inputs, that review_id, and confirmed=true. Use alpha blending to
+        preserve base alpha and blend stored RGB samples. Apply reopens the saved PNG
+        and verifies that all channels outside effective permission are unchanged.
+        """
         if (donor_path is None) == (color is None):
             raise ActionableToolError("Supply exactly one of donor_path or color.")
         if donor_blend not in {"replace", "alpha"}:

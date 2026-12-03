@@ -1,0 +1,55 @@
+# publish_approved_set
+
+Publish an owner-reviewed set under the job root. Publication switches SET_MANIFEST.json as its commit point. Obtain the actual owner decision covering the exact review manifest digest, release version, scope and intended use before planning publication.
+
+| publication_kind | Required besides release_root, review_manifest_path, review_manifest_sha256, release_version and owner_approval | Optional or inapplicable |
+| --- | --- | --- |
+| first | No active manifest at the release root | Omit expected_current_manifest_sha256 and prior_derived_pins. |
+| supersession | expected_current_manifest_sha256 from the current active manifest | prior_derived_pins when a legacy derivative lacks a file hash. |
+
+For either kind, execution defaults to plan. Omit expected_plan_sha256 in plan. Use the exact returned write_arguments for write and retry. release_version is canonical vX.Y. review_manifest_path and review_manifest_sha256 come from the completed prepare_approval_set response for that release.
+
+owner_approval requires mode = caller_attested, review_manifest_sha256, release_version, date (ISO YYYY-MM-DD), scope, intended_use, limitations (string list), and evidence_reference. The digest and version must match the request. Record the owner's actual instruction and evidence reference. The server records the caller's attestation. It has no means to authenticate the owner decision.
+
+Optional derived_files rows require published_path, sha256, role and exactly one of review_path (relative to the sealed review packet) or project_path (relative to this tool's job root despite the field name). published_path and prior_derived_pins[].path are job-root-relative. Each prior pin row also requires sha256.
+
+## Response and handoff
+
+Read structuredContent or its JSON text counterpart. No image block is returned. MCP isError with actionable text in content reports stale or invalid approval, conflicting paths or interrupted work. Correct preflight errors and obtain a new plan if inputs change. To recover durable intent after interruption, retry its exact write_arguments.
+
+- state = planned or completed. Both have plan_sha256 and write_arguments, manifest_path, previous_manifest_sha256 (nullable), new_manifest_sha256, members, derived_files, review_packet, archive, owner_approval, verification and project_record_updates. Only completed includes receipt_path. On a completed write, use manifest_path and new_manifest_sha256 as the current active manifest pin.
+- members[] includes member_id, published_filename, release_version, sha256, size_bytes, source_candidate_path, source_candidate_revision, review_copy_path and carry_forward, with carry_forward_proof or preserved member metadata where applicable. Active member paths are relative to the release root. review_packet provides path, sha256 and selection_id. derived_files[] records the pinned sources and destinations.
+- archive is null on first publication. On supersession, archive includes release_version, archive_path, archived_manifest_path, archived_manifest_sha256 and archived_files mapping each old job-relative path to archived_path and sha256. Existing readers can consult this exact archived pin if the active manifest changes.
+- verification is null on plan. Completed writes give active_files, prior_archive (null for first publication) and retirement. project_record_updates identifies records for the caller to update separately.
+
+## First publication example
+
+After showing approval_write's sealed packet and obtaining actual approval, bind owner.first to the attestation with the fields above. This example includes the sealed overview as a derivative.
+
+~~~json
+{"tool":"publish_approved_set","save":"first_plan","arguments":{"release_root":"Release","review_manifest_path":"$approval_write.review_manifest_path","review_manifest_sha256":"$approval_write.review_manifest_sha256","release_version":"$approval_write.manifest.release_version","publication_kind":"first","owner_approval":"$owner.first","derived_files":[{"review_path":"$approval_write.manifest.overview.path","sha256":"$approval_write.manifest.overview.sha256","role":"overview","published_path":"Release/overview_v1.0.png"}]}}
+~~~
+
+~~~json
+{"tool":"publish_approved_set","save":"first_write","arguments":"$first_plan.write_arguments"}
+~~~
+
+~~~json
+{"tool":"publish_approved_set","save":"first_retry","arguments":"$first_plan.write_arguments"}
+~~~
+
+## Supersession example
+
+After showing carry_write's new packet, bind owner.supersession to a fresh actual attestation covering its digest, version and scope.
+
+~~~json
+{"tool":"publish_approved_set","save":"supersession_plan","arguments":{"release_root":"Release","review_manifest_path":"$carry_write.review_manifest_path","review_manifest_sha256":"$carry_write.review_manifest_sha256","release_version":"$carry_write.manifest.release_version","publication_kind":"supersession","owner_approval":"$owner.supersession","expected_current_manifest_sha256":"$first_write.new_manifest_sha256"}}
+~~~
+
+~~~json
+{"tool":"publish_approved_set","save":"supersession_write","arguments":"$supersession_plan.write_arguments"}
+~~~
+
+~~~json
+{"tool":"publish_approved_set","save":"supersession_retry","arguments":"$supersession_plan.write_arguments"}
+~~~

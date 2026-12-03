@@ -9,7 +9,8 @@ import re
 from typing import Any, Literal
 
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import canonical_json, plan_sha256, publish_packet, read_pinned
 from protected_edit import ActionableToolError, MAX_PIXELS
@@ -50,7 +51,7 @@ class PromptBinding(BaseModel):
 
 
 class StageSlot(PromptBinding):
-    slot: StrictInt
+    slot: StrictInt = Field(description="One-based index. Slots must be contiguous and ordered.")
     role: str
     ref: StageRef
     expected_format: Literal["PNG", "JPEG", "WEBP"]
@@ -159,6 +160,23 @@ def _record_transforms(transforms, count):
     return [records[slot] for slot in sorted(records)]
 
 
+class StagePacketResult(TypedDict):
+    schema_version: Literal["1.0"]
+    task_id: str
+    tool: Literal["artifact_stage_packet"]
+    tool_version: str
+    recipe_id: str
+    inputs: dict[str, Any]
+    artifacts: dict[str, Any]
+    metrics: dict[str, int]
+    warnings: list[str]
+    blockers: list[str]
+    plan_sha256: str
+    status: Literal["planned", "verified"]
+    packet_path: NotRequired[str]
+    receipts: NotRequired[list[dict[str, Any]]]
+
+
 def register_stage_packet(mcp, root: Path):
     @mcp.tool()
     def artifact_stage_packet(
@@ -174,8 +192,10 @@ def register_stage_packet(mcp, root: Path):
         mask_polarity: Literal["positive_permission", "inverse_engine_alpha"] | None = None,
         transforms: list[StageTransform] | None = None,
         runtime_pins: dict[str, str] | None = None,
-    ) -> dict[str, Any]:
-        """Plan or seal byte-exact ordered images, UTF-8 prompt and inert API graph.
+    ) -> StagePacketResult:
+        """Plan or seal pinned job-root images, a UTF-8 prompt and an inert API graph.
+
+        This packet never submits a job and has no inherent submission contract.
 
         Transforms are evidence only. Each record identifies a slot and may record
         crop (LTRB), scale (XY) or pad (LTRB). Runtime pins map names to version

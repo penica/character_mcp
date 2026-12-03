@@ -22,7 +22,8 @@ from PIL import Image
 import prepare_candidates as candidates
 
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
-ROOT_TOOLS = {
+DISCOVERY_TOOLS = {"get_context", "get_tool_guide"}
+ROOT_TOOLS = DISCOVERY_TOOLS | {
     "protected_edit", "align_reference", "review_images", "build_edit_mask",
     "artifact_source_packet", "artifact_stage_packet", "artifact_verify_replay",
     "prepare_candidates", "prepare_approval_set", "publish_approved_set",
@@ -81,9 +82,19 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     process.kill()
                     process.wait()
 
-    async def test_default_has_no_tools(self):
+    async def test_explicit_version_and_validation_endpoint(self):
+        endpoint = "https://validation.example/character-validation/mcp"
+        async with self.session("--server-version", "fixture-build", "--validation-url", endpoint) as session:
+            result = await session.call_tool("get_context", {})
+            self.assertFalse(result.is_error, result)
+            self.assertEqual(result.structured_content["server_version"], "fixture-build")
+            self.assertEqual(result.structured_content["validation"], {
+                "url": endpoint, "call": {"name": "open_validation_run", "arguments": {}},
+            })
+
+    async def test_default_has_discovery_tools(self):
         async with self.session() as session:
-            self.assertEqual((await session.list_tools()).tools, [])
+            self.assertEqual({tool.name for tool in (await session.list_tools()).tools}, DISCOVERY_TOOLS)
 
     async def test_alignment_review_and_comfy_status(self):
         with TemporaryDirectory() as directory:

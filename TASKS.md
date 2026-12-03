@@ -12,12 +12,16 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
+Fresh-client acceptance tracking: [Issue #25](https://github.com/penica/character_mcp/issues/25) · [PR #26](https://github.com/penica/character_mcp/pull/26).
 
 - `[o]` Implement client context discovery, guide transport and binding mismatch contract. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
+  - Discovery transport and compatible binding errors integrated. Review must add the exact nested binding, destination, workflow and guide fields required by the handover, preserving the initial field aliases for runner compatibility.
 - `[o]` Publish client contracts and executable examples for staging, packets, replay, export and lifecycle tools. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
+  - Verify typed output schemas for stage_project_inputs and prepare_candidates at the integration boundary. Add MCP-readable bootstrap, fixture and readback guides and release note.
 - `[o]` Publish typed image/generation tool contracts, mode examples and tested field handoffs. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
 - `[o]` Build isolated per-run validation service, fixture and independent readback. [Plan](docs/handoffs/fresh-client-acceptance.md#validation-service)
-- `[]` Integrate public MCP runbook, deploy reviewed revision and verify ordered acceptance. [Plan](docs/handoffs/fresh-client-acceptance.md#ordered-acceptance)
+- `[o]` Integrate public MCP runbook, deploy reviewed revision and verify ordered acceptance. [Plan](docs/handoffs/fresh-client-acceptance.md#ordered-acceptance)
+  - Produce the MCP-readable ordered runbook using the public fixture manifest, exact response references, independent pixel checks, negative expectations, two generation exercises, and owner-gated publication. Coordinator verifies the live route and writes only to the validation binding.
 
 
 Project-file workflow tracking: [Issue #24](https://github.com/penica/character_mcp/issues/24).

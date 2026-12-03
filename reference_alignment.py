@@ -4,10 +4,11 @@ from hashlib import sha256
 from math import fsum, isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from PIL import Image, ImageChops
-from pydantic import BaseModel, ConfigDict, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from typing_extensions import NotRequired, TypedDict
 
 from protected_edit import MAX_PIXELS, ActionableToolError, ExpectedJobError, load_png
@@ -15,17 +16,24 @@ from protected_edit import MAX_PIXELS, ActionableToolError, ExpectedJobError, lo
 MAX_RESIDUAL = 1.0
 
 
+PixelCenter = Annotated[tuple[float, float], Field(description="Pixel center [x, y], from the upper left.")]
+PlacementBox = Annotated[
+    tuple[StrictInt, StrictInt, StrictInt, StrictInt],
+    Field(description="Integer [left, top, right, bottom], with exclusive right and bottom edges."),
+]
+
+
 class LandmarkPair(TypedDict):
-    source: tuple[float, float]
-    target: tuple[float, float]
+    source: PixelCenter
+    target: PixelCenter
 
 
 class Placement(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    crop_box: tuple[StrictInt, StrictInt, StrictInt, StrictInt]
+    crop_box: PlacementBox
     source_canvas_size: tuple[StrictInt, StrictInt] | None = None
-    source_content_box: tuple[StrictInt, StrictInt, StrictInt, StrictInt] | None = None
+    source_content_box: PlacementBox | None = None
     opacity_path: str | None = None
 
 
@@ -34,17 +42,17 @@ class PlacementEvidence(TypedDict):
     target_canvas_size: tuple[int, int]
     source_canvas_size: tuple[int, int]
     source_content_box: tuple[int, int, int, int]
-    interpolation: str
+    interpolation: Literal["none", "bicubic"]
     opacity_sha256: str | None
     protected_edit_guidance: NotRequired[str]
 
 
 class AlignmentResult(TypedDict):
-    status: str
+    status: Literal["aligned"]
     output_path: str
     input_sha256: str
     output_sha256: str
-    transform: list[list[float]]
+    transform: tuple[tuple[float, float, float], tuple[float, float, float]]
     landmark_residuals: list[float]
     placement: NotRequired[PlacementEvidence]
 
@@ -181,8 +189,12 @@ def register_alignment(mcp, root: Path):
         source_path: str,
         target_width: int,
         target_height: int,
-        landmarks: list[LandmarkPair] | None = None,
-        placement: Placement | None = None,
+        landmarks: Annotated[
+            list[LandmarkPair] | None, Field(description="At least two pairs. Omit when using placement.")
+        ] = None,
+        placement: Annotated[
+            Placement | None, Field(description="Place a crop on the target canvas. Omit when using landmarks.")
+        ] = None,
     ) -> AlignmentResult:
         """Align a root-relative RGB/RGBA PNG onto a transparent target canvas.
 

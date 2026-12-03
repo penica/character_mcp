@@ -14,7 +14,8 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from typing_extensions import TypedDict
 
 from artifact_io import (
     _DIRECTORY,
@@ -58,7 +59,9 @@ class SelectionItem(BaseModel):
     source_revision: str
     sha256: str
     published_filename: str
-    carry_forward: StrictBool = False
+    carry_forward: StrictBool = Field(
+        default=False, description="Use the exact active member path and file hash with the current manifest pin."
+    )
 
 
 class OverviewPanel(BaseModel):
@@ -475,6 +478,17 @@ def _publish(parent, selection_id, files):
             pass
 
 
+class ApprovalSetResult(TypedDict):
+    state: Literal["planned", "completed"]
+    selection_id: str
+    plan_sha256: str
+    packet_path: str
+    review_manifest_path: str
+    review_manifest_sha256: str
+    manifest: dict[str, Any]
+    write_arguments: dict[str, Any]
+
+
 def register_prepare_approval_set(mcp, root: Path):
     @mcp.tool()
     def prepare_approval_set(
@@ -487,8 +501,10 @@ def register_prepare_approval_set(mcp, root: Path):
         overview: list[OverviewPanel] | None = None,
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: str | None = None,
-    ) -> dict[str, Any]:
-        """Plan or seal an exact owner-review selection, optionally with a labeled PNG overview.
+    ) -> ApprovalSetResult:
+        """Plan or seal an owner-review selection under this tool's job root.
+
+        The optional labeled PNG overview is stored in the packet.
 
         Use the returned write_arguments to write the verified packet. Carry-forwards must
         match a member in the pinned active SET_MANIFEST.json. The packet awaits owner review.

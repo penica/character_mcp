@@ -1,0 +1,293 @@
+"""Verify disposable validation runs through the Streamable HTTP protocol."""
+
+import asyncio
+from base64 import b64decode
+from contextlib import asynccontextmanager, suppress
+from hashlib import sha256
+from inspect import signature
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlsplit
+
+import httpx2
+from PIL import Image
+
+from approval_set import register_prepare_approval_set
+from project_config import load_project_config
+from publish_approved_set import register_publish_approved_set
+from server import create_server
+from validation_server import BOOTSTRAP_PATH, create_validation_app
+
+ACCEPT = {"Accept": "application/json, text/event-stream"}
+
+
+def _preintegration_factory(job, *, project_config, server_version, environment, lifecycle_project_root,
+                            validation_url, **options):
+    """Supply the pending composition hook when testing this worktree independently."""
+    assert environment == "validation" and lifecycle_project_root
+    binding = load_project_config(project_config, job)
+    mcp = create_server(job, project_config=project_config, **options)
+    mcp.remove_tool("prepare_approval_set")
+    mcp.remove_tool("publish_approved_set")
+    register_prepare_approval_set(mcp, binding.project_root.path)
+    register_publish_approved_set(mcp, binding.project_root.path)
+
+    @mcp.tool(structured_output=True)
+    def get_context() -> dict[str, Any]:
+        return {
+            "project_id": binding.project_id, "job_id": binding.job_id, "environment": environment,
+            "server_version": server_version, "validation_url": validation_url,
+        }
+
+    return mcp
+
+
+class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.storage = Path(self.enterContext(TemporaryDirectory()))
+        if "lifecycle_project_root" not in signature(create_server).parameters:
+            self.enterContext(patch("validation_server.create_server", _preintegration_factory))
+
+    @asynccontextmanager
+    async def transport(self, max_runs=2):
+        app = create_validation_app(self.storage, max_runs=max_runs)
+
+        async def pump():
+            # In-process HTTP has no socket to wake event loops with restricted thread callbacks.
+            while True:
+                await asyncio.sleep(0.02)
+
+        async with (
+            asyncio.timeout(20), app.router.lifespan_context(app),
+            httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://127.0.0.1:8876") as client,
+        ):
+            callbacks = asyncio.create_task(pump())
+            try:
+                yield client
+            finally:
+                callbacks.cancel()
+                with suppress(asyncio.CancelledError):
+                    await callbacks
+
+    async def rpc(self, client, path, headers, method, params=None):
+        response = await client.post(path, headers=headers, json={
+            "jsonrpc": "2.0", "id": 1, "method": method, "params": params or {},
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        if method == "initialize":
+            headers["Mcp-Session-Id"] = response.headers["Mcp-Session-Id"]
+        return response.json()["result"]
+
+    async def connect(self, client, path):
+        headers = ACCEPT.copy()
+        result = await self.rpc(client, path, headers, "initialize", {
+            "protocolVersion": "2025-11-25", "capabilities": {},
+            "clientInfo": {"name": "validation fixture client", "version": "1"},
+        })
+        headers["MCP-Protocol-Version"] = result["protocolVersion"]
+        response = await client.post(path, headers=headers, json={
+            "jsonrpc": "2.0", "method": "notifications/initialized",
+        })
+        self.assertEqual(response.status_code, 202)
+        return headers
+
+    async def call(self, client, path, headers, tool, args=None, *, error=False, raw=False):
+        result = await self.rpc(client, path, headers, "tools/call", {
+            "name": tool, "arguments": args or {},
+        })
+        self.assertEqual(bool(result.get("isError")), error, result)
+        self.assertNotIn(str(self.storage), str(result))
+        return result if error or raw else result["structuredContent"]
+
+    async def open_run(self, client):
+        bootstrap = await self.connect(client, BOOTSTRAP_PATH)
+        run = await self.call(client, BOOTSTRAP_PATH, bootstrap, "open_validation_run")
+        path = urlsplit(run["endpoint"]).path
+        return run, path, await self.connect(client, path)
+
+    async def test_sessions_capacity_persistence_and_independent_readback(self):
+        async with self.transport() as client:
+            bootstrap = await self.connect(client, BOOTSTRAP_PATH)
+            inventory = await self.rpc(client, BOOTSTRAP_PATH, bootstrap, "tools/list")
+            self.assertEqual({tool["name"] for tool in inventory["tools"]}, {"get_context", "open_validation_run"})
+            context = await self.call(client, BOOTSTRAP_PATH, bootstrap, "get_context")
+            self.assertEqual(context["first_call"]["name"], "open_validation_run")
+            first, second = await asyncio.gather(self.open_run(client), self.open_run(client))
+            run, path, headers = first
+            other, other_path, _ = second
+            self.assertRegex(run["run_id"], r"^[0-9a-f]{48}$")
+            self.assertNotEqual(run["run_id"], other["run_id"])
+            self.assertEqual(run["first_call"]["name"], "get_context")
+            context = await self.call(client, path, headers, "get_context")
+            self.assertEqual(context["environment"], "validation")
+            manifest = await self.call(client, path, headers, "get_fixture_manifest")
+            self.assertEqual(manifest["run_id"], run["run_id"])
+            tools = await self.rpc(client, path, headers, "tools/list")
+            self.assertTrue({"get_fixture_manifest", "inspect_fixture_file", "publish_approved_set"} <= {
+                tool["name"] for tool in tools["tools"]
+            })
+            self.assertNotIn("open_validation_run", {tool["name"] for tool in tools["tools"]})
+            rejected = await client.post(other_path, headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
+            self.assertEqual(rejected.status_code, 404)
+            unknown = path.replace(run["run_id"], "f" * 48)
+            self.assertEqual((await client.post(unknown, headers=headers)).status_code, 404)
+            await self.call(client, BOOTSTRAP_PATH, bootstrap, "open_validation_run", error=True)
+
+            replay = manifest["offline_replay"]
+            base = await self.call(client, path, headers, "inspect_fixture_file", {
+                "root": "job", "path": replay["base_ref"]["path"], "pixels": [[0, 0]],
+            }, raw=True)
+            image = base["structuredContent"]["image"]
+            self.assertEqual((image["mode"], image["width"], image["height"]), ("RGB", 11, 9))
+            self.assertEqual(image["samples"][0]["value"], [24, 48, 72])
+            native = next(block for block in base["content"] if block["type"] == "image")
+            self.assertEqual(native["mimeType"], "image/png")
+            self.assertEqual(sha256(b64decode(native["data"])).hexdigest(), replay["base_ref"]["sha256"])
+
+            job = self.storage / run["run_id"] / "job"
+            outside = self.storage / other["run_id"] / "job" / replay["base_ref"]["path"]
+            (job / "escape.png").symlink_to(outside)
+            (job / "escape-dir").symlink_to(outside.parent, target_is_directory=True)
+            Image.new("RGB", (4097, 1024)).save(job / "large.png")
+            Image.new("RGB", (600, 300)).save(job / "preview.png")
+            preview = await self.call(client, path, headers, "inspect_fixture_file", {
+                "root": "job", "path": "preview.png",
+            }, raw=True)
+            block = next(block for block in preview["content"] if block["type"] == "image")
+            with Image.open(BytesIO(b64decode(block["data"]))) as decoded:
+                self.assertEqual(decoded.size, (512, 256))
+            for bad_path in ("escape.png", "escape-dir/base.png", "../project", "/etc/passwd", "large.png"):
+                await self.call(client, path, headers, "inspect_fixture_file", {
+                    "root": "job", "path": bad_path,
+                }, error=True)
+            await self.call(client, path, headers, "inspect_fixture_file", {
+                "root": "job", "path": replay["base_ref"]["path"], "pixels": [[0, 0]] * 65,
+            }, error=True)
+
+        async with self.transport() as client:
+            fresh = await self.connect(client, path)
+            self.assertNotEqual(headers["Mcp-Session-Id"], fresh["Mcp-Session-Id"])
+            self.assertEqual(await self.call(client, path, fresh, "get_fixture_manifest"), manifest)
+            bootstrap = await self.connect(client, BOOTSTRAP_PATH)
+            await self.call(client, BOOTSTRAP_PATH, bootstrap, "open_validation_run", error=True)
+
+    async def test_prepare_stage_replay_export_and_exact_review(self):
+        async with self.transport() as client:
+            run, path, headers = await self.open_run(client)
+
+            async def call(name, args=None, **options):
+                return await self.call(client, path, headers, name, args, **options)
+
+            manifest = await call("get_fixture_manifest")
+            ids = {"project_id": f"validation-{run['run_id']}", "job_id": f"job-{run['run_id']}"}
+            lifecycle = manifest["lifecycle"]
+            release = lifecycle["release"]
+            read = await call("inspect_fixture_file", {"root": "project", "path": release["active_manifest"]["path"]})
+            self.assertEqual(read["sha256"], release["active_manifest"]["sha256"])
+            self.assertEqual(len(read["json"]["members"]), 2)
+            prepared = await call("prepare_candidates", {
+                "project_id": ids["project_id"], "release_root": release["release_root"],
+            })
+            seeded = await call("prepare_candidates", prepared["write_arguments"])
+            self.assertEqual((seeded["verified_archive_count"], seeded["verified_seed_count"]), (3, 2))
+            self.assertEqual(await call("prepare_candidates", prepared["write_arguments"]), seeded)
+            archive = {row["source_path"]: row for row in seeded["files"]}
+            for original in [release["old_candidate"], *release["sidecars"]]:
+                result = await call("inspect_fixture_file", {
+                    "root": "project", "path": archive[original["path"]]["archived_path"],
+                })
+                self.assertEqual(result["sha256"], original["sha256"])
+            for pin in release["untouched"]:
+                result = await call("inspect_fixture_file", {"root": "project", "path": pin["path"]})
+                self.assertEqual(result["sha256"], pin["sha256"])
+
+            prop = lifecycle["prop_release"]
+            prop_plan = await call("prepare_candidates", {
+                "project_id": ids["project_id"], "release_root": prop["release_root"],
+                "candidates_root": prop["candidates_root"],
+            })
+            self.assertEqual(prop_plan["seed_count"], 3)
+            chosen = seeded["seeds"][0]
+            refs = [{"path": chosen["seed_path"], "sha256": chosen["sha256"]}, *manifest["references"]]
+            packet = manifest["packet"]
+            stage = await call("stage_project_inputs", {**ids, "inputs": [
+                {"role": role, "project_path": pin["path"], "expected_sha256": pin["sha256"]}
+                for role, pin in zip(packet["expected_roles"], refs, strict=True)
+            ]})
+            staged = await call("stage_project_inputs", stage["write_arguments"])
+            self.assertEqual(await call("stage_project_inputs", stage["write_arguments"]), staged)
+            packet_args = {
+                "task_id": "validation-stage", "expected_roles": packet["expected_roles"],
+                "prompt_ref": packet["prompt_ref"], "workflow_ref": packet["workflow_ref"],
+                "prompt_binding": packet["prompt_binding"],
+                "slots": [
+                    {"slot": index, "role": role, "ref": row["ref"], "expected_format": "PNG", **binding}
+                    for index, (role, row, binding) in enumerate(
+                        zip(packet["expected_roles"], staged["inputs"], packet["image_bindings"], strict=True), 1
+                    )
+                ],
+            }
+            packet_plan = await call("artifact_stage_packet", packet_args)
+            self.assertEqual(packet_plan["status"], "planned", packet_plan)
+            written = await call("artifact_stage_packet", {
+                **packet_args, "execution": "write", "expected_plan_sha256": packet_plan["plan_sha256"],
+            })
+            self.assertEqual(written["status"], "verified", written)
+            replay = manifest["offline_replay"]
+            expected = manifest["expected_pixels"]
+            for source, placement, samples in (
+                (staged["inputs"][1]["job_path"], {"crop_box": expected["placement_box"]}, {
+                    f"{x},{y}": pixel
+                    for y, row in enumerate(expected["placement_rgba_rows"], 3)
+                    for x, pixel in enumerate(row, 4)
+                }),
+                (manifest["padded_reference"]["path"], {
+                    key: value for key, value in expected["padded_placement"].items() if key != "samples"
+                }, expected["padded_placement"]["samples"]),
+            ):
+                aligned = await call("align_reference", {
+                    "source_path": source, "target_width": 11, "target_height": 9, "placement": placement,
+                })
+                readback = await call("inspect_fixture_file", {
+                    "root": "job", "path": aligned["output_path"],
+                    "pixels": [[int(axis) for axis in point.split(",")] for point in samples],
+                })
+                self.assertEqual(readback["sha256"], aligned["output_sha256"])
+                self.assertEqual({
+                    f'{sample["x"]},{sample["y"]}': sample["value"] for sample in readback["image"]["samples"]
+                }, samples)
+            verified = await call("artifact_verify_replay", replay)
+            self.assertEqual(verified["metrics"]["pixel_sha256"], manifest["expected_pixels"]["replay_pixel_sha256"])
+            self.assertTrue(verified["metrics"]["file_match"])
+            mixed = lifecycle["mixed_review"]
+            destination = mixed["selection"][0]["source_path"]
+            export = await call("export_job_results", {**ids, "preview_role": "candidate", "outputs": [{
+                "role": "candidate", "job_path": replay["expected_ref"]["path"], "destination": destination,
+            }]})
+            exported = await call("export_job_results", export["write_arguments"])
+            self.assertEqual(exported["status"], "complete")
+            mixed["selection"][0]["sha256"] = exported["outputs"][0]["destination_sha256"]
+            for args in (mixed, lifecycle["first_review"]):
+                plan = await call("prepare_approval_set", args)
+                ready = await call("prepare_approval_set", plan["write_arguments"])
+                review = await call("inspect_fixture_file", {"root": "project", "path": ready["review_manifest_path"]})
+                self.assertEqual(review["sha256"], ready["review_manifest_sha256"])
+                overview = review["json"].get("overview")
+                if overview:
+                    preview = await call("inspect_fixture_file", {
+                        "root": "project", "path": f'{ready["packet_path"]}/{overview["path"]}',
+                    }, raw=True)
+                    self.assertEqual(preview["structuredContent"]["sha256"], overview["sha256"])
+                    self.assertIn("image", {block["type"] for block in preview["content"]})
+                publish = {
+                    "release_root": args["release_root"], "release_version": args["release_version"],
+                    "review_manifest_path": ready["review_manifest_path"],
+                    "publication_kind": "supersession" if overview else "first",
+                    "review_manifest_sha256": ready["review_manifest_sha256"],
+                    "expected_current_manifest_sha256": args.get("expected_current_manifest_sha256"),
+                }
+                await call("publish_approved_set", publish, error=True)

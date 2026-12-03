@@ -13,6 +13,7 @@ from approval_set import _check_alias, _checked_directory, _name_key, _path_part
 from artifact_io import (
     _SEAL, _packet_entries, _read_file, _validate_sha256, canonical_json, plan_sha256, publish_packet,
 )
+from discovery import binding_blocker
 from project_config import CONFIG_LIMIT, PORTABLE_ID, ProjectConfig, validate_asset_id
 
 FAMILY = "project_inputs"
@@ -293,7 +294,9 @@ def register_stage_project_inputs(mcp, config: ProjectConfig):
         """Plan or seal exact project image bytes in the bound job root. Use plan's write_arguments to write."""
         try:
             if project_id != config.project_id or job_id != config.job_id:
-                raise StageBlocker("binding_mismatch", "Supply the project_id and job_id assigned to this server.")
+                return {"status": "blocked", "blockers": [
+                    binding_blocker("Supply the project_id and job_id assigned to this server."),
+                ]}
             return _stage(config, inputs, execution, expected_plan_sha256)
         except StageBlocker as exc:
             return {"status": "blocked", "blockers": [exc.record]}

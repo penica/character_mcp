@@ -9,7 +9,8 @@ from typing import Annotated, Literal
 
 from PIL import Image
 from PIL import __version__ as PILLOW_VERSION
-from pydantic import BaseModel, ConfigDict, StrictInt, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
+from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import canonical_json, plan_sha256, publish_packet, read_pinned
 
@@ -44,7 +45,9 @@ class Observation(BaseModel):
     piece_id: str
     view: str
     source_path: str | None = None
-    box: tuple[StrictInt, StrictInt, StrictInt, StrictInt] | None = None
+    box: tuple[StrictInt, StrictInt, StrictInt, StrictInt] | None = Field(
+        default=None, description="Native half-open [left, top, right, bottom] box in original pixels."
+    )
     purpose: str
     certainty: Literal["observed", "inferred", "unknown"]
     limitations: str | list[str]
@@ -254,6 +257,21 @@ def _source_result(task_id, schema_version, status, *, blockers=None):
     }
 
 
+class SourcePacketResult(TypedDict):
+    task_id: str
+    schema_version: Literal["1.0"]
+    status: Literal["planned", "written", "blocked"]
+    plan_sha256: str | None
+    inputs: dict[str, object]
+    artifacts: dict[str, object]
+    metrics: dict[str, object]
+    warnings: list[str]
+    blockers: list[str]
+    observations: NotRequired[list[dict[str, object]]]
+    versions: NotRequired[dict[str, str]]
+    packet_path: NotRequired[str]
+
+
 def register_source_packet(mcp, root: Path):
     @mcp.tool(structured_output=True)
     def artifact_source_packet(
@@ -265,8 +283,11 @@ def register_source_packet(mcp, root: Path):
         schema_version: Literal["1.0"] = "1.0",
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: str | None = None,
-    ) -> dict[str, object]:
-        """Inventory pinned originals and plan or write native observation crops and a contact sheet."""
+    ) -> SourcePacketResult:
+        """Inventory SHA-256-pinned job-root originals and make native half-open observation crops.
+
+        Plan is read-only. Write requires the plan digest. The contact sheet is a
+        derived display artifact. See the artifact_source_packet guide."""
         result = _source_result(task_id, schema_version, "planned")
         try:
             vendor_evidence = vendor_evidence or []

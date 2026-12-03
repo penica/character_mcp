@@ -8,12 +8,13 @@ from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import Annotated, Literal
 
 from mcp.server.mcpserver import Image as MCPImage
 from mcp.types import CallToolResult, TextContent
 from PIL import Image
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import NotRequired, TypedDict
 
 from approval_set import PROTECTED, _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _read_file, _validate_sha256, plan_sha256
@@ -36,7 +37,9 @@ class ProjectOutput(BaseModel):
     job_path: str
     role: str
     destination: str
-    expected_sha256: str | None = None
+    expected_sha256: str | None = Field(
+        default=None, description="Job file SHA-256. Plan discovers an omitted pin. Write requires the reviewed pin."
+    )
 
 
 class ProjectLockBusy(ValueError):
@@ -292,6 +295,17 @@ def _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_
     return None
 
 
+class ExportResult(TypedDict):
+    status: Literal["blocked", "planned", "conflict", "partial", "complete"]
+    outputs: list[dict[str, object]]
+    blockers: list[dict[str, str]]
+    project_id: NotRequired[str]
+    job_id: NotRequired[str]
+    plan_sha256: NotRequired[str]
+    write_arguments: NotRequired[dict[str, object]]
+    preview: NotRequired[dict[str, object]]
+
+
 def register_export_job_results(mcp, config: ProjectConfig):
     @mcp.tool(structured_output=True)
     def export_job_results(
@@ -302,8 +316,12 @@ def register_export_job_results(mcp, config: ProjectConfig):
         expected_plan_sha256: str | None = None,
         preview_role: str | None = None,
         allow_markdown: bool = False,
-    ) -> CallToolResult:
-        """Plan or install pinned job outputs in the bound project. Replay the plan's write_arguments to write."""
+    ) -> Annotated[CallToolResult, ExportResult]:
+        """Copy job-root outputs to authorized bound-project candidate or QC paths.
+
+        Supply the operator-assigned project_id and job_id. Plan discovers omitted
+        source pins. Use its exact write_arguments to write or retry. A complete
+        write can include an MCP PNG preview. See the export_job_results guide."""
         result = {"status": "blocked", "outputs": [], "blockers": []}
         preview = None
         if project_id != config.project_id or job_id != config.job_id:

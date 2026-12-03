@@ -5,19 +5,20 @@ from io import BytesIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from mcp.server.mcpserver import Image as MCPImage
 from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageChops, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from typing_extensions import NotRequired, TypedDict
 
 from protected_edit import ActionableToolError, ExpectedJobError, load_png
 
 MAX_VERTICES = 4096
 PREVIEW_LIMIT = 768
-Point = tuple[StrictInt, StrictInt]
+Point = Annotated[tuple[StrictInt, StrictInt], Field(description="Native pixel center [x, y].")]
 Opacity = Annotated[StrictInt, Field(ge=0, le=255)]
 
 
@@ -38,6 +39,29 @@ class OpacityPolygon(Polygon):
 
 class OpacityStroke(Stroke):
     opacity: Opacity
+
+
+class MaskLegend(TypedDict):
+    editable: Literal["cyan"]
+    exclusions: Literal["magenta"]
+
+
+class MaskResult(TypedDict):
+    status: Literal["built"]
+    source_path: str
+    source_sha256: str
+    source_dimensions: tuple[int, int]
+    overlay_legend: MaskLegend
+    mask_path: str
+    mask_sha256: str
+    exclusions_path: NotRequired[str]
+    exclusions_sha256: NotRequired[str]
+    opacity_path: NotRequired[str]
+    opacity_sha256: NotRequired[str]
+    overlay_path: str
+    overlay_sha256: str
+    evidence_path: str
+    evidence_sha256: str
 
 
 def orientation(a, b, c):
@@ -136,7 +160,7 @@ def register_mask_builder(mcp, root: Path):
         opacity_marks: Annotated[
             list[OpacityPolygon | OpacityStroke], Field(min_length=1, max_length=MAX_VERTICES)
         ] | None = None,
-    ) -> CallToolResult:
+    ) -> Annotated[CallToolResult, MaskResult]:
         """Build a native PNG edit mask from integer pixel centers measured from the upper left.
 
         Supply polygons or round-ended strokes with width_px. Optional exclusions remove

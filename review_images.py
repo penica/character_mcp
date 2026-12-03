@@ -4,13 +4,15 @@ from io import BytesIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from mcp.server.mcpserver import Image as MCPImage
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageChops, ImageDraw
-from pydantic import StrictInt
+from pydantic import Field, StrictInt
+from typing_extensions import NotRequired, TypedDict
 
 from protected_edit import load_mask, load_png
 
@@ -19,6 +21,72 @@ PREVIEW_LIMIT = 512
 HEADER_HEIGHT = 24
 PANEL_GAP = 8
 MIN_LABEL_WIDTH = 52
+
+
+Box = tuple[int, int, int, int]
+CropBox = Annotated[
+    tuple[StrictInt, StrictInt, StrictInt, StrictInt],
+    Field(description="Native [left, top, right, bottom], with exclusive right and bottom edges."),
+]
+
+
+class ReviewFile(TypedDict):
+    path: str
+    sha256: str
+
+
+class ReviewedImage(ReviewFile):
+    size: tuple[int, int]
+    mode: Literal["RGB", "RGBA"]
+
+
+class ReviewInputs(TypedDict):
+    base: ReviewedImage
+    result: ReviewedImage
+    mask: NotRequired[ReviewFile]
+
+
+class UnavailableCounts(TypedDict):
+    available: Literal[False]
+    reason: Literal["dimension_mismatch"]
+
+
+class PixelCounts(TypedDict):
+    available: Literal[True]
+    total_pixels: int
+    changed_pixels: int
+    unchanged_pixels: int
+    changed_alpha_pixels: int
+    changed_pixels_inside: NotRequired[int]
+    changed_pixels_outside: NotRequired[int]
+
+
+class PanelBoxes(TypedDict):
+    base: Box
+    result: Box
+
+
+class Comparison(TypedDict):
+    path: str
+    scale: float
+    panel_boxes: PanelBoxes
+
+
+class CropComparison(Comparison):
+    box: Box
+
+
+class ReviewArtifacts(TypedDict):
+    comparison: Comparison
+    crops: list[CropComparison]
+    evidence_path: str
+
+
+class ReviewResult(TypedDict):
+    status: Literal["complete"]
+    inputs: ReviewInputs
+    verification: PixelCounts | UnavailableCounts
+    artifacts: ReviewArtifacts
 
 
 def pixel_counts(base, result, mask):
@@ -83,9 +151,9 @@ def register_review(mcp, root: Path):
     def review_images(
         base_path: str,
         result_path: str,
-        crop_boxes: list[tuple[StrictInt, StrictInt, StrictInt, StrictInt]] | None = None,
+        crop_boxes: list[CropBox] | None = None,
         mask_path: str | None = None,
-    ) -> CallToolResult:
+    ) -> Annotated[CallToolResult, ReviewResult]:
         """Review root-relative PNGs with same-scale panels and exact pixel counts.
 
         Crop boxes use native pixels with exclusive right and bottom edges and must fit

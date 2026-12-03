@@ -23,7 +23,7 @@ import stat
 import sys
 import tempfile
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
@@ -1188,6 +1188,9 @@ def register_prepare_candidates(mcp, root, *, config=None):
     # The CLI does not need the MCP SDK.
     from anyio.to_thread import run_sync
 
+    from mcp.types import CallToolResult, TextContent
+
+    from discovery import binding_blocker
     from protected_edit import ActionableToolError
 
     root = Path(root).absolute()
@@ -1208,7 +1211,7 @@ def register_prepare_candidates(mcp, root, *, config=None):
         expected_plan_sha256: str | None = None,
         project_id: str | None = None,
         candidates_root: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Annotated[CallToolResult, dict[str, Any]]:
         """Plan or write the next minor candidate batch from an active release manifest.
 
         Use the plan's write_arguments after review. If the batch is interrupted,
@@ -1219,8 +1222,16 @@ def register_prepare_candidates(mcp, root, *, config=None):
         active_root = root
         try:
             if project_id is not None:
-                require(config is not None, "Project preparation requires an operator project configuration.")
-                require(project_id == config.project_id, "Supply the project_id assigned to this server.")
+                if config is None or project_id != config.project_id:
+                    message = (
+                        "Project preparation requires an operator project configuration."
+                        if config is None else "Supply the project_id assigned to this server."
+                    )
+                    return CallToolResult(
+                        content=[TextContent(type="text", text=message)],
+                        structured_content={"status": "blocked", "blockers": [binding_blocker(message)]},
+                        is_error=True,
+                    )
                 active_root = config.project_root.path
             require(
                 candidates_path is None or candidates_root is None,

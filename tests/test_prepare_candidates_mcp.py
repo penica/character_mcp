@@ -273,7 +273,8 @@ class CandidateMCPTest(unittest.IsolatedAsyncioTestCase):
         implicit.pop("archive_names")
         before = set(project.rglob("*"))
         async with self.session(create_server()) as session:
-            self.assertEqual((await self.rpc(session, "tools/list"))["tools"], [])
+            tools = (await self.rpc(session, "tools/list"))["tools"]
+            self.assertEqual({row["name"] for row in tools}, {"get_context", "get_tool_guide"})
         async with self.session(create_server(job)) as session:
             await self.call(session, request, "requires an operator project configuration")
         async with self.session(create_server(job, project_config=config_path)) as session:
