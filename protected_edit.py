@@ -19,6 +19,9 @@ from PIL import Image, ImageChops, ImageMath
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
+from feature_coverage import (
+    COVERAGE_COLORS, CoverageCondition, CoverageRegion, FeatureCoverage, coverage_overlay, measure_coverage,
+)
 from image_coordinates import NativeInteger
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
 
@@ -48,11 +51,8 @@ class EditInputHashes(TypedDict):
     donor: NotRequired[str]
     opacity: NotRequired[str]
     donor_feature: NotRequired[str]
-
-
-class CoverageRegion(TypedDict):
-    pixels: int
-    bbox: tuple[int, int, int, int] | None
+    source_feature: NotRequired[str]
+    preserve_feature: NotRequired[str]
 
 
 class UnavailableCoverage(TypedDict):
@@ -108,6 +108,8 @@ class EditResult(TypedDict):
     status: Literal["awaiting_review", "verified"]
     overlay: NotRequired[EditOverlay]
     donor_coverage: NotRequired[MeasuredCoverage | UnavailableCoverage]
+    feature_coverage: NotRequired[FeatureCoverage]
+    coverage_overlay_legend: NotRequired[dict[str, str]]
     confirmation: NotRequired[Literal["caller_attestation"]]
     output_path: NotRequired[str]
     output_sha256: NotRequired[str]
@@ -172,18 +174,20 @@ def change_counts(base, result, editable, excluded):
     }
 
 
-def donor_coverage(donor, editable, excluded, feature, threshold):
+def meaningful_donor(donor, feature, threshold):
     alpha = donor.getchannel("A") if donor.mode == "RGBA" else None
-    coverage = {"threshold": threshold, "available": True}
     if alpha is None or alpha.getextrema() == (255, 255):
-        if feature is None:
-            coverage.update(available=False, reason="opaque_donor_requires_feature_mask")
-            return coverage, None
-        meaningful = feature
-    else:
-        meaningful = alpha.point(lambda value: 255 if value >= threshold else 0)
-        if feature is not None:
-            meaningful = ImageChops.darker(meaningful, feature)
+        return feature
+    meaningful = alpha.point(lambda value: 255 if value >= threshold else 0)
+    return ImageChops.darker(meaningful, feature) if feature is not None else meaningful
+
+
+def donor_coverage(donor, editable, excluded, feature, threshold):
+    meaningful = meaningful_donor(donor, feature, threshold)
+    if meaningful is None:
+        return {"threshold": threshold, "available": False,
+                "reason": "opaque_donor_requires_feature_mask"}, None
+    coverage = {"threshold": threshold, "available": True}
     clipped = ImageChops.subtract(meaningful, editable)
     over_exclusions = ImageChops.darker(meaningful, excluded) if excluded is not None else None
     coverage["meaningful_pixels"] = meaningful.histogram()[255]
@@ -249,7 +253,7 @@ def inline_overlay(overlay):
     return MCPImage(data=buffer.getvalue(), format="png").to_image_content()
 
 
-def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks):
+def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks, coverage_image=None):
     from review_images import save_pair
 
     for left, top, right, bottom in boxes:
@@ -303,6 +307,8 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
         for index, box in enumerate(boxes, 1):
             record(f"detail-{index}-original", base.crop(box), box=box)
             record(f"detail-{index}-proposed", result.crop(box), box=box)
+        if coverage_image is not None:
+            record("coverage_overlay", coverage_image)
         packet.rename(root / job_name)
     return artifacts
 
@@ -356,6 +362,9 @@ def register_protected_edit(mcp, root: Path):
         include_overlay: bool = True,
         include_difference: bool = False,
         review_boxes: Annotated[list[ReviewBox] | None, Field(max_length=MAX_REVIEW_BOXES)] = None,
+        source_feature_path: str | None = None,
+        preserve_feature_path: str | None = None,
+        required_clear: Annotated[list[CoverageCondition], Field(max_length=len(COVERAGE_COLORS))] | None = None,
     ) -> Annotated[CallToolResult, EditResult]:
         """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
 
@@ -363,6 +372,9 @@ def register_protected_edit(mcp, root: Path):
         full-resolution original and uncommitted composite plus a comparison.
         Request include_difference for an RGB difference and review_boxes for
         native half-open crop pairs. Set include_overlay=false to omit the overlay.
+        Supply source_feature_path for bidirectional coverage, optionally with
+        preserve_feature_path. List coverage conditions in required_clear to
+        block apply when any selected region is nonempty.
         After owner review, apply with the same edit inputs, that review_id,
         and confirmed=true. Use alpha blending to
         preserve base alpha and blend stored RGB samples. Apply reopens the saved PNG
@@ -376,6 +388,13 @@ def register_protected_edit(mcp, root: Path):
             raise ActionableToolError("Use an integer coverage_threshold from 1 to 255.")
         if donor_feature_path is not None and donor_path is None:
             raise ActionableToolError("Supply donor_feature_path with a donor_path.")
+        required_clear = sorted(set(required_clear or []))
+        if set(required_clear) - COVERAGE_COLORS.keys():
+            raise ActionableToolError("Select supported coverage conditions in required_clear.")
+        if source_feature_path is None and (preserve_feature_path is not None or required_clear):
+            raise ActionableToolError("Supply source_feature_path for preservation or strict coverage checks.")
+        if source_feature_path is not None and donor_path is None:
+            raise ActionableToolError("Supply donor_path for bidirectional feature coverage.")
         if color is not None:
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
                 raise ActionableToolError("Supply a solid color in #RRGGBB form.")
@@ -383,6 +402,7 @@ def register_protected_edit(mcp, root: Path):
         try:
             base, base_hash = load_png(root, base_path, {"RGB", "RGBA"})
             editable, mask_hash = load_mask(root, mask_path, base.size)
+            permission = editable
             excluded = None
             hashes = {"base": base_hash, "mask": mask_hash}
             if exclusions_path is not None:
@@ -411,6 +431,17 @@ def register_protected_edit(mcp, root: Path):
                 donor = Image.new("RGB", base.size, color)
                 if base.mode == "RGBA":
                     donor.putalpha(base.getchannel("A"))
+            if source_feature_path is not None:
+                source, hashes["source_feature"] = load_mask(root, source_feature_path, base.size)
+                empty = Image.new("L", base.size)
+                preservation = empty
+                if preserve_feature_path is not None:
+                    preservation, hashes["preserve_feature"] = load_mask(root, preserve_feature_path, base.size)
+                donor_geometry = feature if feature is not None else meaningful_donor(
+                    donor, None, coverage_threshold,
+                )
+                if donor_geometry is None:
+                    raise ActionableToolError("Supply donor_feature_path for bidirectional coverage with an opaque donor.")
         except ExpectedJobError as exc:
             raise ActionableToolError(str(exc)) from exc
         result = compose_edit(base, donor, editable, use_alpha=use_alpha, alpha=alpha, opacity=opacity)
@@ -427,6 +458,15 @@ def register_protected_edit(mcp, root: Path):
             "donor_blend": donor_blend,
             "coverage_threshold": coverage_threshold,
         }
+        if source_feature_path is not None:
+            report, coverage_regions = measure_coverage(
+                source, donor_geometry, permission, excluded if excluded is not None else empty,
+                editable, preservation, alpha, opacity, base, result, required_clear,
+            )
+            review["feature_coverage"] = {
+                "source_path": source_feature_path,
+                "preserve_path": preserve_feature_path, "report": report,
+            }
         expected_id = sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
         metadata = {
             "review_id": expected_id, "input_sha256": hashes, "color": color,
@@ -434,6 +474,8 @@ def register_protected_edit(mcp, root: Path):
             "pixel_digest_version": PIXEL_DIGEST_VERSION,
             "proposed_pixel_sha256": proposed_digest, "counts": counts,
         }
+        if source_feature_path is not None:
+            metadata["feature_coverage"] = report
         blocks = []
         if stage == "preview":
             legend = {"editable": "cyan", "excluded": "magenta"}
@@ -448,11 +490,15 @@ def register_protected_edit(mcp, root: Path):
             overlay = edit_overlay(base, editable, excluded, clipped) if include_overlay else None
             if overlay is not None:
                 metadata["overlay"] = legend
-            if include_proposed or include_difference or review_boxes:
+            coverage_image = None
+            if source_feature_path is not None and include_overlay:
+                coverage_image = coverage_overlay(base, coverage_regions)
+                metadata["coverage_overlay_legend"] = COVERAGE_COLORS
+            if include_proposed or include_difference or review_boxes or coverage_image is not None:
                 try:
                     metadata["artifacts"] = save_preview(
                         root, base, result, overlay, include_proposed, include_difference,
-                        review_boxes or [], blocks,
+                        review_boxes or [], blocks, coverage_image,
                     )
                 except ExpectedJobError as exc:
                     raise ActionableToolError(str(exc)) from exc
@@ -463,6 +509,11 @@ def register_protected_edit(mcp, root: Path):
         else:
             if not confirmed or review_id != expected_id:
                 raise ActionableToolError("Run a fresh preview and obtain owner confirmation before applying.")
+            if source_feature_path is not None and report["failures"]:
+                failures = ", ".join(report["failures"])
+                raise ActionableToolError(
+                    f"Required coverage conditions failed: {failures}. Resolve them and run a fresh preview."
+                )
             try:
                 output, digest, saved_digest, saved_counts = save_verified(
                     root, base, result, editable, excluded, proposed_digest=proposed_digest,

@@ -5,7 +5,7 @@ import re
 from typing import Annotated, Literal, TypedDict
 from urllib.parse import urlsplit
 
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from project_config import ProjectConfig
 from skill_catalog import SKILL_FILES, SKILL_NAME, read_packaged_file
@@ -143,7 +143,7 @@ def register_discovery(
     workflows: list[str], server_version: str, environment: Environment,
     validation_url: str | None, lifecycle_project_root: bool,
 ):
-    @mcp.tool()
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     async def get_context() -> ContextResult:
         """Call first to discover the binding, path bases, tools, guides, and validation entry."""
         tools = sorted(tool.name for tool in await mcp.list_tools())
@@ -261,7 +261,7 @@ def register_discovery(
             },
         }
 
-    @mcp.tool()
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def get_tool_guide(tool_name: str) -> Annotated[CallToolResult, GuideResult]:
         """Read packaged Markdown using an exact selector from get_context."""
         markdown = None

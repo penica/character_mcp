@@ -107,3 +107,45 @@ The opt-in preview writes under a fresh job-relative `character-mcp-preview-…`
 Both stages return `review_contract_version: 3`, `pixel_digest_version`, `proposed_pixel_sha256`, and `counts`. Counts include `changed_rgb_pixels`, `changed_pixels_outside` effective permission, `changed_exclusion_pixels`, and `changed_alpha_pixels`. The outside and exclusion counts cover all stored channels. After owner review, use the existing apply call with the original edit inputs and `review_id` from this preview. Apply recomputes the proposal, reopens the encoded PNG, verifies its digest and counts, and returns `output_pixel_sha256` alongside the encoded `output_sha256`. Review IDs issued under contract 2 require a fresh preview and confirmation.
 
 The decoded digest is `character-mcp-pixels-v1`. Its SHA-256 input is the ASCII version plus a NUL byte, the ASCII mode plus a NUL byte, width and height as two unsigned 32-bit big-endian integers, then the native row-major interleaved 8-bit samples. Supported modes are L, LA, RGB, and RGBA. RGBA includes the RGB values of transparent pixels. The digest excludes encoded PNG bytes, ICC data, and other metadata. The preview and apply separately pin input files by encoded SHA-256 and preserve the base ICC profile.
+
+## Bidirectional feature coverage
+
+Opt in with `source_feature_path` on a donor edit. Supply optional `donor_feature_path` and `preserve_feature_path` to identify the incoming feature and deliberate preservation. Each path is job-relative and each mask is a native-size binary 8-bit L PNG, subject to the same file and pixel limits as permission. Omit preservation for an empty mask. Use an explicit donor feature mask when donor alpha cannot distinguish feature from background. With no explicit donor feature mask, a donor with nonopaque alpha uses `coverage_threshold` to infer its feature. An opaque donor requires the explicit mask for this report.
+
+The legacy `donor_coverage` preview fields and alpha-threshold default are available as before. In the new report, an explicit donor feature mask supplies D directly, including pixels below the legacy alpha threshold. This lets the report distinguish authored geometry from effective blend weight.
+
+`feature_coverage.version` is 1. Both preview and successful apply return `feature_coverage.regions` with these names. Every region has `pixels` and `bbox`. Coordinates are native `[left, top, right, bottom]` with the right and bottom excluded. Empty regions have zero pixels and a null box.
+
+| Region | Definition |
+| --- | --- |
+| `S` | Original feature geometry |
+| `D` | Incoming feature geometry |
+| `P` | Raw edit permission |
+| `E` | Exclusions, empty when omitted |
+| `W` | Pixels with positive effective compositor weight inside P minus E |
+| `K` | Deliberate preservation |
+| `effective_permission` | P minus E |
+| `full_weight` | Pixels with full compositor weight inside P minus E |
+| `changed` | Pixels with any stored RGB or alpha channel different from the base |
+
+Compositor weight is full inside effective permission for replacement, including when replacement copies a transparent pixel. For alpha blending, it is the product of active donor alpha and opacity, with each omitted factor treated as full. W includes positive products even if RGB rounding or identical inputs leave the pixel unchanged. K supplies review intent. Use exclusions for guaranteed write protection.
+
+The following region names are also selectable strict conditions. Outgoing means S minus K. Effective feature replacement is the intersection of outgoing, D and W.
+
+| Condition | Region with a nonzero count that triggers it | Overlay |
+| --- | --- | --- |
+| `absent_effective_replacement` | Outgoing minus effective feature replacement | Yellow |
+| `old_only` | Outgoing minus D | Pink |
+| `partial_effective_replacement` | Effective feature replacement minus full-weight pixels | Cyan |
+| `incoming_outside_effective_permission` | D minus effective permission | Orange |
+| `incoming_over_exclusions` | D intersect E | Magenta |
+| `outgoing_outside_permission` | Outgoing minus P | Red |
+| `outgoing_blocked_by_exclusions` | Outgoing intersect P and E | Purple |
+| `preservation_intersects_edit` | K intersect W | Green |
+| `preservation_changed` | K intersect changed | White |
+
+Preview saves a separate full-resolution artifact with `role: "coverage_overlay"` when `include_overlay` is true (the default). Show it with `coverage_overlay_legend`, which gives the exact hex colors. Later rows in the table cover earlier colors where regions overlap. The original permission overlay is also available. Check `artifacts[].content_index` for the PNG image block or use the job-relative `path` and file `sha256` for retrieval. Set `include_overlay: false` to omit both overlays.
+
+Preview reports each nonempty condition in `feature_coverage.warnings`. `required_clear` defaults to an empty list. Select the conditions that must have zero pixels. The server treats the selection as an unordered set and returns it in `feature_coverage.required_clear`. It returns selected nonempty conditions in `feature_coverage.failures`. Changes to the selection or to any reviewed input path or file hash require a new review. The extra mask pins appear as `input_sha256.source_feature` and, when supplied, `input_sha256.preserve_feature`. Present the coverage, legend, and exact composite to the owner. Apply with identical edit inputs, the preview's `review_id`, and `confirmed: true`. Matching reviews with strict failures return an MCP error listing the failed conditions before saving a candidate.
+
+For subsequent donor preparation, use `old_only` as the geometric restoration candidate and `absent_effective_replacement` to locate source coverage gaps, including protected or zero-weight areas. Inspect permission, exclusions, K and the material underneath before designating any restoration mask. An old-only pixel can already have changed RGB, and a full-weight pixel can still require restoration. The version 1 region names describe binary masks on the target canvas. The current tool returns summaries and an overlay so a future donor preparation step can reuse those masks and names without deriving geometry from the colored preview.
