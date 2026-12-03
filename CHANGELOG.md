@@ -7,7 +7,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 ### Added
 
 - Add opt-in strand diagnostics, guarded mask-repair suggestions and exact pixel weight evidence for protected edits. Donor preparation supports incoming opacity independent of exterior restoration.
-
+- Add a Git-backed Codex marketplace for the canonical Character MCP skill and the existing production HTTPS connection. Document isolated installation, upgrades, and loopback development.
 - Add opt-in compact edit masks with directional opacity gradients, curved variable-width strokes, per-feature feathering, pinned mask imports, and revisions by component ID.
 - Add opt-in `govern_project` for pinned candidate and QC registration, development status, development decisions, and narrowly authorized registry updates. Writes return durable readback receipts.
 

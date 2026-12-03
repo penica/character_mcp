@@ -3,5 +3,5 @@
   "version": "0.1.0",
   "description": "Review and verify protected character image edits.",
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json"
+  "mcpServers": "./.mcp.production.json"
 }
