@@ -3,10 +3,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
-from protected_edit import save_verified
+from pixel_digest import decoded_pixel_sha256
+from protected_edit import change_counts, save_verified
 
 
 class ProtectedEditTest(unittest.TestCase):
@@ -20,4 +22,21 @@ class ProtectedEditTest(unittest.TestCase):
             editable.putpixel((0, 0), 255)
             with self.assertRaisesRegex(ValueError, "Protected pixels changed"):
                 save_verified(root, base, result, editable)
+            self.assertEqual(list(root.iterdir()), [])
+
+
+    def test_same_count_different_composite_is_never_published(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = Image.new("RGB", (1, 1), "black")
+            proposed = Image.new("RGB", base.size, "red")
+            other = Image.new("RGB", base.size, "blue")
+            editable = Image.new("L", base.size, 255)
+            with patch.object(proposed, "save", side_effect=other.save):
+                with self.assertRaisesRegex(ValueError, "differs from the proposed composite"):
+                    save_verified(
+                        root, base, proposed, editable,
+                        proposed_digest=decoded_pixel_sha256(proposed),
+                        proposed_counts=change_counts(base, proposed, editable, None),
+                    )
             self.assertEqual(list(root.iterdir()), [])

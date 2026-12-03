@@ -9,7 +9,7 @@ from unittest.mock import patch
 from mcp.server.mcpserver import MCPServer
 from PIL import Image
 
-from reference_alignment import register_alignment
+from reference_alignment import Placement, register_alignment
 
 
 class AlignmentTest(unittest.TestCase):
@@ -111,3 +111,82 @@ class AlignmentTest(unittest.TestCase):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 self.align(pairs, **overrides)
         self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def place(self, **placement):
+        return self.align_reference("source.png", 11, 9, placement=Placement(**placement))
+
+    def test_exact_native_placement_preserves_every_rgba_value(self):
+        source = Image.new("RGBA", (3, 2))
+        source.putdata([
+            (13, 27, 194, 127), (42, 69, 127, 0), (15, 17, 81, 255),
+            (103, 26, 22, 1), (255, 7, 42, 64), (82, 162, 34, 250),
+        ])
+        source.save(self.source)
+        for left, top in ((4, 3), (0, 0), (8, 7)):
+            with self.subTest(left=left, top=top):
+                box = (left, top, left + 3, top + 2)
+                aligned = self.place(crop_box=box)
+                expected = Image.new("RGBA", (11, 9))
+                expected.paste(source, (left, top))
+                with Image.open(self.root / aligned["output_path"]) as image:
+                    self.assertEqual(image.tobytes(), expected.tobytes())
+                self.assertEqual(aligned["transform"], [[1, 0, left], [0, 1, top]])
+                self.assertEqual(aligned["landmark_residuals"], [])
+                self.assertEqual(aligned["placement"]["crop_box"], box)
+                self.assertEqual(aligned["placement"]["interpolation"], "none")
+
+    def test_trim_opacity_and_resize_premultiplied_content(self):
+        source = Image.new("RGBA", (6, 4), (0, 255, 0, 255))
+        source.paste((255, 0, 0, 200), (2, 1, 4, 3))
+        source.paste((0, 0, 255, 0), (4, 1, 5, 3))
+        source.save(self.source)
+        opacity = self.root / "opacity.png"
+        Image.new("L", source.size, 128).save(opacity)
+        common = dict(source_canvas_size=(6, 4), source_content_box=(2, 1, 5, 3), opacity_path=opacity.name)
+        native = self.place(crop_box=(4, 3, 7, 5), **common)
+        with Image.open(self.root / native["output_path"]) as image:
+            self.assertEqual(image.getpixel((4, 3)), (255, 0, 0, 100))
+            self.assertEqual(image.getpixel((6, 3)), (0, 0, 255, 0))
+            self.assertEqual(image.getpixel((3, 3)), (0, 0, 0, 0))
+        aligned = self.place(crop_box=(4, 3, 10, 7), **common)
+        evidence = aligned["placement"]
+        self.assertEqual(evidence["source_content_box"], (2, 1, 5, 3))
+        self.assertEqual(evidence["source_canvas_size"], (6, 4))
+        self.assertEqual(evidence["interpolation"], "bicubic")
+        self.assertEqual(evidence["opacity_sha256"], sha256(opacity.read_bytes()).hexdigest())
+        self.assertIn("omit this opacity map", evidence["protected_edit_guidance"])
+        self.assertEqual(aligned["transform"], [[2, 0, 0.5], [0, 2, 1.5]])
+        with Image.open(self.root / aligned["output_path"]) as image:
+            self.assertEqual(image.getchannel("A").getbbox(), (4, 3, 9, 7))
+            for _, (red, green, blue, alpha) in image.getcolors():
+                if alpha:
+                    self.assertEqual((red, green, blue), (255, 0, 0))
+            self.assertEqual(image.getpixel((5, 4))[3], 102)
+
+    def test_invalid_or_contradictory_placement_does_not_publish(self):
+        opacity = self.root / "opacity.png"
+        Image.new("L", (1, 1), 255).save(opacity)
+        box = (4, 3, 8, 6)
+        for geometry in (
+            {"crop_box": (1, 2, 3)},
+            {"crop_box": (0.5, 0, 4, 3)},
+            {"crop_box": (False, 0, 4, 3)},
+            {"crop_box": (0, 0, 12, 9)},
+            {"crop_box": (1, 0, 1, 3)},
+            {"crop_box": (-1, 0, 4, 3)},
+            {"crop_box": (0, 0, 3, 2)},
+            {"source_canvas_size": (4, 3)},
+            {"source_content_box": (0, 0, 4, 3)},
+            {"source_canvas_size": (5, 3), "source_content_box": (0, 0, 4, 3)},
+            {"source_canvas_size": (4, 3), "source_content_box": (0, 0, 5, 3)},
+            {"opacity_path": "opacity.png"},
+            {"opacity_path": "source.png"},
+            {"opacity_path": "../opacity.png"},
+        ):
+            with self.subTest(geometry=geometry), self.assertRaises(ValueError):
+                self.place(**({"crop_box": box} | geometry))
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            self.align_reference("source.png", 11, 9)
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            self.align_reference("source.png", 11, 9, landmarks=[], placement=Placement(crop_box=box))
+        self.assertCountEqual(self.root.iterdir(), [self.source, opacity])

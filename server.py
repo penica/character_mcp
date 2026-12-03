@@ -5,36 +5,143 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
+from approval_set import register_prepare_approval_set
+from artifact_replay import register_verify_replay
+from artifact_source import register_source_packet
+from artifact_stage import register_stage_packet
 from comfy_generation import register_comfy
+from discovery import (
+    CONTRACT_VERSION, DEFAULT_SERVER_VERSION, INITIALIZE_INSTRUCTIONS, Environment, public_endpoint, register_discovery,
+)
+from edit_mask import register_mask_builder
+from edit_record import register_record_edit
+from feature_selection import register_feature_selection
+from file_inspection import register_inspect_file
+from normalize_image_color import register_normalize_image_color
+from image_region_analysis import register_region_analysis
+from prepare_candidates import register_prepare_candidates
+from prepare_donor import register_prepare_donor
+from project_config import load_project_config
+from project_export import register_export_job_results
+from project_stage import register_stage_project_inputs
+from production_discovery import register_production_discovery
 from protected_edit import register_protected_edit
+from publish_approved_set import register_publish_approved_set
 from reference_alignment import register_alignment
 from review_images import register_review
 
-mcp = MCPServer("Character MCP")
+
+def create_server(
+    edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False,
+    server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
+    validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
+    serve_skills=False, r02_validation=False,
+):
+    if environment not in {"production", "validation"}:
+        raise ValueError("environment must be production or validation")
+    if validation_url is not None and bootstrap_url is not None and validation_url != bootstrap_url:
+        raise ValueError("validation_url and bootstrap_url must designate the same entry point")
+    entry_url = public_endpoint(
+        validation_url if validation_url is not None else bootstrap_url, "--validation-url",
+    )
+    server_version = server_version or DEFAULT_SERVER_VERSION
+    if lifecycle_project_root and (environment != "validation" or project_config is None):
+        raise ValueError("lifecycle_project_root requires validation and a project binding")
+    if project_config is not None and edit_root is None:
+        raise ValueError("--project-config requires --edit-root")
+    if enable_qwen_reference and (edit_root is None or comfy_url is None):
+        raise ValueError("--enable-qwen-reference requires --edit-root and --comfy-url")
+    if comfy_url is not None and edit_root is None:
+        raise ValueError("--comfy-url requires --edit-root")
+    if serve_skills:
+        from skill_catalog import create_skills_server
+
+        try:
+            mcp = create_skills_server(
+                Path(__file__).resolve().parent, version=server_version, instructions=INITIALIZE_INSTRUCTIONS,
+            )
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"--serve-skills: {exc}") from exc
+    else:
+        mcp = MCPServer("Character MCP", version=server_version, instructions=INITIALIZE_INSTRUCTIONS)
+    config = None
+    if project_config is not None:
+        try:
+            config = load_project_config(project_config, edit_root)
+        except ValueError as exc:
+            raise ValueError(f"--project-config: {exc}") from exc
+        root = config.job_root.path
+        register_stage_project_inputs(mcp, config)
+        register_export_job_results(mcp, config)
+        register_inspect_file(mcp, config)
+        register_production_discovery(mcp, config)
+        register_record_edit(mcp, config)
+    elif edit_root is not None:
+        try:
+            root = Path(edit_root).resolve(strict=True)
+            if not root.is_dir():
+                raise ValueError
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ValueError("--edit-root must be an existing directory") from exc
+
+    workflows = [] if comfy_url is None else ["solid_color"]
+    if enable_qwen_reference:
+        workflows.append("qwen_reference")
+    register_discovery(
+        mcp, config=config, has_job_root=edit_root is not None, workflows=workflows,
+        server_version=server_version, environment=environment, validation_url=entry_url,
+        lifecycle_project_root=lifecycle_project_root, r02_validation=r02_validation,
+    )
+    if edit_root is None:
+        return mcp
+
+    register_region_analysis(mcp, root)
+    register_feature_selection(mcp, root)
+    register_protected_edit(mcp, root, server_version=server_version, contract_version=CONTRACT_VERSION)
+    register_prepare_donor(mcp, root)
+    register_normalize_image_color(mcp, config.job_root if config else root)
+    register_alignment(mcp, root)
+    register_review(mcp, root)
+    register_mask_builder(mcp, root)
+    if comfy_url is not None:
+        try:
+            options = {"enable_qwen_reference": True} if enable_qwen_reference else {}
+            register_comfy(mcp, root, comfy_url, **options)
+        except ValueError as exc:
+            raise ValueError(f"--comfy-url: {exc}") from exc
+    register_source_packet(mcp, root)
+    register_stage_packet(mcp, root)
+    register_verify_replay(mcp, root, comfy_url=comfy_url)
+    register_prepare_candidates(mcp, root, config=config)
+    lifecycle_root = config.project_root.path if lifecycle_project_root else root
+    register_prepare_approval_set(mcp, lifecycle_root, config=config)
+    register_publish_approved_set(mcp, lifecycle_root, config=config)
+    return mcp
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--server-version", default=DEFAULT_SERVER_VERSION, help="Build version reported to MCP clients")
+    parser.add_argument("--validation-url", help="Public MCP URL for the validation bootstrap")
     parser.add_argument("--edit-root", type=Path, help="Local job root for character tools")
+    parser.add_argument("--project-config", type=Path, help="Operator project binding (requires --edit-root)")
     parser.add_argument("--comfy-url", help="Loopback ComfyUI URL (requires --edit-root)")
+    parser.add_argument(
+        "--enable-qwen-reference", action="store_true",
+        help="Enable the Qwen reference workflow (requires --edit-root and --comfy-url)",
+    )
+    parser.add_argument("--serve-skills", action="store_true", help="Serve the bundled skill via SEP-2640")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
-    if args.comfy_url is not None and args.edit_root is None:
-        parser.error("--comfy-url requires --edit-root")
-    if args.edit_root is not None:
-        try:
-            root = args.edit_root.resolve(strict=True)
-            if not root.is_dir():
-                parser.error("--edit-root must be an existing directory")
-        except (OSError, RuntimeError, ValueError):
-            parser.error("--edit-root must be an existing directory")
-        register_protected_edit(mcp, root)
-        register_alignment(mcp, root)
-        register_review(mcp, root)
-        if args.comfy_url is not None:
-            try:
-                register_comfy(mcp, root, args.comfy_url)
-            except ValueError as exc:
-                parser.error(f"--comfy-url: {exc}")
+    try:
+        mcp = create_server(
+            args.edit_root, project_config=args.project_config,
+            comfy_url=args.comfy_url, enable_qwen_reference=args.enable_qwen_reference,
+            server_version=args.server_version, validation_url=args.validation_url,
+            serve_skills=args.serve_skills,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     mcp.run(transport="streamable-http", host="127.0.0.1", port=args.port)
