@@ -12,6 +12,10 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
 ## Task Log
+
+- `[o]` Verify the opt-in SEP-2640 Skills over MCP prototype. [Issue #16](https://github.com/penica/character_mcp/issues/16) · [Prototype plan](https://github.com/penica/character_mcp/blob/feat/16-skills-over-mcp/docs/skills-over-mcp.md)
+  - Reviewed the published plan and local prototype. The pinned compatible SDK install did not complete in the coder sandbox, and the isolated Claude Code profile had no authenticated session.
+  - Remaining work: review and publish the prototype against the current baseline, validate protocol negotiation, exact resource pins and isolation on an isolated compatible SDK, and verify Claude Code discovery. Production rollout remains separate.
 Fresh-client acceptance tracking: [Issue #25](https://github.com/penica/character_mcp/issues/25) · [PR #26](https://github.com/penica/character_mcp/pull/26).
 
 - `[x]` Implement client context discovery, guide transport and binding mismatch contract. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)
