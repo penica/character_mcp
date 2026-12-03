@@ -8,6 +8,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 - Add an isolated lifecycle validation mode with a fresh-client MCP runbook, exact release and documentation grants, and independent archive and native panel readback.
 
+- Report disposable project lifecycle acceptance and commit-pinned logs in a separate GitHub Actions workflow.
 - Publish and supersede project releases using an exact pinned owner decision. Recover the same publication after an interrupted write or lost response.
 - Seal optional native overview strips with ordered panel evidence and publish the exact verified bytes to configured release or external destinations.
 

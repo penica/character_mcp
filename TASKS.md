@@ -315,6 +315,12 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - The Codex representations retained local references. Removing schema titles saved 1,048 wire bytes and zero model declaration bytes. Sharing a point definition saved 147 wire bytes and 121 model declaration bytes. Keep the existing runtime schema and exact server-side validation.
   - Ruff passed. The full unittest suite ran 238 tests with one skip, including passing feature selection and Streamable HTTP coordinate checks.
 
+- `[o]` Automate disposable lifecycle acceptance and result collection. [Issue #72](https://github.com/penica/character_mcp/issues/72)
+  - Add an isolated GitHub Actions trigger for lifecycle changes and manual reruns. Run a deterministic Streamable HTTP fixture, publish a result summary and logs tied to the exact commit, and keep the existing required check. The automated test consent is limited to disposable fixtures. The independently hosted review retains its explicit approval boundary.
+  - Acceptance: demonstrate a PR-triggered run with a pinned commit and inspectable result, verify the failure path, document how to retrieve results, and exercise the fresh-client fixture once integrated.
+  - Added the separate workflow and a local entry point for the existing decision-backed Streamable HTTP lifecycle fixture. The [contributing guide](CONTRIBUTING.md#disposable-lifecycle-acceptance) describes triggers, reruns, and artifact retrieval.
+  - Local execution passed. Running the workflow shell steps locally also verified PASS, FAIL with a forced assertion in a temporary fixture copy, and NOT RUN with a skipped test step. A GitHub PR run and the sibling fresh-client fixture integration remain pending.
+
 ## Task Log
 
 - `[x]` Define Zellij pane and tab placement for coding workers. [Issue #74](https://github.com/penica/character_mcp/issues/74)

@@ -1,0 +1,97 @@
+name: Disposable Lifecycle Acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '*.py'
+      - 'requirements*.txt'
+      - 'tests/**'
+      - 'skills/**'
+      - 'docs/mcp-guides/**'
+      - 'docs/handoffs/*acceptance*.md'
+      - 'docs/handoffs/project-lifecycle-and-documentation.md'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - 'TASKS.md'
+      - 'scripts/run-disposable-lifecycle-acceptance.sh'
+      - '.github/workflows/disposable-lifecycle-acceptance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  disposable-lifecycle:
+    name: Disposable Streamable HTTP lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      RESULT_ARTIFACT: lifecycle-acceptance-${{ github.sha }}-${{ github.run_attempt }}
+    steps:
+      - name: Set evidence directory
+        run: echo "RESULTS=$RUNNER_TEMP/disposable-lifecycle-results" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        timeout-minutes: 3
+        run: |
+          mkdir -p "$RESULTS"
+          python -m pip install -r requirements.txt 2>&1 | tee "$RESULTS/install.log"
+      - name: Run disposable lifecycle acceptance
+        id: acceptance
+        timeout-minutes: 3
+        run: |
+          {
+            tested_sha="$(git rev-parse HEAD)"
+            printf 'Checkout SHA: %s\n' "$tested_sha"
+            if [[ "$tested_sha" != "$GITHUB_SHA" ]]; then
+              echo 'Checkout SHA differs from the event SHA.'
+              exit 1
+            fi
+            bash scripts/run-disposable-lifecycle-acceptance.sh
+          } 2>&1 | tee "$RESULTS/acceptance.log"
+      - name: Write acceptance summary
+        if: always()
+        env:
+          ACCEPTANCE_OUTCOME: ${{ steps.acceptance.outcome }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          case "$ACCEPTANCE_OUTCOME" in
+            success) result=PASS ;;
+            failure) result=FAIL ;;
+            cancelled) result=CANCELLED ;;
+            *) result='NOT RUN' ;;
+          esac
+
+          mkdir -p "$RESULTS"
+          {
+            printf '## Disposable lifecycle acceptance\n\n'
+            printf -- '- Outcome: **%s**\n' "$result"
+            printf -- '- Event: `%s`\n' "$GITHUB_EVENT_NAME"
+            printf -- '- Event SHA: `%s`\n' "$GITHUB_SHA"
+            if [[ -n "$PR_HEAD_SHA" ]]; then
+              printf -- '- PR head SHA: `%s`\n' "$PR_HEAD_SHA"
+            fi
+            printf -- '- Run attempt: %s\n' "$GITHUB_RUN_ATTEMPT"
+            printf -- '- Artifact: `%s`\n' "$RESULT_ARTIFACT"
+            if [[ ! -f "$RESULTS/acceptance.log" ]]; then
+              printf '\nSee the workflow job log for setup or interruption details.\n'
+            fi
+          } > "$RESULTS/summary.md"
+          cat "$RESULTS/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RESULT_ARTIFACT }}
+          path: ${{ env.RESULTS }}
+          if-no-files-found: error
