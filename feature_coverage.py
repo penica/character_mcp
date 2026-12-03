@@ -13,6 +13,7 @@ CoverageCondition = Literal[
     "absent_effective_replacement",
     "partial_effective_replacement",
     "old_only",
+    "unresolved_old_only",
     "preservation_intersects_edit",
     "preservation_changed",
 ]
@@ -22,6 +23,8 @@ COVERAGE_COLORS = {
     "absent_effective_replacement": "#ffff00",
     "old_only": "#ff6688",
     "partial_effective_replacement": "#00d8ff",
+    "unresolved_old_only": "#e84778",
+    "restored_old_only": "#33bbaa",
     "incoming_outside_effective_permission": "#ffa500",
     "incoming_over_exclusions": "#ff00ff",
     "outgoing_outside_permission": "#ff3030",
@@ -49,7 +52,7 @@ def region_summary(mask):
 
 
 def measure_coverage(source, donor_feature, permission, exclusions, editable, preservation,
-                     alpha, opacity, base, result, required_clear):
+                     alpha, opacity, base, result, required_clear, restoration=None):
     intersect = ImageChops.darker
     subtract = ImageChops.subtract
     outgoing = subtract(source, preservation)
@@ -67,7 +70,11 @@ def measure_coverage(source, donor_feature, permission, exclusions, editable, pr
         changed = ImageChops.lighter(changed, channel)
     changed = changed.point(lambda v: 255 if v else 0)
 
+    old_only = subtract(outgoing, donor_feature)
     replacement = intersect(intersect(outgoing, donor_feature), nonzero_weight)
+    if restoration is not None:
+        restored = intersect(intersect(old_only, restoration), full_weight)
+        replacement = ImageChops.lighter(replacement, restored)
     diagnostics = {
         "incoming_outside_effective_permission": subtract(donor_feature, editable),
         "incoming_over_exclusions": intersect(donor_feature, exclusions),
@@ -75,17 +82,22 @@ def measure_coverage(source, donor_feature, permission, exclusions, editable, pr
         "outgoing_blocked_by_exclusions": intersect(intersect(outgoing, permission), exclusions),
         "absent_effective_replacement": subtract(outgoing, replacement),
         "partial_effective_replacement": subtract(replacement, full_weight),
-        "old_only": subtract(outgoing, donor_feature),
+        "old_only": old_only,
         "preservation_intersects_edit": intersect(preservation, nonzero_weight),
         "preservation_changed": intersect(preservation, changed),
     }
+    if restoration is not None:
+        diagnostics["unresolved_old_only"] = subtract(old_only, restored)
     regions = {
         "S": source, "D": donor_feature, "P": permission, "E": exclusions,
         "W": nonzero_weight, "K": preservation, "effective_permission": editable,
         "full_weight": full_weight, "changed": changed, **diagnostics,
     }
+    if restoration is not None:
+        regions["restored_old_only"] = restored
     summaries = {name: region_summary(mask) for name, mask in regions.items()}
-    warnings = [name for name in diagnostics if summaries[name]["pixels"]]
+    warnings = [name for name in diagnostics if summaries[name]["pixels"]
+                and (name != "old_only" or restoration is None)]
     report = {
         "version": 1, "regions": summaries, "warnings": warnings, "required_clear": required_clear,
         "failures": [name for name in required_clear if summaries[name]["pixels"]],
@@ -96,5 +108,6 @@ def measure_coverage(source, donor_feature, permission, exclusions, editable, pr
 def coverage_overlay(base, regions):
     overlay = base.convert("RGBA")
     for name, color in COVERAGE_COLORS.items():
-        overlay.paste(color, mask=regions[name])
+        if name in regions:
+            overlay.paste(color, mask=regions[name])
     return overlay

@@ -6,7 +6,7 @@ The MCP initialize response directs Character MCP requests to this tool first. I
 {"name":"get_context","arguments":{}}
 ```
 
-Read `structuredContent.binding` for the environment and exact project and job IDs. An unbound ID is null. Use the matching tool entry in `path_bases` for scope and the relative-path entries for the origin of each path convention. `destinations` gives project-relative candidate and QC directories and the review packet convention and scope. The default `candidates_path` for approval preparation is `<release_root>/Candidates`.
+Read `structuredContent.binding` for the environment and exact project and job IDs. An unbound ID is null. Use the matching tool entry in `path_bases` for scope and the relative-path entries for the origin of each path convention. `destinations` gives project-relative candidate and QC directories and the review packet convention and scope. The default `candidates_path` for approval preparation is `<release_root>/Candidates`. A configured QC bundle policy appears under `authorized_destinations.evidence_bundles`, with the bundle root, group paths and generated Markdown permission. A bound `record_edit` advertises job output and both reference path bases.
 
 `workflows.solid_color` and `workflows.qwen_reference` report their configuration through `enabled`, with submit inputs and defaults. An enabled workflow has `runtime_state: "unchecked"` because this call makes no ComfyUI request. For status polling, pass `action: "status"` and the original `submission_key` to `comfy_generate`.
 

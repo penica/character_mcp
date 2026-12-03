@@ -33,3 +33,51 @@ Export the verified synthetic offline replay PNG as a revision-qualified candida
 ~~~json
 {"tool":"export_job_results","save":"export_retry","arguments":"$export_plan.write_arguments"}
 ~~~
+
+## Indexed evidence bundles
+
+The operator may configure a dedicated directory below QC, groups and generated Markdown independently of the legacy `allow_markdown` setting.
+
+~~~
+{
+  "evidence_bundles": {
+    "qc_root": "QC/Bundles",
+    "groups": {"review": "Review", "trace": "Traces"},
+    "generated_markdown": true
+  }
+}
+~~~
+
+Discover this policy at `get_context.authorized_destinations.evidence_bundles`. Group names are portable IDs. Group values are distinct, non-overlapping relative directory paths. Use a portable, caller-chosen `bundle_id` scoped to that QC root. Grouped outputs supply `group` and an exact destination below `<qc_root>/<bundle_id>/<configured group path>/`. The candidate follows the normal candidate destination policy and omits `group`. If the bundled record names a candidate, the exported candidate must match its byte hash. The bundle namespace is reserved for the bundle interface. Existing exports elsewhere retain the same two gates for arbitrary Markdown.
+
+Example plan arguments. Substitute the written `record_edit.record_ref` for the whole placeholder value and use actual fixture filenames. Omitted source pins are discovered by the plan.
+
+~~~
+{
+  "project_id": "character",
+  "job_id": "test-edit",
+  "bundle": {
+    "bundle_id": "take-one",
+    "record_ref": "$record_write.record_ref",
+    "generate_markdown": true
+  },
+  "outputs": [
+    {"role":"candidate","job_path":"candidate.png","destination":"Release/Candidates/result.png"},
+    {"role":"comparison","job_path":"comparison.png","destination":"QC/Bundles/take-one/Review/comparison.png","group":"review"},
+    {"role":"verification","job_path":"verify.json","destination":"QC/Bundles/take-one/Traces/verify.json","group":"trace"}
+  ],
+  "preview_roles": ["comparison", "candidate"]
+}
+~~~
+
+- `bundle.record_ref` is optional for evidence-only bundles. For a record-only bundle provide `outputs: []`. The server copies a pinned record to `record.json`. This is the entire canonical record, including its original root bases.
+- `bundle.generate_markdown` defaults to false. With a pinned record and operator permission, the server renders a fixed summary to `record.md` in the same QC bundle. The summary uses controlled fields and points to the pinned JSON for free-form evidence. Caller-supplied Markdown is excluded from bundles.
+- `index.json` has contract `export_job_results/bundle/v1`, the binding IDs, bundle ID, optional source record ref and a `members` array. Each member gives the role, group or null, project-relative path, byte hash and size. Generated output roles are `bundle-index`, `edit-record`, and `edit-summary`. Generated rows carry destination and hash fields and have no `job_path`. The index does not list itself.
+- Select 1–4 distinct PNG roles using `preview_roles`, or use the legacy `preview_role`. On complete writes, `previews` and native PNG blocks follow the requested order. Each preview is bounded to 512 pixels on the longest side and keeps the full file's project path and hash in its metadata. Image blocks follow the JSON text block.
+- Bundle members fit independent inspection limits (PNG up to 16 MiB and 4,194,304 decoded pixels, JSON up to 1 MiB). The 128 MiB source budget includes the job record. Generated files are additional to the 128 caller-supplied rows.
+
+Review the plan's destinations and pins, then call `export_job_results` using `write_arguments` verbatim. Installation starts only after preflight. The index is installed first to reserve the bundle ID across retries. An index alone records the expected members. Completion requires a `complete` receipt or independent readback of every expected member.
+
+In a fresh session, send each verified output row to `inspect_file` as `{"root":"project","path":"<destination>","expected_sha256":"<destination_sha256>","preview":false}`. Read the index from `structuredContent.json`, compare each member's pin with the corresponding readback, and read the generated summary from `structuredContent.markdown`. Record these independently verified project pins in a new `record_edit` version. Keep the original write arguments and source bytes until recovery is complete. For a partial write or project lock contention, retry those arguments. A competing plan with different indexed members requires a new bundle ID. Restore matching bytes or choose new destinations if readback reports a conflict.
+
+The disposable fixture suite provisions PNGs, a record, and the operator binding, then uses the public Streamable HTTP tool entry points and independent inspection. Run it from the repository root with `.venv/bin/python -m unittest discover -s tests -p test_edit_record_bundles.py -v`.

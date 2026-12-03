@@ -144,8 +144,32 @@ The following region names are also selectable strict conditions. Outgoing means
 | `preservation_intersects_edit` | K intersect W | Green |
 | `preservation_changed` | K intersect changed | White |
 
-Preview saves a separate full-resolution artifact with `role: "coverage_overlay"` when `include_overlay` is true (the default). Show it with `coverage_overlay_legend`, which gives the exact hex colors. Later rows in the table cover earlier colors where regions overlap. The original permission overlay is also available. Check `artifacts[].content_index` for the PNG image block or use the job-relative `path` and file `sha256` for retrieval. Set `include_overlay: false` to omit both overlays.
+Preview saves a separate full-resolution artifact with `role: "coverage_overlay"` when `include_overlay` is true (the default). Show it with `coverage_overlay_legend`, which gives the exact hex colors. Later rows in the table cover earlier colors where regions overlap. The restoration colors described below render after partial replacement and before permission and exclusion diagnostics. The original permission overlay is also available. Check `artifacts[].content_index` for the PNG image block or use the job-relative `path` and file `sha256` for retrieval. Set `include_overlay: false` to omit both overlays.
 
 Preview reports each nonempty condition in `feature_coverage.warnings`. `required_clear` defaults to an empty list. Select the conditions that must have zero pixels. The server treats the selection as an unordered set and returns it in `feature_coverage.required_clear`. It returns selected nonempty conditions in `feature_coverage.failures`. Changes to the selection or to any reviewed input path or file hash require a new review. The extra mask pins appear as `input_sha256.source_feature` and, when supplied, `input_sha256.preserve_feature`. Present the coverage, legend, and exact composite to the owner. Apply with identical edit inputs, the preview's `review_id`, and `confirmed: true`. Matching reviews with strict failures return an MCP error listing the failed conditions before saving a candidate.
 
-For subsequent donor preparation, use `old_only` as the geometric restoration candidate and `absent_effective_replacement` to locate source coverage gaps, including protected or zero-weight areas. Inspect permission, exclusions, K and the material underneath before designating any restoration mask. An old-only pixel can already have changed RGB, and a full-weight pixel can still require restoration. The version 1 region names describe binary masks on the target canvas. The current tool returns summaries and an overlay so a future donor preparation step can reuse those masks and names without deriving geometry from the colored preview.
+### Prepared restoration
+
+Pass the `next_call` returned by [prepare_donor](prepare_donor.md). For a
+manual handoff, supply `restoration_path` as a native binary L PNG with
+explicit `source_feature_path` and `donor_feature_path`. Its file pin
+appears in `input_sha256.restoration` and its path and bytes are bound to
+the review ID. This mask declares the old-only pixels intended for
+restoration. It has no effect on compositing.
+
+- `old_only` remains the geometric region (S minus K) minus D and remains
+  selectable as a strict geometry check.
+- `restored_old_only` intersects old-only, the declared restoration mask
+  and full effective blend weight. It adds these pixels to effective
+  replacement and appears in teal on the overlay. It describes full
+  application of the declared restoration samples, including identical
+  samples. The preparation tool verifies the restored RGB against the
+  declared source.
+- `unresolved_old_only` is old-only minus restored pixels. It includes
+  undeclared, clipped, excluded, zero-weight or partial-weight restoration
+  candidates and appears in rose on the overlay. Use it as the strict
+  gate for remaining old-only pixels. It takes the place of the old-only
+  warning when a restoration mask is supplied.
+
+Without a restoration mask, existing coverage reports, warnings and
+strict conditions retain their behavior.

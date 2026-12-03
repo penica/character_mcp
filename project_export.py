@@ -17,7 +17,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import NotRequired, TypedDict
 
 from approval_set import PROTECTED, _check_alias, _checked_directory, _name_key, _path_parts
-from artifact_io import _read_file, _validate_sha256, plan_sha256
+from artifact_io import _read_file, _validate_sha256, canonical_json, plan_sha256
+from edit_record import FileRef, Identifier, decode_version
+from file_inspection import MAX_BYTES as INSPECT_MAX_BYTES
+from file_inspection import MAX_PIXELS as INSPECT_MAX_PIXELS
+from file_inspection import MAX_TEXT_BYTES
 from project_config import PORTABLE_ID, ProjectConfig
 from project_stage import MAX_INPUTS, MAX_MEMBER_BYTES, MAX_PIXELS, MAX_TOTAL_BYTES
 from publish_approved_set import _atomic_file, _validate_tree
@@ -28,6 +32,8 @@ PROTECTED_NAMES = PROTECTED | {
     "archive_index.json", "prepare_complete.json",
 }
 PROTECTED_TOKEN = re.compile(r"(?:^|[_. -])(manifest|approval|approved|archive|archives)(?:$|[_. -])")
+MAX_NAMED_PREVIEWS = 4
+BUNDLE_ROLES = {"bundle-index", "edit-record", "edit-summary"}
 ARCHIVE_TIMESTAMP = re.compile(r"[0-9]{4}(?:-[0-9]{2}){4}")
 
 
@@ -37,9 +43,22 @@ class ProjectOutput(BaseModel):
     job_path: str
     role: str
     destination: str
+    group: Identifier | None = None
     expected_sha256: str | None = Field(
         default=None, description="Job file SHA-256. Plan discovers an omitted pin. Write requires the reviewed pin."
     )
+
+
+class ExportBundle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bundle_id: Identifier
+    record_ref: FileRef | None = None
+    generate_markdown: bool = False
+
+
+class BundleCandidateMismatch(ValueError):
+    """The selected export candidate differs from the record's candidate pin."""
 
 
 class ProjectLockBusy(ValueError):
@@ -66,17 +85,24 @@ def _bounded_parts(path):
     return parts
 
 
-def _destination_parts(config, path, role, allow_markdown):
+def _destination_parts(config, path, role, allow_markdown, *, bundle=False, generated_markdown=False):
     parts = _bounded_parts(path)
     keys = list(map(_name_key, parts))
     if any(key in PROTECTED_NAMES or PROTECTED_TOKEN.search(key) or ARCHIVE_TIMESTAMP.fullmatch(key) for key in keys):
         raise ValueError("Choose a destination outside protected manifests, approvals and archives.")
+    namespace = config.evidence_bundles
+    if namespace and not bundle:
+        reserved = list(map(_name_key, _bounded_parts(namespace.qc_root)))
+        if keys[:len(reserved)] == reserved:
+            raise ValueError("Use the configured bundle interface within the reserved QC bundle root.")
     suffix = PurePosixPath(path).suffix.lower()
     if _name_key(role) == "candidate":
         if suffix != ".png":
             raise ValueError("Export the candidate as a PNG.")
         directories = config.candidate_dirs
-    elif suffix in {".png", ".json"} or (suffix == ".md" and config.allow_markdown and allow_markdown):
+    elif suffix in {".png", ".json"} or (
+        suffix == ".md" and (generated_markdown or (config.allow_markdown and allow_markdown))
+    ):
         directories = config.qc_dirs
     else:
         raise ValueError("Export PNG or JSON evidence, or enable Markdown (.md) in both the server configuration and request.")
@@ -102,10 +128,11 @@ def _reject_json_constant(value):
     raise ValueError("JSON numbers must be finite.")
 
 
-def _decode(data, suffix, preview):
+def _decode(data, suffix, preview, *, inspectable):
     if suffix == ".png":
         with Image.open(BytesIO(data), formats=["PNG"]) as image:
-            if image.width * image.height > MAX_PIXELS or image.n_frames != 1:
+            max_pixels = INSPECT_MAX_PIXELS if inspectable else MAX_PIXELS
+            if image.width * image.height > max_pixels or image.n_frames != 1:
                 raise ValueError("Select a single-frame PNG within the decoded pixel limit.")
             image.load()
             if preview:
@@ -120,7 +147,9 @@ def _decode(data, suffix, preview):
     else:
         decoded = data.decode("utf-8")
         if suffix == ".json":
-            json.loads(decoded, parse_constant=_reject_json_constant)
+            document = json.loads(decoded, parse_constant=_reject_json_constant)
+            if inspectable:
+                canonical_json(document)
     return None
 
 
@@ -128,33 +157,119 @@ def _block(code, message, **context):
     return {"code": code, "message": message, **context}
 
 
-def _prepare_request(config, outputs, execution, preview_role, allow_markdown):
-    if not 1 <= len(outputs) <= MAX_INPUTS:
-        raise ValueError(f"Supply 1–{MAX_INPUTS} outputs.")
+def _prepare_request(config, outputs, execution, selected_roles, allow_markdown, bundle):
+    if len(outputs) > MAX_INPUTS or (not outputs and not (bundle and bundle.record_ref)):
+        raise ValueError(f"Supply 1–{MAX_INPUTS} outputs or a bundle record_ref.")
     roles = [row.role for row in outputs]
     if any(not PORTABLE_ID.fullmatch(role) for role in roles) or len(set(map(_name_key, roles))) != len(roles):
         raise ValueError("Supply unique portable role identifiers of 1–64 characters.")
-    if preview_role is not None and not any(
-        row.role == preview_role and PurePosixPath(row.destination).suffix.lower() == ".png" for row in outputs
-    ):
-        raise ValueError("Select the exact role of a PNG output for preview.")
-    _validate_tree([row.destination for row in outputs])
-    _validate_tree(list(dict.fromkeys(row.job_path for row in outputs)))
+    if any(not any(
+        row.role == role and PurePosixPath(row.destination).suffix.lower() == ".png" for row in outputs
+    ) for role in selected_roles):
+        raise ValueError("Select the exact role of a PNG output for each preview.")
+    namespace = config.evidence_bundles
+    bundle_root = None
+    if bundle:
+        if not namespace:
+            raise ValueError("Ask the operator to configure evidence bundles.")
+        bundle_root = f"{namespace.qc_root}/{bundle.bundle_id}"
+        if bundle.record_ref and bundle.record_ref.root != "job":
+            raise ValueError("Supply the job record_ref returned by record_edit.")
+        if bundle.generate_markdown and not (namespace.generated_markdown and bundle.record_ref):
+            raise ValueError("Generated Markdown requires operator permission and a pinned edit record.")
+        if set(map(_name_key, roles)) & BUNDLE_ROLES:
+            raise ValueError("Choose roles outside the reserved bundle roles.")
     paths = []
     for row in outputs:
         if execution == "write" or row.expected_sha256 is not None:
             _validate_sha256(row.expected_sha256)
         source = _bounded_parts(row.job_path)
-        destination = _destination_parts(config, row.destination, row.role, allow_markdown)
+        grouped = bundle is not None and _name_key(row.role) != "candidate"
+        if grouped:
+            group = namespace.groups.get(row.group)
+            if group is None or not row.destination.startswith(f"{bundle_root}/{group}/"):
+                raise ValueError("Place each bundle evidence file below its configured group directory.")
+        elif row.group is not None:
+            raise ValueError("Use group only for bundle QC evidence.")
+        destination = _destination_parts(
+            config, row.destination, row.role, allow_markdown and not bundle, bundle=grouped,
+        )
         if PurePosixPath(row.job_path).suffix.lower() != PurePosixPath(row.destination).suffix.lower():
             raise ValueError(f"Use matching file extensions for role {row.role!r}.")
         paths.append((source, destination))
-    return paths
+    generated = {}
+    if bundle:
+        generated["bundle-index"] = f"{bundle_root}/index.json"
+        if bundle.record_ref:
+            generated["edit-record"] = f"{bundle_root}/record.json"
+        if bundle.generate_markdown:
+            generated["edit-summary"] = f"{bundle_root}/record.md"
+        for role, destination in generated.items():
+            _destination_parts(
+                config, destination, role, False, bundle=True, generated_markdown=role == "edit-summary",
+            )
+    _validate_tree([row.destination for row in outputs] + list(generated.values()))
+    _validate_tree(list(dict.fromkeys(row.job_path for row in outputs)))
+    return paths, generated
 
 
-def _source_snapshot(job_fd, source, item, limit, preview):
+def _generated_row(role, destination, data):
+    return {
+        "role": role, "destination": destination, "expected_sha256": sha256(data).hexdigest(),
+        "bytes": len(data), "state": "unexamined",
+    }
+
+
+def _bundle_snapshots(config, job_fd, bundle, generated, items, remaining):
+    members = []
+    if bundle.record_ref:
+        ref = bundle.record_ref
+        data = _read_at(job_fd, _bounded_parts(ref.path), min(remaining, MAX_TEXT_BYTES))
+        if sha256(data).hexdigest() != ref.sha256:
+            raise ValueError("Edit record hash changed.")
+        record = decode_version(data, config, ref.path)
+        candidate = record.provenance.candidate
+        if candidate and any(
+            _name_key(item["role"]) == "candidate" and item["expected_sha256"] != candidate.sha256
+            for item in items
+        ):
+            raise BundleCandidateMismatch
+        members.append((_generated_row("edit-record", generated["edit-record"], data), data))
+        if bundle.generate_markdown:
+            provenance = record.provenance
+            summary = (
+                "# Edit record\n\n"
+                f"Record: `{record.record_id}` version {record.version}\n\n"
+                f"Phase: `{provenance.phase}`\n\n"
+                f"Technical: `{provenance.technical.state}`\n\n"
+                f"Artistic: `{provenance.artistic.state}`\n\n"
+                f"Next action: `{provenance.next_action.action}`\n\n"
+                f"See `record.json` (SHA-256 `{ref.sha256}`) for provenance and the next action's instructions.\n"
+            ).encode("utf-8")
+            members.append((_generated_row("edit-summary", generated["edit-summary"], summary), summary))
+
+    index = canonical_json({
+        "contract": "export_job_results/bundle/v1",
+        "project_id": config.project_id, "job_id": config.job_id, "bundle_id": bundle.bundle_id,
+        "record_ref": bundle.record_ref.model_dump(mode="json") if bundle.record_ref else None,
+        "members": [
+            {
+                "role": item["role"], "group": item.get("group"), "path": item["destination"],
+                "sha256": item["expected_sha256"], "bytes": item["bytes"],
+            }
+            for item in [*items, *(row for row, _ in members)]
+        ],
+    }) + b"\n"
+    # Reserve the bundle ID before installing members. Its index specifies expected bytes.
+    return [(_generated_row("bundle-index", generated["bundle-index"], index), index), *members]
+
+
+def _source_snapshot(job_fd, source, item, limit, preview, *, inspectable=False):
     context = {"role": item["role"], "job_path": item["job_path"]}
     expected = item.get("expected_sha256")
+    suffix = PurePosixPath(item["job_path"]).suffix.lower()
+    if inspectable:
+        limit = min(limit, INSPECT_MAX_BYTES if suffix == ".png" else MAX_TEXT_BYTES)
     try:
         data = _read_at(job_fd, source, limit)
     except FileNotFoundError:
@@ -175,7 +290,7 @@ def _source_snapshot(job_fd, source, item, limit, preview):
     item["expected_sha256"] = actual
     item["bytes"] = len(data)
     try:
-        thumbnail = _decode(data, PurePosixPath(item["job_path"]).suffix.lower(), preview)
+        thumbnail = _decode(data, suffix, preview, inspectable=inspectable)
     except (OSError, ValueError, SyntaxError, RecursionError, Image.DecompressionBombError):
         return None, None, _block("invalid_format", "Supply a readable file of the requested format.", **context)
     return data, thumbnail, None
@@ -224,33 +339,61 @@ def _install_verified(project_fd, destination, item, data):
         return actual
 
 
-def _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_sha256, result):
+def _export_locked(config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result, generated):
     snapshots = []
-    preview = None
+    previews = {}
+    selected_roles = request.get("preview_roles") or ([request["preview_role"]] if request["preview_role"] else [])
     remaining = MAX_TOTAL_BYTES
     items = result["outputs"]
     blockers = result["blockers"]
     for (source, destination), item in zip(paths, items):
         data, thumbnail, source_blocker = _source_snapshot(
-            job_fd, source, item, min(MAX_MEMBER_BYTES, remaining), item["role"] == request["preview_role"],
+            job_fd, source, item, min(MAX_MEMBER_BYTES, remaining), item["role"] in selected_roles,
+            inspectable=bool(generated),
         )
         if source_blocker:
             blockers.append(source_blocker)
         else:
             remaining -= len(data)
-        snapshots.append(data)
+        snapshots.append((destination, item, data))
         if thumbnail is not None:
-            preview = thumbnail
+            previews[item["role"]] = thumbnail
+
+    ready = all(data is not None for _, _, data in snapshots)
+    bundle_items = []
+    if ready and generated:
+        try:
+            bundle = ExportBundle.model_validate(request["bundle"])
+            bundle_items = _bundle_snapshots(config, job_fd, bundle, generated, items, remaining)
+        except BundleCandidateMismatch:
+            ready = False
+            blockers.append(_block(
+                "bundle_candidate_mismatch", "Use the exact candidate bytes pinned in the edit record.",
+            ))
+        except (OSError, ValueError):
+            ready = False
+            blockers.append(_block("invalid_bundle_record", "Restore the exact readable record and its job pin."))
+
+    # The index reserves the bundle ID across interrupted or competing writes.
+    augmented = [(_bounded_parts(row["destination"]), row, data) for row, data in bundle_items]
+    result["outputs"] = items + [row for row, _ in bundle_items]
+    snapshots = augmented[:1] + snapshots + augmented[1:]
+    for destination, item, _ in snapshots:
         destination_blocker = _inspect_destination(project_fd, destination, item)
         if destination_blocker:
             blockers.append(destination_blocker)
 
-    if execution == "write" or all(data is not None for data in snapshots):
+    if ready or (execution == "write" and not generated):
         request["outputs"] = [
-            {field: item[field] for field in ("job_path", "destination", "role", "expected_sha256")}
+            {field: item[field] for field in ("job_path", "destination", "role", "expected_sha256", "group") if field in item}
             for item in items
         ]
-        digest = plan_sha256({"contract": "export_job_results/v1", **request})
+        reviewed = {"contract": "export_job_results/v1", **request}
+        if bundle_items:
+            reviewed["generated"] = [
+                [row["role"], row["destination"], row["expected_sha256"]] for row, _ in bundle_items
+            ]
+        digest = plan_sha256(reviewed)
         if execution == "write" and expected_plan_sha256 != digest:
             blockers.append(_block("plan_mismatch", "Pass the digest and exact write_arguments from the reviewed plan."))
         else:
@@ -258,14 +401,14 @@ def _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_
                 plan_sha256=digest, write_arguments={**request, "execution": "write", "expected_plan_sha256": digest},
             )
     if blockers:
-        if any(item["state"] == "conflict" for item in items):
+        if any(item["state"] == "conflict" for item in result["outputs"]):
             result["status"] = "conflict"
-        return None
+        return []
     if execution == "plan":
         result["status"] = "planned"
-        return None
+        return []
 
-    for (_, destination), item, data in zip(paths, items, snapshots):
+    for destination, item, data in snapshots:
         try:
             item["destination_sha256"] = _install_verified(project_fd, destination, item, data)
         except (OSError, ValueError):
@@ -276,23 +419,38 @@ def _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_
                 "install_interrupted", "Check storage access and retry the same write_arguments.",
                 role=item["role"], destination=item["destination"],
             ))
-            if any(row["state"] in {"verified", "present_unverified", "unverified"} for row in items):
+            if any(row["state"] in {"verified", "present_unverified", "unverified"} for row in result["outputs"]):
                 result["status"] = "partial"
             elif item["state"] == "conflict":
                 result["status"] = "conflict"
-            return None
+            return []
         item["state"] = "verified"
 
     result["status"] = "complete"
-    if preview is not None:
-        preview_bytes, geometry = preview
-        selected = next(item for item in items if item["role"] == request["preview_role"])
-        result["preview"] = {
-            "role": selected["role"], "project_path": selected["destination"], "sha256": selected["destination_sha256"],
+    images = []
+    metadata = []
+    for role in selected_roles:
+        preview_bytes, geometry = previews[role]
+        selected = next(item for item in items if item["role"] == role)
+        metadata.append({
+            "role": role, "project_path": selected["destination"], "sha256": selected["destination_sha256"],
             **geometry,
-        }
-        return preview_bytes
-    return None
+        })
+        images.append(preview_bytes)
+    if request["preview_role"]:
+        result["preview"] = metadata[0]
+    if request.get("preview_roles") is not None:
+        result["previews"] = metadata
+    return images
+
+
+class ExportPreview(TypedDict):
+    role: str
+    project_path: str
+    sha256: str
+    width: int
+    height: int
+    reduced: bool
 
 
 class ExportResult(TypedDict):
@@ -304,6 +462,7 @@ class ExportResult(TypedDict):
     plan_sha256: NotRequired[str]
     write_arguments: NotRequired[dict[str, object]]
     preview: NotRequired[dict[str, object]]
+    previews: NotRequired[list[ExportPreview]]
 
 
 def register_export_job_results(mcp, config: ProjectConfig):
@@ -316,6 +475,8 @@ def register_export_job_results(mcp, config: ProjectConfig):
         expected_plan_sha256: str | None = None,
         preview_role: str | None = None,
         allow_markdown: bool = False,
+        bundle: ExportBundle | None = None,
+        preview_roles: Annotated[list[Identifier], Field(min_length=1, max_length=MAX_NAMED_PREVIEWS)] | None = None,
     ) -> Annotated[CallToolResult, ExportResult]:
         """Copy job-root outputs to authorized bound-project candidate or QC paths.
 
@@ -323,13 +484,18 @@ def register_export_job_results(mcp, config: ProjectConfig):
         source pins. Use its exact write_arguments to write or retry. A complete
         write can include an MCP PNG preview. See the export_job_results guide."""
         result = {"status": "blocked", "outputs": [], "blockers": []}
-        preview = None
+        previews = []
         if project_id != config.project_id or job_id != config.job_id:
             result["blockers"].append(_block("binding_mismatch", "Supply the project_id and job_id assigned to this server."))
         else:
             result.update(project_id=project_id, job_id=job_id)
             try:
-                paths = _prepare_request(config, outputs, execution, preview_role, allow_markdown)
+                selected_roles = preview_roles if preview_roles is not None else ([preview_role] if preview_role else [])
+                if preview_roles is not None and (preview_role is not None or len(set(preview_roles)) != len(preview_roles)):
+                    raise ValueError("Choose distinct preview_roles or a single legacy preview_role.")
+                if preview_role == "":
+                    raise ValueError("Select the exact role of a PNG output for preview.")
+                paths, generated = _prepare_request(config, outputs, execution, selected_roles, allow_markdown, bundle)
                 if execution == "write":
                     _validate_sha256(expected_plan_sha256)
             except ValueError as exc:
@@ -340,12 +506,18 @@ def register_export_job_results(mcp, config: ProjectConfig):
                     "project_id": project_id, "job_id": job_id, "preview_role": preview_role,
                     "allow_markdown": allow_markdown,
                 }
+                if bundle is not None:
+                    request["bundle"] = bundle.model_dump(mode="json")
+                if preview_roles is not None:
+                    request["preview_roles"] = preview_roles
                 try:
                     with (
                         config.project_root.open() as project_fd, project_directory_lock(project_fd),
                         config.job_root.open() as job_fd,
                     ):
-                        preview = _export_locked(project_fd, job_fd, paths, request, execution, expected_plan_sha256, result)
+                        previews = _export_locked(
+                            config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result, generated,
+                        )
                 except ProjectLockBusy as exc:
                     result["blockers"].append(_block("project_busy", str(exc)))
                 except (OSError, ValueError):
@@ -354,8 +526,7 @@ def register_export_job_results(mcp, config: ProjectConfig):
                     ))
 
         content = [TextContent(type="text", text=json.dumps(result, ensure_ascii=False))]
-        if preview is not None:
-            content.append(MCPImage(data=preview, format="png").to_image_content())
+        content.extend(MCPImage(data=preview, format="png").to_image_content() for preview in previews)
         return CallToolResult(content=content, structured_content=result)
 
     return export_job_results

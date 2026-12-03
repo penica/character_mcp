@@ -265,6 +265,6 @@ After the owner explicitly approves the exact review manifest, use these `publis
 }
 ```
 
-For supersession, use `publication_kind: "supersession"` and the original `expected_current_manifest_sha256`. Project publication accepts derivatives from a sealed `review_path`. Publication destinations and prior files to archive or retire must be inside the selected release and outside other configured release, candidate and QC directories. An out-of-scope legacy derivative blocks the plan.
+For supersession, use `publication_kind: "supersession"` and the original `expected_current_manifest_sha256`. Project publication accepts derivatives from a sealed `review_path`. An operator can grant exact external derivative paths and SHA-256 pins for the selected release. An out-of-scope legacy derivative blocks the plan. Follow the [external overview setup and calls](../../../docs/mcp-guides/publish_approved_set.md#external-overview-on-a-configured-project).
 
 Send the complete publication `write_arguments` and keep that object for retry. Project writes share the export lock, and the active manifest switch commits publication. After completion, independently reopen the active manifest, members, and any `archive.archived_manifest_path` and `archive.archived_files` entries on the project root using their receipt pins.
