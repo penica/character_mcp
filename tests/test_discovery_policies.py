@@ -115,7 +115,8 @@ class DiscoveryPoliciesTest(unittest.IsolatedAsyncioTestCase):
 
         qwen = create_server(job, enable_qwen_reference=True, **options)
         qwen_context = (await qwen.call_tool("get_context", {"detail": "full"})).structured_content
-        self.assertEqual(qwen_context["tools"], context["tools"])
+        self.assertEqual(qwen_context["tools"], sorted([*context["tools"], "regional_generation"]))
+        self.assertEqual(qwen_context["path_bases"]["regional_generation"], "job_root")
         self.assertNotEqual(qwen_context["tool_schema_sha256"], expected.hexdigest())
         self.assertEqual(qwen_context["workflows"]["qwen_reference"]["limits"]["reference_count"], 2)
 

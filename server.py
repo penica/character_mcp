@@ -31,6 +31,7 @@ from production_discovery import register_production_discovery
 from protected_edit import register_protected_edit
 from publish_approved_set import register_publish_approved_set
 from reference_alignment import register_alignment
+from regional_generation import register_regional_generation
 from review_images import register_review
 from workflow_resume import register_resume_workflow
 
@@ -123,6 +124,8 @@ def create_server(
             if r03_validation:
                 options["enable_r03_fixture"] = True
             register_comfy(mcp, root, comfy_url, **options)
+            if enable_qwen_reference:
+                register_regional_generation(mcp, root)
         except ValueError as exc:
             raise ValueError(f"--comfy-url: {exc}") from exc
     register_source_packet(mcp, root)

@@ -212,6 +212,7 @@ def register_discovery(
             "review_images": job_base,
             "prepare_candidates": job_base,
             "prepare_donor": job_base,
+            **({"regional_generation": job_base} if "regional_generation" in tools else {}),
             "normalize_image_color": job_base,
             "prepare_candidates.with_project_id": project_base,
             "prepare_approval_set": lifecycle_base,
@@ -227,6 +228,7 @@ def register_discovery(
                     "artifact_verify_replay", "build_edit_mask", "comfy_generate",
                     "export_job_results", "prepare_approval_set", "prepare_candidates", "prepare_donor",
                     "normalize_image_color", "protected_edit", "publish_approved_set", "review_images", "select_native_feature",
+                    *(["regional_generation"] if "regional_generation" in tools else []),
                 ],
             },
             "project_relative": {
