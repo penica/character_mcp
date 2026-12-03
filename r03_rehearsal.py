@@ -1,4 +1,4 @@
-"""Run #53's r03 coordinator review or a separate disposable developer exercise."""
+"""Run #53's r03 review, existing-run continuation or disposable developer exercise."""
 
 import argparse
 from base64 import b64decode
@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -401,24 +402,37 @@ def reject_initial(mcp, reconnect, fixture, preview, receipt):
     require(rejected["status"] == "rejected" and rejected["next_call"] is None, rejected)
 
 
-def post_apply(mcp, reconnect, fixture, args, fault, offline):
-    binding = {key: fixture["calls"]["stage"][key] for key in ("project_id", "job_id")}
+def reopen_review(mcp, fixture, receipt_ref, review_id, evidence):
+    receipt = mcp.inspect(receipt_ref, phase="continuation")["json"]
+    require(receipt["review_id"] == review_id, "The supplied review ID differs from the pinned receipt.")
+    require(receipt["preview_artifacts"]["proposed"]["pixel_sha256"] == fixture["oracle"]["pixel_sha256"],
+            "The pinned review does not match the r03 oracle.")
+    approval = {"scope": "reviewed_protected_edit", "review_sha256": receipt_ref["sha256"],
+                "evidence": evidence}
+    state = resume(mcp, fixture, phase="continuation", review_receipt=receipt_ref, owner_approval=approval)
+    require(not state["blockers"] and state["evidence"].get("review_receipt") == receipt_ref and
+            state["owner_decisions"].get("apply_attestation") == approval, state)
+    if state["status"] in {"ready_to_apply", "apply_interrupted"}:
+        call = state["next_call"]
+        args = call["arguments"]
+        require((call.get("name") or call.get("tool")) == "protected_edit" and args["stage"] == "apply" and args["confirmed"] is True and
+                args["review_id"] == review_id and args["review_receipt"] == receipt_ref and
+                args["owner_approval"] == approval, call)
+    return state
+
+
+def developer_apply(mcp, reconnect, fixture, args, fault, offline):
     absent = len(mcp.report["calls"])
     mcp.call("protected_edit", args, phase="apply", negative=True)
     require("error" in mcp.report["calls"][absent], "Apply without consent was accepted")
-    approved = args | {"confirmed": True, "owner_approval": {
-        "scope": "reviewed_protected_edit", "review_sha256": args["review_receipt"]["sha256"],
-        "evidence": SYNTHETIC_CONSENT,
-    }}
-    ready = resume(mcp, fixture, phase="apply", review_receipt=args["review_receipt"],
-                   owner_approval=approved["owner_approval"])
+    ready = reopen_review(reconnect(), fixture, args["review_receipt"], args["review_id"], SYNTHETIC_CONSENT)
     require(ready["status"] == "ready_to_apply", ready)
     approved = ready["next_call"]["arguments"]
     fault("intent.json")
     mcp.forward(ready["next_call"], phase="apply", lost=True)
     fault("restart")
     mcp = reconnect()
-    interrupted = resume(mcp, fixture, phase="apply", review_receipt=args["review_receipt"])
+    interrupted = reopen_review(mcp, fixture, args["review_receipt"], args["review_id"], SYNTHETIC_CONSENT)
     require(interrupted["status"] == "apply_interrupted" and interrupted["next_call"] == ready["next_call"],
             interrupted)
     mcp.report["recovered_transport_failures"] += 1
@@ -428,13 +442,20 @@ def post_apply(mcp, reconnect, fixture, args, fault, offline):
     mcp = reconnect()
     retried = mcp.call("protected_edit", approved, phase="apply")
     require(retried["apply_receipt"] == applied["apply_receipt"] and output(retried) == output(applied), retried)
-    mcp.inspect(applied["review_receipt"], phase="apply")
-    mcp.inspect(applied["apply_receipt"], phase="apply")
-    candidate = output(applied)
-    saved = mcp.inspect(candidate, phase="apply")
+    state = reopen_review(mcp, fixture, args["review_receipt"], args["review_id"], SYNTHETIC_CONSENT)
+    post_apply(mcp, reconnect, fixture, state, offline=offline)
+    mcp.report["developer_verdict"] = "Synthetic post-apply chain passed"
+
+
+def post_apply(mcp, reconnect, fixture, resumed, *, offline=None):
+    require(resumed["status"] == "applied" and not resumed["blockers"], resumed)
+    evidence = resumed["evidence"]
+    binding = {key: fixture["calls"]["stage"][key] for key in ("project_id", "job_id")}
+    mcp.inspect(evidence["review_receipt"], phase="apply_readback")
+    mcp.inspect(evidence["apply_receipt"], phase="apply_readback")
+    candidate = evidence["candidate"]
+    saved = mcp.inspect(candidate, phase="apply_readback")
     require(saved["image"]["pixel_sha256"] == fixture["oracle"]["pixel_sha256"], saved)
-    resumed = resume(mcp, fixture, phase="replay", review_receipt=applied["review_receipt"])
-    require(resumed["status"] == "applied", resumed)
     replay_args = resumed["next_call"]["arguments"]
     replay = mcp.forward(resumed["next_call"], phase="replay", kind="verification")
     require(replay["metrics"]["pixel_match"] and replay["metrics"]["file_match"], replay)
@@ -453,7 +474,7 @@ def post_apply(mcp, reconnect, fixture, args, fault, offline):
                       "independent_verification": {"root": "job", **pin(replay_evidence)}},
         "sources": [{"role": "base", "ref": {"root": "project", **fixture["project_refs"]["base"]},
                      "authority": "synthetic fixture", "scope": "base image", "status": "supplied"}],
-        "review_receipt": applied["review_receipt"], "apply_receipt": applied["apply_receipt"],
+        "review_receipt": evidence["review_receipt"], "apply_receipt": evidence["apply_receipt"],
         "next_action": {"action": "verify-candidate", "instruction": "Recover the portable evidence and check pins."},
     }
     record_args = binding | {"record_id": "r03", "version": 1, "provenance": provenance}
@@ -499,21 +520,27 @@ def post_apply(mcp, reconnect, fixture, args, fault, offline):
                 root="project", phase="project_recovery")
     job_sentinel = next(ref for ref in fixture["untouched"] if ref["root"] == "job")
     mcp.inspect(job_sentinel, phase="project_recovery")
-    with offline(recovered_path=fixture["bundle"]["members"][0]["destination"]):
-        partial = reconnect().call("export_job_results", lookup, phase="project_recovery", kind="bulk", negative=True)
-        require(partial["status"] == "partial", partial)
-    with offline():
-        project_client = reconnect()
-        recovered = project_client.call("export_job_results", lookup, phase="project_recovery", kind="bulk")
-        require(recovered["status"] == "complete" and len(recovered["outputs"]) >= 64, recovered)
-        project_client.call("inspect_file", {"root": "job", "path": job_sentinel["path"], "preview": False},
-                            phase="project_recovery", kind="verification", negative=True)
-        mcp.report["verified_bundle_members"] = len(recovered["outputs"])
-        mcp.report["bundle_ref"] = export["bundle_ref"]
-        state = resume(project_client, fixture, phase="project_recovery", bundle_ref=export["bundle_ref"])
-        require(state["status"] == "project_evidence_verified", state)
+    reconcile_bundle(reconnect(), fixture, lookup)
+    if offline:
+        with offline(recovered_path=fixture["bundle"]["members"][0]["destination"]):
+            partial = reconnect().call("export_job_results", lookup, phase="project_recovery", kind="bulk",
+                                       negative=True)
+            require(partial["status"] == "partial", partial)
+        with offline():
+            reconcile_bundle(reconnect(), fixture, lookup, job_sentinel=job_sentinel)
     govern(reconnect(), binding, fixture, candidate)
-    mcp.report["developer_verdict"] = "Synthetic post-apply chain passed"
+
+
+def reconcile_bundle(mcp, fixture, lookup, *, job_sentinel=None):
+    if job_sentinel:
+        unavailable = mcp.call("inspect_file", {"root": "job", "path": job_sentinel["path"], "preview": False},
+                               phase="project_recovery", kind="verification", negative=True)
+        require(unavailable.get("sha256") != job_sentinel["sha256"], "Job sentinel remained available offline.")
+    recovered = mcp.call("export_job_results", lookup, phase="project_recovery", kind="bulk")
+    require(recovered["status"] == "complete" and len(recovered["outputs"]) >= 64, recovered)
+    state = resume(mcp, fixture, phase="project_recovery", bundle_ref=lookup["bundle_ref"])
+    require(state["status"] == "project_evidence_verified", state)
+    mcp.report.update(verified_bundle_members=len(recovered["outputs"]), bundle_ref=lookup["bundle_ref"])
 
 
 def govern(mcp, binding, fixture, candidate):
@@ -521,12 +548,12 @@ def govern(mcp, binding, fixture, candidate):
     candidate = candidate | {"path": fixture_gov["candidate_destination"]}
     qc = candidate | {"path": fixture_gov["qc_destination"]}
     operations = {
-        "register_candidate": {"entry_id": "r03", "candidate": candidate, "provenance": SYNTHETIC_CONSENT},
+        "register_candidate": {"entry_id": "r03", "candidate": candidate, "provenance": "Pinned r03 disposable fixture replay and QC."},
         "register_qc": {"entry_id": "r03-qc", "candidate": candidate, "evidence": [qc], "outcome": "pass"},
         "development_status": {"entry_id": "r03-status", "workstream": "rear", "state": "ready_for_review",
                                "summary": "Synthetic technical rehearsal passed."},
-        "decision": {"entry_id": "r03-decision", "disposition": "recorded", "subject": "Synthetic rehearsal",
-                     "rationale": "Retain the fixture result for developer verification."},
+        "decision": {"entry_id": "r03-decision", "disposition": "recorded", "subject": "Disposable r03 rehearsal",
+                     "rationale": "Retain the fixture result for technical verification."},
         "update_registry": {"asset_id": "prior-fixture", "artifact": fixture_gov["registry_artifact"],
                             "known_limitations": ["Historical working reference. Synthetic rehearsal completed."]},
     }
@@ -629,6 +656,72 @@ def totals(report):
                                        for key in {key for row in phases.values() for key in row}}}
 
 
+def https_continuation(client, options, report, evidence):
+    report["run_id"] = options.run_id
+    report["operator_inputs"] = {"manual_paths": 1, "manual_hashes": 1, "manual_geometry": 0,
+                                 "review_ids": 1, "owner_attestations": 1}
+    report["unsupported_checks"] = {
+        "transport_fault_injection": "Developer-only. HTTPS did not inject preview or apply transport faults.",
+        "partial_bundle_fault": "Developer-only. HTTPS did not remove a project bundle member.",
+        "job_filesystem_offline": "Developer-only. HTTPS reconciliation uses a fresh session with the job online.",
+        "apply_and_retry": "Coordinator-owned. This command never sends a protected_edit apply call.",
+    }
+
+    def reconnect():
+        return MCP(client, options.run_endpoint, report)
+
+    mcp = reconnect()
+    context = mcp.call("get_context", phase="discover")
+    ids = {"project_id": f"r03-{options.run_id}", "job_id": f"job-{options.run_id}"}
+    require(context["environment"] == "validation" and
+            context["binding"] == ids | {"environment": "validation"},
+            "The endpoint is not bound to the exact disposable r03 run.")
+    fixture = mcp.call("get_fixture_manifest", phase="discover")
+    require(fixture["fixture_mode"] == "r03" and fixture["run_id"] == options.run_id and
+            all(fixture["calls"]["stage"][key] == value for key, value in ids.items()),
+            "The fixture manifest does not match the disposable r03 binding.")
+    receipt_ref = {"path": options.review_receipt_path, "sha256": options.review_receipt_sha256}
+    state = reopen_review(mcp, fixture, receipt_ref, options.review_id, evidence)
+    report["continuation_status"] = state["status"]
+    if options.finish:
+        require(state["status"] == "applied", "The coordinator must apply the exact reviewed edit first.")
+        post_apply(mcp, reconnect, fixture, state)
+        report["https_verdict"] = "Committed apply readback, replay, bundle reconciliation and fixture governance passed."
+    else:
+        require(state["status"] in {"ready_to_apply", "apply_interrupted"},
+                "Use --finish for an already committed apply.")
+        report["coordinator_apply_call"] = state["next_call"]
+        report["https_verdict"] = "Exact coordinator apply call verified. Post-apply checks pending."
+
+
+def continuation_evidence(parser, options):
+    names = ("run_id", "review_receipt_path", "review_receipt_sha256", "review_id", "owner_attestation_file")
+    if not options.run_endpoint:
+        if options.finish or any(getattr(options, name) is not None for name in names):
+            parser.error("Continuation options require --run-endpoint.")
+        return None
+    if options.bootstrap or options.developer_synthetic_consent or options.comfy_main or options.comfy_python:
+        parser.error("An existing run endpoint cannot be combined with bootstrap, ComfyUI or synthetic consent.")
+    if not all(getattr(options, name) for name in names):
+        parser.error("Supply --run-id, --review-receipt-path, --review-receipt-sha256, --review-id and "
+                     "--owner-attestation-file with --run-endpoint.")
+    endpoint = urlsplit(options.run_endpoint)
+    if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.username is not None or
+            endpoint.query or endpoint.fragment or not re.fullmatch(r"[a-f0-9]{48}", options.run_id) or
+            not endpoint.path.endswith(f"/runs/{options.run_id}/mcp")):
+        parser.error("Supply the private HTTPS MCP endpoint for the exact existing validation run.")
+    if not all(re.fullmatch(r"[a-f0-9]{64}", value)
+               for value in (options.review_receipt_sha256, options.review_id)):
+        parser.error("Supply the exact lowercase receipt SHA-256 and review ID.")
+    try:
+        evidence = options.owner_attestation_file.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        parser.error(f"Cannot read the owner attestation as UTF-8. {exc}")
+    if not evidence.strip() or len(evidence) > 2048 or "synthetic test consent" in evidence.casefold():
+        parser.error("Supply actual owner attestation text of 1–2048 characters for the exact review receipt.")
+    return evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True, help="New directory for rehearsal logs and fixtures")
@@ -636,21 +729,34 @@ def main():
     parser.add_argument("--comfy-main", type=Path, help="Local ComfyUI main.py. Start a fresh isolated CPU instance.")
     parser.add_argument("--comfy-python", type=Path, help="Python for the local ComfyUI installation")
     parser.add_argument("--developer-synthetic-consent", action="store_true", help="Local fixture-only apply and follow-up")
+    parser.add_argument("--run-endpoint", help="Private HTTPS MCP endpoint for an existing disposable r03 run")
+    parser.add_argument("--run-id")
+    parser.add_argument("--review-receipt-path")
+    parser.add_argument("--review-receipt-sha256")
+    parser.add_argument("--review-id")
+    parser.add_argument("--owner-attestation-file", type=Path)
+    parser.add_argument("--finish", action="store_true", help="Verify committed apply and run fixture evidence writes")
     options = parser.parse_args()
+    evidence = continuation_evidence(parser, options)
     if options.bootstrap and (options.developer_synthetic_consent or options.comfy_main):
         parser.error("Remote coordinator mode accepts only a disposable HTTPS bootstrap and stops at review.")
     if options.bootstrap and urlsplit(options.bootstrap).scheme != "https":
         parser.error("Use a registered disposable HTTPS bootstrap or omit --bootstrap for isolated loopback.")
     workspace = options.workspace.absolute()
-    workspace.mkdir()
+    workspace.mkdir(mode=0o700)
     report = {
-        "mode": "developer synthetic consent" if options.developer_synthetic_consent else "coordinator review",
-        "endpoint_class": "HTTPS" if options.bootstrap else "disposable loopback",
+        "mode": ("HTTPS owner continuation" if options.run_endpoint else "developer synthetic consent"
+                 if options.developer_synthetic_consent else "coordinator review"),
+        "endpoint_class": "HTTPS" if options.bootstrap or options.run_endpoint else "disposable loopback",
         "protocol": Counter(), "calls": [], "inventories": {}, "recovered_transport_failures": 0,
         "injected_transport_failures": 0,
     }
     try:
         with ExitStack() as stack:
+            client = stack.enter_context(httpx2.Client(timeout=90, trust_env=False))
+            if options.run_endpoint:
+                https_continuation(client, options, report, evidence)
+                return
             comfy = None
             if options.comfy_main:
                 directory = workspace / "comfy"
@@ -666,7 +772,6 @@ def main():
             bootstrap, fault, offline = (options.bootstrap, None, None) if options.bootstrap else local_server(
                 stack, workspace / "validation", comfy, report,
             )
-            client = stack.enter_context(httpx2.Client(timeout=90, trust_env=False))
             boot = MCP(client, bootstrap, report)
             context = boot.call("get_context", phase="discover")
             opened = boot.forward(context["first_call"], phase="discover")
@@ -690,7 +795,7 @@ def main():
                                developer=options.developer_synthetic_consent)
             if options.developer_synthetic_consent:
                 report["review_stop"]["status"] = "synthetic developer test boundary"
-                post_apply(mcp, reconnect, fixture, args, fault, offline)
+                developer_apply(mcp, reconnect, fixture, args, fault, offline)
             else:
                 print("STOP: exact sealed review awaits actual owner approval.", args["review_receipt"]["sha256"])
     except Exception as exc:

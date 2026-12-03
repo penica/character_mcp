@@ -6,6 +6,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Add an owner-attested continuation for existing disposable r03 HTTPS runs, with an exact coordinator apply handoff and a separate committed-apply evidence pass.
+
 - Add a Git-backed Codex marketplace for the canonical Character MCP skill and the existing production HTTPS connection. Document isolated installation, upgrades, and loopback development.
 - Add opt-in strand diagnostics, guarded mask-repair suggestions and exact pixel weight evidence for protected edits. Donor preparation supports incoming opacity independent of exterior restoration.
 

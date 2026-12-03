@@ -46,10 +46,60 @@ apply key and exact edit arguments. Open the proposed PNG and supporting crops
 from the saved inspection calls. The client also saves the display PNG
 returned by the resume inspection. Show the owner the exact receipt SHA-256
 with the review. Actual continuation requires explicit approval for that
-SHA-256. In a fresh session pass the original review receipt and actual
-`owner_approval` to `resume_protected_workflow`. Execute its exact
-`ready_to_apply` continuation only after approval. Keep the apply arguments
-for retry. An owner rejection or change request stops the selected workflow.
+SHA-256. An owner rejection or change request stops the selected workflow.
+
+## Continue an existing HTTPS run
+
+Use the private run endpoint, run ID and the three values under
+`review_stop.apply_arguments_before_consent` (`review_receipt.path`,
+`review_receipt.sha256`, and `review_id`). Save the owner's explicit
+attestation for that SHA-256 as UTF-8. Keep the file and reports private.
+The report retains the attestation verbatim inside the exact MCP calls.
+
+```bash
+.venv/bin/python r03_rehearsal.py --workspace /tmp/r03-owner-handoff \
+  --run-endpoint "$r03_private_run_endpoint" --run-id "$r03_run_id" \
+  --review-receipt-path "$r03_receipt_path" --review-receipt-sha256 "$r03_receipt_sha256" \
+  --review-id "$r03_review_id" --owner-attestation-file "$r03_attestation_file"
+```
+
+This initializes directly on the existing endpoint and calls `tools/list`,
+`get_context({})` and `get_fixture_manifest({})`. It checks that both
+responses identify the exact disposable r03 binding. It then calls
+`inspect_file` with `root="job"`, the supplied receipt path and SHA-256,
+and `preview=false`. After comparing the receipt's review ID and proposed
+pixel digest, it sends this `resume_protected_workflow` request:
+
+```json
+{
+  "project_id": "r03-<run-id>",
+  "job_id": "job-<run-id>",
+  "review_receipt": {"path": "<sealed path>", "sha256": "<sealed sha256>"},
+  "owner_approval": {
+    "scope": "reviewed_protected_edit",
+    "review_sha256": "<sealed sha256>",
+    "evidence": "<exact attestation text>"
+  }
+}
+```
+
+The handoff saves the returned `next_call` as `coordinator_apply_call` for
+a verified `ready_to_apply` or `apply_interrupted` status. The coordinator
+alone executes this exact `protected_edit` MCP call and retains it for retry.
+After committing the apply, repeat the command with the same pins and file,
+a new `--workspace` and `--finish`. This requires an `applied` response and
+checks the committed attestation. It reads back both receipts and the oracle
+candidate, forwards the replay plan, and runs the record, export, bundle
+reconciliation and fixture governance sequence below. The report retains
+each exact call, arguments, reply, wire sizes and phase totals. Keep it with
+the initial review and coordinator apply reports. If a write is interrupted,
+use its saved arguments for retry, especially for governance operations.
+
+HTTPS bundle reconciliation uses a fresh MCP session with the job online.
+Transport fault injection, a missing project member and readback with the
+job filesystem offline are developer-only. The HTTPS report marks these gaps
+and records coordinator apply and retry as external to the harness.
+
 Local results are persistent. To reopen a stopped local run, start
 `validation_server.py` with the original `<workspace>/validation/runs`
 storage, r03 mode and the original build label. Use the same origin and route
