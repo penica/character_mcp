@@ -195,6 +195,8 @@ def reconcile(tasks, open_issues, open_pulls):
                 findings.append(f"{location} uses an invalid status marker.")
         elif line and not line.startswith("  "):
             marker = None
+        if match and marker in {"", "o"} and not links:
+            findings.append(f"{location} has unfinished work without a same-line issue or PR link.")
         for kind, number in links:
             if match and kind == "issues" and open_issues is not None:
                 if marker in {"x", "n"} and number in open_issues:
@@ -224,15 +226,15 @@ def reconcile(tasks, open_issues, open_pulls):
 
 async def probe(url):
     from mcp import ClientSession
-    from mcp.client.streamable_http import streamablehttp_client
+    from mcp.client.streamable_http import streamable_http_client
 
     async with asyncio.timeout(6):
-        async with streamablehttp_client(url) as (read, write, _):
-            async with ClientSession(read, write) as session:
+        async with streamable_http_client(url) as streams:
+            async with ClientSession(*streams[:2]) as session:
                 await session.initialize()
                 result = await session.call_tool("get_context", {})
-                data = result.structuredContent
-                if result.isError or not isinstance(data, dict):
+                data = result.structured_content
+                if result.is_error or not isinstance(data, dict):
                     raise ValueError("Unavailable context")
                 if data.get("binding", {}).get("environment") != "production":
                     raise ValueError("Unexpected environment")
