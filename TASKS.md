@@ -168,7 +168,10 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Extend `get_context` with allowlisted public policies, effective capability limits and a SHA-256 of the live tool names and schemas. Verify with disposable production-style and validation bindings.
   - Verified exact public derivative grants and redaction of host roots, backend endpoints and private mappings. The fingerprint changes with an advertised schema change and stays stable across private settings. See the [context guide](docs/mcp-guides/get_context.md#effective-policies-and-schema-fingerprint).
   - Ruff and both SDK suites passed (184 passed and one expected skip each). Disposable loopback MCP verified the default 2-tool and bound 19-tool inventories against the public fingerprint. Deployed acceptance remains with gate 11. GitHub HTTPS credentials were unavailable for branch publication.
-- `[]` P1 Coordinate interoperability. See implementation gate 8 in the linked plan.
+- `[x]` P1 Coordinate interoperability. See implementation gate 8 in the linked plan.
+  - Reproduced the model-facing string-array conversion on Codex CLI 0.173.0 using a local Responses mock and a synthetic binding. SDK and app-server discovery retained numeric tuple schemas.
+  - Finishing notes: Published homogeneous numeric array schemas while keeping the original tuple validators. SDK and Codex app-server discovery matched for all five tools. Both clients exercised valid coordinates and exact-length rejections on loopback. The [before-and-after capture](docs/handoffs/daisy-back-r02-tooling.md#gate-8-model-request-capture) confirms numeric items and documents Codex's omitted upper bounds in the model request. Deployed validation remains in gate 11.
+  - Lesson learned: Compare the model request separately from the MCP inventory. Codex can rewrite a schema between discovery and the request sent to its provider.
 - `[]` P2 Diagnostic panels. See implementation gate 9 in the linked plan.
 - `[x]` P2 Oversized inspection. See implementation gate 10 in the linked plan.
   - Added encoded header and hash modes with a 128 MiB streaming byte budget, independent of the existing 16 MiB and 4,194,304-pixel decoded limits. Header scans stop at the first IDAT and use a separate metadata budget.

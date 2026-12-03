@@ -96,6 +96,47 @@ crop and returned PNG image content in both cases. This verifies app-server
 discovery and tool calls. The model-facing rendered declaration still needs
 a separate capture to explain the reported `Array<string>` display.
 
+### Gate 8 model request capture
+
+A local Responses mock captured Codex CLI 0.173.0's actual outgoing request
+before and after the schema change. Both Character MCP and the Responses mock
+listened on loopback. The server used a disposable project binding and synthetic
+PNGs. Codex used an empty profile, a custom Responses provider pointing at the
+mock, a dummy provider key, and the required loopback MCP server. The mock
+recorded POST bodies and returned a minimal completed SSE response. The
+`gpt-5.4` model selector used Codex's fallback metadata and emitted the
+`mcp__coordinate_audit` namespace in `tools`. The `gpt-6.2-sol` selector still
+omitted that namespace from the first request with the incremental tool flags
+disabled. That selector's model-facing Character MCP schema remains unverified.
+
+The array branch of `inspect_file.crop` in the Responses request changed from
+
+```json
+{"type":"array","items":{"type":"string"},"minItems":4}
+```
+
+to
+
+```json
+{"type":"array","description":"Exactly four native integers [left, top, right, bottom].","items":{"type":"integer"},"minItems":4}
+```
+
+The same capture showed integer items for inspection samples, mask polygon and
+stroke points (including opacity and feather marks), protected-edit review
+boxes, review crops and expected size, and alignment placement geometry. Both
+landmark pairs advertised number items. Codex still dropped `maxItems` in the
+model request. The declarations describe the exact lengths, and SDK discovery
+retains equal `minItems` and `maxItems`. This capture verifies the CLI's request
+payload. Hosted model behavior and the UI's literal type label remain unverified.
+
+After the fix, full input schemas for the five tools matched between SDK
+`tools/list` and Codex app-server `mcpServerStatus/list`. Loopback SDK and Codex
+`mcpServer/tool/call` checks exercised every named tool. Native inputs accepted
+integers and whole-valued decimals, rejected fractional coordinates, and
+rejected both too-short and too-long arrays. Fractional landmarks still worked.
+Runtime tuple validators and half-open box behavior are preserved. No production
+endpoint was contacted. Disposable HTTPS acceptance remains part of gate 11.
+
 ## Disposable hosting and production rollback boundaries
 
 The existing validation service has its own fixed bootstrap and run routes,

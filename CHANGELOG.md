@@ -11,6 +11,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Fixed
 
+- Publish image coordinate inputs as fixed-length numeric arrays so Codex can render numeric elements.
+
 - Verify exact archived AppleDouble and XMP sidecars through project `inspect_file` with `preview: false`, returning byte count and SHA-256 against the completed candidate archive index.
 
 - Accept whole-valued JSON numbers in alignment placement, mask points and review crop coordinates. Return file SHA-256 pins for saved review comparison and crop PNGs.

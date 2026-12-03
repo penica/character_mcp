@@ -124,6 +124,82 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         self.assertIn("call get_context first", info.instructions)
                         yield session
 
+    async def test_coordinate_schemas_publish_numeric_items_and_enforce_exact_sizes(self):
+        with TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            job = workspace / "job"
+            project = workspace / "project"
+            job.mkdir()
+            project.mkdir()
+            config = workspace / "binding.json"
+            config.write_text(json.dumps({
+                "project_id": "coordinates", "job_id": "coordinates", "project_root": str(project),
+                "candidate_dirs": [], "qc_dirs": [], "revision_roots": [],
+            }))
+            Image.new("RGB", (4, 4), "navy").save(job / "base.png")
+            Image.new("L", (4, 4), 255).save(job / "mask.png")
+
+            cases = (
+                ("inspect_file", {"root": "job", "path": "base.png", "crop": [1.0, 1, 3, 3]},
+                 ("crop",), "integer"),
+                ("inspect_file", {"root": "job", "path": "base.png", "pixels": [[1.0, 1]]},
+                 ("pixels", 0), "integer"),
+                ("build_edit_mask", {"source_path": "base.png",
+                                     "editable": [{"polygon": [[0.0, 0], [3, 0], [0, 3]]}]},
+                 ("editable", 0, "polygon", 0), "integer"),
+                ("protected_edit", {"stage": "preview", "base_path": "base.png", "mask_path": "mask.png",
+                                    "color": "#ee8833", "review_boxes": [[1.0, 1, 3, 3]]},
+                 ("review_boxes", 0), "integer"),
+                ("review_images", {"base_path": "base.png", "result_path": "base.png",
+                                   "crop_boxes": [[1.0, 1, 3, 3]]},
+                 ("crop_boxes", 0), "integer"),
+                ("align_reference", {"source_path": "base.png", "target_width": 6, "target_height": 6,
+                                     "placement": {"crop_box": [1.0, 1, 5, 5]}},
+                 ("placement", "crop_box"), "integer"),
+                ("align_reference", {"source_path": "base.png", "target_width": 6, "target_height": 6,
+                                     "landmarks": [{"source": [0.5, 0], "target": [1.5, 1]},
+                                                   {"source": [1.5, 0], "target": [2.5, 1]}]},
+                 ("landmarks", 0, "source"), "number"),
+            )
+            async with self.session("--edit-root", str(job), "--project-config", str(config)) as session:
+                schemas = {tool.name: tool.input_schema for tool in (await session.list_tools()).tools}
+                for tool, arguments, path, item_type in cases:
+                    with self.subTest(tool=tool, path=path):
+                        schema = schemas[tool]
+                        validator = Draft202012Validator(schema)
+                        coordinate = arguments
+                        for key in path:
+                            coordinate = coordinate[key]
+                        length = len(coordinate)
+
+                        def has_coordinate_schema(node):
+                            if isinstance(node, dict):
+                                return (
+                                    node.get("items") == {"type": item_type}
+                                    and node.get("minItems") == node.get("maxItems") == length
+                                    and "prefixItems" not in node
+                                ) or any(has_coordinate_schema(value) for value in node.values())
+                            if isinstance(node, list):
+                                return any(has_coordinate_schema(value) for value in node)
+                            return False
+
+                        self.assertTrue(has_coordinate_schema(schema))
+                        validator.validate(arguments)
+                        valid = await session.call_tool(tool, arguments)
+                        self.assertFalse(valid.is_error, valid)
+                        self.assertTrue(valid.structured_content)
+                        original = coordinate[:]
+                        invalid_coordinates = [original[1:], [*original, 0]]
+                        if item_type == "integer":
+                            invalid_coordinates.extend(
+                                [value, *original[1:]] for value in (0.25, "1", True)
+                            )
+                        for invalid in invalid_coordinates:
+                            coordinate[:] = invalid
+                            self.assertFalse(validator.is_valid(arguments))
+                            self.assertTrue((await session.call_tool(tool, arguments)).is_error)
+                        coordinate[:] = original
+
     async def test_native_region_analysis_pins_mask_and_connected_components(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

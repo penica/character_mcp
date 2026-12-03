@@ -11,16 +11,19 @@ from PIL import Image, ImageChops
 from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import NotRequired, TypedDict
 
-from image_coordinates import NativeInteger
+from image_coordinates import NativeBox, NativePair, coordinate_schema
 from protected_edit import MAX_PIXELS, ActionableToolError, ExpectedJobError, load_png
 
 MAX_RESIDUAL = 1.0
 
 
-PixelCenter = Annotated[tuple[float, float], Field(description="Pixel center [x, y], from the upper left.")]
+PixelCenter = Annotated[
+    tuple[float, float],
+    coordinate_schema("number", 2, "Pixel center [x, y] from the upper left, exactly two numbers."),
+]
 PlacementBox = Annotated[
-    tuple[NativeInteger, NativeInteger, NativeInteger, NativeInteger],
-    Field(description="Integer [left, top, right, bottom], with exclusive right and bottom edges."),
+    NativeBox,
+    Field(description="Exactly four integers [left, top, right, bottom], with exclusive right and bottom edges."),
 ]
 
 
@@ -33,7 +36,7 @@ class Placement(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     crop_box: PlacementBox
-    source_canvas_size: tuple[NativeInteger, NativeInteger] | None = None
+    source_canvas_size: NativePair | None = None
     source_content_box: PlacementBox | None = None
     opacity_path: str | None = None
 

@@ -16,7 +16,7 @@ from PIL import Image, ImageChops, ImageDraw
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
-from image_coordinates import NativeInteger
+from image_coordinates import NativeBox, NativeInteger, NativePair
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
 from protected_edit import load_mask, load_png
 
@@ -29,8 +29,8 @@ MIN_LABEL_WIDTH = 52
 
 Box = tuple[int, int, int, int]
 CropBox = Annotated[
-    tuple[NativeInteger, NativeInteger, NativeInteger, NativeInteger],
-    Field(description="Native [left, top, right, bottom], with exclusive right and bottom edges."),
+    NativeBox,
+    Field(description="Exactly four native integers [left, top, right, bottom], with exclusive right and bottom edges."),
 ]
 
 
@@ -391,7 +391,7 @@ def register_review(mcp, root: Path):
         protected_masks: Annotated[dict[Label, str], Field(max_length=8)] | None = None,
         exclusions_path: str | None = None,
         background: BackgroundRequest | None = None,
-        expected_size: tuple[NativeInteger, NativeInteger] | None = None,
+        expected_size: NativePair | None = None,
         require_unchanged_alpha: bool = False,
     ) -> Annotated[CallToolResult, ReviewResult]:
         """Review root-relative PNGs with same-scale panels and exact pixel counts.

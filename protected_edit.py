@@ -26,7 +26,7 @@ from artifact_io import canonical_json, plan_sha256, publish_packet
 from feature_coverage import (
     COVERAGE_COLORS, CoverageCondition, CoverageRegion, FeatureCoverage, coverage_overlay, measure_coverage,
 )
-from image_coordinates import NativeInteger
+from image_coordinates import NativeBox
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
 from protected_receipts import (
     APPLY_FAMILY, OUTPUT_LIMIT, RECEIPT_VERSION, REVIEW_FAMILY, ApplyKey, Approval, ReceiptPin,
@@ -41,8 +41,6 @@ MAX_REVIEW_EDGE = 768
 MAX_INLINE_EDGE = 1560
 MAX_INLINE_BYTES = 2 * 1024 * 1024
 REVIEW_CONTRACT_VERSION = 3
-
-ReviewBox = tuple[NativeInteger, NativeInteger, NativeInteger, NativeInteger]
 
 
 class ExpectedJobError(ValueError):
@@ -560,7 +558,7 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         include_proposed: bool = False,
         include_overlay: bool = True,
         include_difference: bool = False,
-        review_boxes: Annotated[list[ReviewBox] | None, Field(max_length=MAX_REVIEW_BOXES)] = None,
+        review_boxes: Annotated[list[NativeBox] | None, Field(max_length=MAX_REVIEW_BOXES)] = None,
         source_feature_path: str | None = None,
         preserve_feature_path: str | None = None,
         restoration_path: str | None = None,
