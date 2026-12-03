@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 
 from validation_fixture import _json, _png, _write
 
+ASSET_PREFIX = "fixture-sha256-"
 TURNAROUND = ("front", "front-right", "right", "rear-right", "rear", "rear-left", "left", "front-left")
 KIT = ("case", "strap", "latch")
 
@@ -51,19 +52,22 @@ def _set(staging, config, name, members, *, prior, panel_count):
     token = version.replace("v", "v.", 1)
     size = (48, 32) if prior else (36, 28)
     old_members, old_images, images = [], [], []
-    selection, registry, transitions, rows = [], [], [], {}
+    selection, registry, transitions, rows, new_rows = [], [], [], {}, {}
     for index, member in enumerate(members):
         old_name = f"{member}_v.1.1.png"
-        old_id = f"{name}-{member}-original"
+        carry = prior and index % 3 == 2
+        identical = prior and index == 1
+        same_bytes = carry or identical
         if prior:
             old_image = _member_image(index, 1, size)
             old_pin = _png(project, f"{release}/{old_name}", old_image)
-            old_members.append({"member_id": member, "published_filename": old_name,
-                                "sha256": old_pin["sha256"], "source_revision": "r01"})
+            old_id = ASSET_PREFIX + old_pin["sha256"] if same_bytes else f"{name}-{member}-original"
+            old_members.append({"member_id": member, "published_filename": old_name, "asset_id": old_id,
+                                "sha256": old_pin["sha256"], "source_revision": "r01",
+                                "unknown_prior_evidence": {"stale": True}, "angle_degrees": index * 45})
             old_images.append(old_image)
             registry.append(_row(old_id, old_pin, "v1.1"))
-        carry = prior and index % 3 == 2
-        revision = 1 if carry else 2 + index % 2
+        revision = 1 if same_bytes else 2 + index % 2
         image = _member_image(index, revision, size)
         images.append(image)
         filename = f"{member}_{token}.png"
@@ -72,11 +76,14 @@ def _set(staging, config, name, members, *, prior, panel_count):
         selection.append({"member_id": member, "source_path": source["path"], "sha256": source["sha256"],
                           "source_revision": f"r0{revision}", "published_filename": filename,
                           "carry_forward": carry})
-        asset_id = old_id if carry else f"{name}-{member}-selected"
+        asset_id = ASSET_PREFIX + source["sha256"]
         rows[asset_id] = [destination]
         transition = {"member": {"asset_id": asset_id, "artifact": {"path": destination, "sha256": source["sha256"]}}}
-        if not carry:
-            registry.append(_row(asset_id, source))
+        if not same_bytes:
+            if not prior and index == 0:
+                new_rows[asset_id] = {"category": "fixture", "companion_documentation": [f"Docs/{name}-status.md"]}
+            else:
+                registry.append(_row(asset_id, source))
             if prior:
                 archive_path = f"{release}/Approved/v1.1/{old_name}"
                 rows[old_id] = [archive_path]
@@ -108,7 +115,7 @@ def _set(staging, config, name, members, *, prior, panel_count):
     policy = config["governance"]
     policy["targets"]["record_release_transition"].append(registry_pin["path"])
     policy["targets"]["update_markdown_section"].append(status_pin["path"])
-    policy["release_registries"][registry_pin["path"]] = {"release_root": release, "rows": rows}
+    policy["release_registries"][registry_pin["path"]] = {"release_root": release, "rows": rows, "new_rows": new_rows}
     policy["markdown_sections"][status_pin["path"]] = ["Publication"]
 
     ids = {key: config[key] for key in ("project_id", "job_id")}
@@ -142,6 +149,7 @@ def provision_lifecycle_fixture(staging, final, run_id):
         "project_root": str(final / "project"), "candidate_dirs": [], "qc_dirs": [], "revision_roots": [],
         "allow_project_lifecycle": True, "publication_version_token": "dotted",
         "external_release_derivatives": {},
+        "publication_asset_id_policy": {"scheme": "sha256", "prefix": ASSET_PREFIX},
         "governance": {"targets": {"record_release_transition": [], "update_markdown_section": []},
                        "release_registries": {}, "markdown_sections": {}},
     }
