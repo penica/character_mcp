@@ -211,7 +211,7 @@ claude mcp add --scope local --transport http character-mcp http://127.0.0.1:876
 claude mcp get character-mcp
 ```
 
-### Codex CLI 0.172.0
+### Codex CLI 0.173.0
 
 For direct setup from the temporary client directory:
 
@@ -225,7 +225,22 @@ codex
 
 Use `$character-protected-edit` and check `/mcp` in the session. Restart Codex after installing the plugin or changing MCP configuration. For a slow endpoint, add `startup_timeout_sec = 30` to `[mcp_servers.character-mcp]` in the isolated `$CODEX_HOME/config.toml`. [Codex MCP configuration](https://developers.openai.com/codex/mcp)
 
-For plugin distribution, the [Codex manifest](.codex-plugin/plugin.json) points to the canonical `skills/` directory and the shared URL-only `.mcp.json`. A local marketplace can install this plugin with `codex plugin add character-mcp@<marketplace>`. Invoke the installed plugin skill as `$character-mcp:character-protected-edit`. Use one configuration path per session. [Codex plugin packaging](https://developers.openai.com/plugins/build/plugins)
+For local plugin development, use a separate Codex profile and register the
+loopback server before starting a session with the plugin. The explicit local
+server entry takes precedence over the bundled HTTPS connection in Codex CLI
+0.173.0. Use the plugin skill with this setup and skip the direct skill copy
+above.
+
+```bash
+codex mcp add character-mcp --url http://127.0.0.1:8765/mcp
+codex plugin marketplace add "$bundle_root"
+codex plugin add character-mcp@character-mcp
+codex
+```
+
+Invoke the installed skill as `$character-mcp:character-protected-edit`.
+For installation from Git and connection to the deployed service, see the
+[Codex Git marketplace runbook](docs/mcp-guides/codex-git-marketplace.md).
 
 To verify discovery with just the MCP connection and a disposable synthetic job, use the [MCP-only Codex acceptance runbook](docs/mcp-guides/codex-discovery-validation.md).
 
