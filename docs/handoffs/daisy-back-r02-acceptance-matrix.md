@@ -9,7 +9,7 @@ Track the acceptance sequence from [issue #45](https://github.com/penica/charact
 | 3. Normalize | Explicit interpretation, normalized PNG pin, alpha and sample checks | PASS for relabel, ICC conversion and `prepare_donor` handoff | NOT RUN |
 | 4. Author permission | Native permission mask and immutable definition | NOT RUN on the integrated head fixture | NOT RUN |
 | 5. Derive selections | Independent ROI, outgoing and incoming counts, masks and matte pins | PASS for isolated selection fixtures | NOT RUN |
-| 6. Detect omission | Verified out-of-permission feature and separate heuristic diagnostics | NOT RUN | NOT RUN |
+| 6. Detect omission | Verified out-of-permission feature and separate heuristic diagnostics | PASS for independent coverage fixtures, including pinned diagnostic crop and weight | NOT RUN |
 | 7. Refine | Updated definition, inward transition and unchanged hard exclusions | PASS for isolated selection refinements | NOT RUN |
 | 8. Restore exterior | Donor preparation receipt, restoration mask and exact background samples | NOT RUN on the integrated head fixture | NOT RUN |
 | 9. Preview exact composite | Review ID, review receipt, exact decoded-pixel digest and strict conditions | PASS for protected receipt fixture | NOT RUN |
@@ -19,8 +19,8 @@ Track the acceptance sequence from [issue #45](https://github.com/penica/charact
 | 13. Retry apply | Same transaction identity, candidate and receipt after reconnect | PASS for lost-response and interruption harness | NOT RUN |
 | 14. Verify pixels | Known changes, no off-permission or exclusion changes, and unchanged alpha | PASS for isolated exact-composite fixtures | NOT RUN on the integrated head fixture |
 | 15. Replay | Supported alpha-replay recipe, independent decoded-pixel identity | NOT RUN on the integrated head fixture | NOT RUN |
-| 16. Record edit | Versioned record with verified review/apply receipt references | NOT RUN | NOT RUN |
-| 17. Export QC bundle | Read-only plan and verified write, evidence index, grouped artifact pins | NOT RUN | NOT RUN |
+| 16. Record edit | Versioned record with verified review/apply receipt references | PASS for pinned receipt ingestion and mismatch rejection | NOT RUN |
+| 17. Export QC bundle | Read-only plan and verified write, evidence index, grouped artifact pins | PASS for isolated provenance bundles, stale pins, preflight conflicts and interrupted export recovery | NOT RUN |
 | 18. Reopen exports | Candidate and key QC pins match under the project root | NOT RUN | NOT RUN |
 | 19. Resume fresh client | Reconnect using run endpoint and verify record and candidate paths | NOT RUN | NOT RUN |
 | 20. Verify untouched assets | Starting and final active manifests, release members and unrelated file pins match | NOT RUN on the integrated head fixture | NOT RUN |
