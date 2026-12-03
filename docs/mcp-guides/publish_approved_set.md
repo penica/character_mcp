@@ -213,3 +213,49 @@ After the owner approves `supersession_review.publication_review_sha256`, supply
 ~~~json
 {"tool":"publish_approved_set","save":"supersession_retry","arguments":"$supersession_plan.write_arguments"}
 ~~~
+
+## Content-addressed member IDs
+
+A project operator can opt into encoded-content IDs in the project configuration.
+
+```json
+{
+  "publication_asset_id_policy": {
+    "scheme": "sha256",
+    "prefix": "example-asset-"
+  }
+}
+```
+
+The prefix is literal, including any separator. Use 1 to 64 portable ASCII
+characters starting with a letter or digit. The suffix is the full lowercase
+SHA-256 of the verified encoded file. The policy applies to released members.
+Derivatives retain their separate path and SHA-256 pins.
+
+The plan derives an ID for each selected member. Different bytes get a different
+ID. Identical bytes keep the same ID whether selected from a candidate or
+explicitly carried from the pinned active release. A carry records its active
+manifest proof. A candidate selection records the current candidate path and
+revision. Successors retain logical view, member and angle fields, and set
+descriptors such as the set name, character and backdrop. They rebuild size,
+PNG dimensions, paths, release and approval fields from current evidence.
+Unknown fields and earlier release evidence remain in the archived manifest.
+
+If the release has an operator-granted `record_release_transition` registry, its
+grant must map each new destination to the exact computed asset ID. A changed
+member also needs the predecessor's exact archive destination and registry ID.
+For a legacy predecessor with no declared ID, the archive grant and the
+existing registry row establish that mapping. A first or changed member must
+have a compatible working row or an explicit `new_rows` grant. Identical bytes
+require the existing approved row at the predecessor's path. Resolve missing
+grants, conflicts, and duplicate content assignments before requesting an
+owner decision. Publication leaves the registry transition to `govern_project`.
+
+The owner reviews the policy, member IDs, applicable registry grants, and
+existing destination and retirement evidence as part of the exact intent. A
+policy or applicable grant change invalidates previous authorization. For an
+unfinished durable transaction, restore the original settings and retry the
+exact arguments before changing policy. Completed receipts retain their
+original intent and pins. Sealed review packets can be reused to plan under the
+new policy. Unmarked legacy releases remain readable, and unconfigured projects
+reuse a predecessor ID only for byte-identical content when one is present.

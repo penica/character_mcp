@@ -338,14 +338,36 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 - `[ ]` Reconcile whole-repository validation with the Daisy validator before declaring full project readiness. Classify checksum omissions and broken links, reconcile supported ZIP verification limits, and report unconfigured dependencies. Confirm parity on disposable fixtures before another read-only production run. Keep Daisy repairs separate. [Verification results](docs/handoffs/daisy-production-lifecycle-readiness.md#production-verification)
 
+## MCP schema, discovery and recovery improvements
+
+[Issue #85](https://github.com/penica/character_mcp/issues/85). Implement in the order P1 → P2 → P3 → P5. Decide P4 after reviewing the P5 traces. Track repository-validation parity separately under #80.
+
+- `[]` P1 · De-duplicate advertised geometry, color and selector schemas.
+  - Start from the completed geometry experiment. Share points, boxes, shapes, shape lists, color arrays and selector variants using local `$defs` and `$ref` where each tool actually uses the same contract. Cover `select_native_feature`, `build_edit_mask` and applicable `record_edit` fields. Preserve accepted inputs, discriminator routing, and server-side validation.
+  - Compare raw `tools/list` and rendered client declaration sizes before and after. Verify reference resolution, numeric geometry, and matching valid and invalid fixture outcomes through supported clients. Capture the expected schema fingerprint change. If a client cannot consume references, evaluate a compatible expansion path before shipping.
+- `[]` P2 · Consolidate the duplicate context guide listings.
+  - Make `guide_calls` the canonical callable map. Check repository consumers and supported clients for `guides` dependencies. Choose a thin compatibility pointer or a documented migration based on that inventory. Verify that every advertised guide remains reachable and record the context size reduction.
+- `[]` P3 · Default to compact discovery after the guide migration.
+  - Retain binding, path bases, enabled tools and operations, guide access, and validation entry in the default response. Keep `detail: "full"` for capability detail and limits. Migrate consumers of full-only fields to request them explicitly. Verify that a fresh client can start from `get_context({})` and that explicit full discovery still returns the documented diagnostics.
+- `[]` P5 · Verify matched workflow traces with and without the skill.
+  - Run the same disposable protected edit and lifecycle workflows in fresh skill-loaded and skill-less sessions. Record successful handoffs, tool calls, argument corrections, recovery attempts and approval or verification omissions. Use actual client-visible schemas and responses.
+  - With project lifecycle enabled in the fixture, seal a selection, record an exact owner decision, publish or supersede, and reopen the decision by request ID from a fresh session. Verify active and archived pins. Reuse earlier acceptance fixtures and record which claims the new traces independently exercise.
+  - Add short predecessor or next-tool hints only where the skill-less trace shows a reproducible gap. Preserve naming conventions and existing workflow guidance.
+- `[]` P4 · Decide whether to standardize write recovery after P5.
+  - Inventory existing retry and recovery semantics across candidate preparation, publication, edit records and other lifecycle writes. Use the traces to decide whether to proceed or mark this task inapplicable. If justified, design an additive status and recovery block with consistent meanings for `pending_write`, `committed` and `resume_required`, plus one predictable location for exact retry arguments.
+  - Preserve existing response fields, content pins, plan/write gates, half-open geometry, immutable provenance and owner approval boundaries. Verify lost responses and restarts on disposable fixtures, including failure when changed inputs invalidate a prior plan or decision.
 ## P0 publication content identity
 
 [Issue #89](https://github.com/penica/character_mcp/issues/89).
 
-- `[o]` Reproduce successor members inheriting predecessor asset IDs. Trace planning, owner decisions, writer and recovery. Audit inherited metadata and preserve existing sealed selections and historical artifacts.
-- `[]` Resolve successor identities under explicit project policy and exact registry grants. Rebuild content and release facts from verified evidence. Keep logical member fields, distinguish explicit carry-forward from identical re-selection, and reject ambiguous or conflicting mappings before approval.
-- `[]` Enforce the same identity in governance and read-only release validation. Distinguish pending registry registration from corruption. Cover first, changed, mixed, unchanged, legacy and non-content-addressed releases.
-- `[]` Exercise disposable eight-member publication with external seven-panel derivative, exact approval, archive, registry, documents, checksums, restart and retries. Verify stale intent rejection and historical receipts.
+- `[x]` Reproduce successor members inheriting predecessor asset IDs. Trace planning, owner decisions, writer and recovery. Audit inherited metadata and preserve existing sealed selections and historical artifacts.
+  - Successor construction inherited stale IDs on changed bytes and copied arbitrary fields on identical bytes. The archive retains the exact predecessor manifest.
+- `[x]` Resolve successor identities under explicit project policy and exact registry grants. Rebuild content and release facts from verified evidence. Keep logical member fields, distinguish explicit carry-forward from identical re-selection, and reject ambiguous or conflicting mappings before approval.
+  - The opt-in SHA-256 policy binds the computed IDs and exact destination and predecessor grants into owner intent and unfinished recovery.
+- `[x]` Enforce the same identity in governance and read-only release validation. Distinguish pending registry registration from corruption. Cover first, changed, mixed, unchanged, legacy and non-content-addressed releases.
+  - Validation reports pending registration separately from absent or conflicting registry mappings. Archived manifests use their recorded policy when present.
+- `[x]` Exercise disposable eight-member publication with external seven-panel derivative, exact approval, archive, registry, documents, checksums, restart and retries. Verify stale intent rejection and historical receipts.
+  - The disposable MCP fixture covers a first publication and a mixed eight-member supersession with a native seven-panel overview, governance and registry readback, policy mismatch, stale intent and restart recovery.
 - `[]` Review, merge, deploy with rollback, and rerun both production plans against the original sealed review. Require all eight expected IDs, new intent digest, unchanged review and active manifest pins, and passing release validation. No production approval or publication.
 
 ## Task Log
