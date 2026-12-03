@@ -9,6 +9,7 @@ from PIL import Image
 
 from approval_set import OVERVIEW_NAME, _render_overview
 from pilot_validation_fixture import provision_pilot_fixture
+from structure_control_validation_fixture import provision_structure_control_fixture
 
 SIZE = (11, 9)
 BASE_RGB = (24, 48, 72)
@@ -179,7 +180,10 @@ def _pixel_fixtures(project, job):
     }
 
 
-def provision_fixture(staging: Path, final: Path, run_id: str, *, include_external_overview: bool = False):
+def provision_fixture(
+    staging: Path, final: Path, run_id: str, *,
+    include_external_overview: bool = False, include_structure_control: bool = False,
+):
     """Populate staging with disjoint job and project trees, ready for one rename."""
     project = staging / "project"
     job = staging / "job"
@@ -271,5 +275,7 @@ def provision_fixture(staging: Path, final: Path, run_id: str, *, include_extern
                 external["replacement"]["published_path"]: external["replacement"]["sha256"],
             },
         }
+    if include_structure_control:
+        fixture["structure_control"] = provision_structure_control_fixture(job, run_id, _png)
     _json(staging, "fixture.json", fixture)
     _json(staging, "project.json", config)

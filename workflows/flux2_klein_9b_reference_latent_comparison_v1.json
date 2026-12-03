@@ -1,0 +1,232 @@
+{
+  "load_diffusion_model": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "flux-2-klein-base-9b-fp8.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "Load diffusion model"
+    }
+  },
+  "load_text_encoder": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_8b_fp8mixed.safetensors",
+      "type": "flux2",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "Load text encoder"
+    }
+  },
+  "load_vae": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "full_encoder_small_decoder.safetensors"
+    },
+    "_meta": {
+      "title": "Load vae"
+    }
+  },
+  "encode_prompt": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "load_text_encoder",
+        0
+      ],
+      "text": ""
+    },
+    "_meta": {
+      "title": "Encode prompt"
+    }
+  },
+  "encode_empty_prompt": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "load_text_encoder",
+        0
+      ],
+      "text": ""
+    },
+    "_meta": {
+      "title": "Encode empty prompt"
+    }
+  },
+  "load_reference_map": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
+    },
+    "_meta": {
+      "title": "Load reference map"
+    }
+  },
+  "encode_reference_map": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "load_reference_map",
+        0
+      ],
+      "vae": [
+        "load_vae",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Encode reference map"
+    }
+  },
+  "attach_positive_reference": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "encode_prompt",
+        0
+      ],
+      "latent": [
+        "encode_reference_map",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Attach positive reference"
+    }
+  },
+  "attach_negative_reference": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "encode_empty_prompt",
+        0
+      ],
+      "latent": [
+        "encode_reference_map",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Attach negative reference"
+    }
+  },
+  "create_canvas": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": 512,
+      "height": 512,
+      "batch_size": 1
+    },
+    "_meta": {
+      "title": "Create canvas"
+    }
+  },
+  "schedule_denoising": {
+    "class_type": "Flux2Scheduler",
+    "inputs": {
+      "width": 512,
+      "height": 512,
+      "steps": 12
+    },
+    "_meta": {
+      "title": "Schedule denoising"
+    }
+  },
+  "select_sampler": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "_meta": {
+      "title": "Select sampler"
+    }
+  },
+  "guide_sampling": {
+    "class_type": "CFGGuider",
+    "inputs": {
+      "model": [
+        "load_diffusion_model",
+        0
+      ],
+      "positive": [
+        "attach_positive_reference",
+        0
+      ],
+      "negative": [
+        "attach_negative_reference",
+        0
+      ],
+      "cfg": 5.0
+    },
+    "_meta": {
+      "title": "Guide sampling"
+    }
+  },
+  "seed_noise": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 42
+    },
+    "_meta": {
+      "title": "Seed noise"
+    }
+  },
+  "sample_canvas": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "seed_noise",
+        0
+      ],
+      "guider": [
+        "guide_sampling",
+        0
+      ],
+      "sampler": [
+        "select_sampler",
+        0
+      ],
+      "sigmas": [
+        "schedule_denoising",
+        0
+      ],
+      "latent_image": [
+        "create_canvas",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Sample canvas"
+    }
+  },
+  "decode_canvas": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "sample_canvas",
+        0
+      ],
+      "vae": [
+        "load_vae",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Decode canvas"
+    }
+  },
+  "preview_candidate": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "decode_canvas",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Preview candidate"
+    }
+  }
+}

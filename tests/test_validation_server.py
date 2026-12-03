@@ -15,6 +15,7 @@ from typing import Any
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import httpx2
 from PIL import Image, ImageChops
@@ -24,6 +25,9 @@ from lifecycle_validation_fixture import ASSET_PREFIX
 from project_config import load_project_config
 from publish_approved_set import register_publish_approved_set
 from server import create_server
+from test_native_inpaint import synthetic_backend
+import upscale_detail as upscale
+from validation_fixture import provision_fixture
 from validation_server import BOOTSTRAP_PATH, create_validation_app
 
 ACCEPT = {"Accept": "application/json, text/event-stream"}
@@ -59,7 +63,11 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
     async def transport(self, max_runs=2, **options):
         app = create_validation_app(self.storage, max_runs=max_runs, **options)
+        async with self.http_client(app) as client:
+            yield client
 
+    @asynccontextmanager
+    async def http_client(self, app):
         async def pump():
             # In-process HTTP has no socket to wake event loops with restricted thread callbacks.
             while True:
@@ -112,6 +120,117 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
         run = await self.call(client, BOOTSTRAP_PATH, bootstrap, "open_validation_run")
         path = urlsplit(run["endpoint"]).path
         return run, path, await self.connect(client, path)
+
+    def test_invalid_generation_configuration(self):
+        for flag in (
+            "enable_qwen_reference", "enable_native_inpaint", "enable_text_to_image", "enable_image_to_image",
+            "enable_multi_reference_generate", "enable_upscale_detail", "enable_structure_control",
+        ):
+            with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "ComfyUI URL|--comfy-url"):
+                create_validation_app(self.storage, **{flag: True})
+        with self.assertRaisesRegex(ValueError, "--upscale-model-path requires --enable-upscale-detail"):
+            create_validation_app(self.storage, upscale_model_path=self.storage / upscale.MODEL_NAME)
+        with self.assertRaisesRegex(ValueError, "on loopback"):
+            create_validation_app(self.storage, comfy_url="http://example.invalid", enable_text_to_image=True)
+        with self.assertRaisesRegex(ValueError, "Lifecycle fixtures are self-contained"):
+            create_validation_app(
+                self.storage, comfy_url="http://127.0.0.1:1", enable_text_to_image=True, fixture_mode="lifecycle",
+            )
+        self.assertEqual(list(self.storage.iterdir()), [])
+
+    async def test_generation_discovery_defaults(self):
+        for url, workflows in ((None, []), ("http://127.0.0.1:1", ["solid_color"])):
+            with self.subTest(url=url):
+                async with self.transport(comfy_url=url) as client:
+                    _, path, headers = await self.open_run(client)
+                    context = await self.call(client, path, headers, "get_context", {"detail": "full"})
+                    self.assertEqual(context["generation_workflows"], workflows)
+                    tools = await self.rpc(client, path, headers, "tools/list")
+                    names = {tool["name"] for tool in tools["tools"]}
+                    self.assertEqual("comfy_generate" in names, url is not None)
+                    self.assertTrue(names.isdisjoint({"regional_generation", "generate_variations"}))
+
+    async def test_qualified_generation_discovery_and_model_path(self):
+        workflows = {
+            "solid_color", "qwen_reference", "masked_inpaint", "reference_inpaint", "text_to_image",
+            "image_to_image", "multi_reference_generate", "upscale_detail", "structure_control",
+        }
+        with TemporaryDirectory() as model_dir, synthetic_backend() as (backend, binding):
+            model_path = Path(model_dir) / upscale.MODEL_NAME
+            model_bytes = b"synthetic model bytes"
+            model_path.write_bytes(model_bytes)
+            options = {
+                "comfy_url": binding[1], "enable_qwen_reference": True, "enable_native_inpaint": True,
+                "enable_text_to_image": True, "enable_image_to_image": True, "enable_multi_reference_generate": True,
+                "enable_upscale_detail": True, "upscale_model_path": model_path, "enable_structure_control": True,
+            }
+            async with self.transport(**options) as client:
+                headers = await self.connect(client, BOOTSTRAP_PATH)
+                inventory = await self.rpc(client, BOOTSTRAP_PATH, headers, "tools/list")
+                self.assertEqual({tool["name"] for tool in inventory["tools"]}, {"get_context", "open_validation_run"})
+                run, path, headers = await self.open_run(client)
+                context = await self.call(client, path, headers, "get_context", {"detail": "full"})
+                self.assertEqual(context["binding"]["environment"], "validation")
+                self.assertEqual(set(context["generation_workflows"]), workflows)
+                tools = {tool["name"]: tool for tool in (await self.rpc(client, path, headers, "tools/list"))["tools"]}
+                self.assertTrue({"regional_generation", "generate_variations", "canvas_geometry"} <= tools.keys())
+                schema = tools["comfy_generate"]["inputSchema"]
+                self.assertEqual(set(schema["properties"]["workflow_id"]["enum"]), workflows)
+                self.assertEqual(backend.requests, [])
+                manifest = await self.call(client, path, headers, "get_fixture_manifest")
+                self.assertEqual(manifest["run_id"], run["run_id"])
+                self.assertEqual(set(manifest["structure_control"]), {"contour", "pose", "depth"})
+                for kind, pair in manifest["structure_control"].items():
+                    self.assertEqual(set(pair), {"a", "b"})
+                    for member in pair.values():
+                        ref = member["ref"]
+                        reopened = await self.call(client, path, headers, "inspect_fixture_file", {
+                            "root": ref["root"], "path": ref["path"],
+                        })
+                        self.assertEqual(reopened["sha256"], ref["sha256"])
+                        args = member["comfy_generate_arguments"]
+                        self.assertEqual(args["control"]["kind"], kind)
+                        self.assertEqual(args["control"]["sha256"], ref["sha256"])
+                with patch.multiple(upscale, MODEL_BYTES=len(model_bytes), MODEL_SHA256=sha256(model_bytes).hexdigest()):
+                    submit = {
+                        "action": "submit", "submission_key": str(uuid4()), "workflow_id": "upscale_detail",
+                        "source": manifest["offline_replay"]["base_ref"],
+                    }
+                    # The exact model file passes the existing verifier, then the stub lacks upscale nodes.
+                    result = await self.call(client, path, headers, "comfy_generate", submit)
+                    self.assertEqual((result["status"], result["code"]), ("dependency_error", "node_missing"))
+                self.assertEqual(backend.uploads, [])
+                self.assertEqual(backend.prompts, [])
+                self.assertEqual((await client.post("/mcp", headers=headers)).status_code, 404)
+                for extra, status in (({"Host": "invalid.example"}, 421), ({"Origin": "https://invalid.example"}, 403)):
+                    rejected = await client.post(path, headers={**headers, **extra}, json={
+                        "jsonrpc": "2.0", "id": 1, "method": "tools/list",
+                    })
+                    self.assertEqual(rejected.status_code, status)
+
+            async with self.transport(**options) as client:
+                headers = await self.connect(client, path)
+                self.assertEqual(await self.call(client, path, headers, "get_fixture_manifest"), manifest)
+                context = await self.call(client, path, headers, "get_context", {"detail": "full"})
+                self.assertEqual(set(context["generation_workflows"]), workflows)
+
+            with TemporaryDirectory() as production_dir:
+                root = Path(production_dir)
+                provision_fixture(root, root, "production-test")
+                config = root / "project.json"
+                pins = config.read_bytes()
+                production = create_server(root / "job", project_config=config, comfy_url=binding[1])
+                app = production.streamable_http_app(json_response=True)
+                async with self.http_client(app) as client:
+                    headers = await self.connect(client, "/mcp")
+                    context = await self.call(client, "/mcp", headers, "get_context", {"detail": "full"})
+                    self.assertEqual(context["binding"]["environment"], "production")
+                    self.assertEqual(context["generation_workflows"], ["solid_color"])
+                    tools = await self.rpc(client, "/mcp", headers, "tools/list")
+                    self.assertTrue({tool["name"] for tool in tools["tools"]}.isdisjoint({
+                        "open_validation_run", "get_fixture_manifest", "regional_generation", "generate_variations",
+                    }))
+                self.assertEqual(config.read_bytes(), pins)
 
     async def test_publication_identity_blocks_stale_intent_and_registry_conflicts(self):
         async with self.transport(fixture_mode="lifecycle") as client:

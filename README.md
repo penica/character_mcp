@@ -22,6 +22,8 @@ Add `http://127.0.0.1:8765/mcp` to an MCP client using Streamable HTTP. Use `--p
 
 For a disposable project lifecycle run, see the [gate 6 operator bootstrap and verification matrix](docs/handoffs/lifecycle-validation-acceptance.md) and [fresh-client MCP runbook](docs/mcp-guides/lifecycle_validation.md).
 
+For disposable generation, use the [validation bootstrap commands and discovery checks](docs/mcp-guides/comfy_generate.md#disposable-generation-validation).
+
 ## Tools
 
 Start with `--edit-root /path/to/job-root` to enable the image and artifact tools. Use a dedicated directory containing the inputs intended for this server. Paths are relative to that directory.

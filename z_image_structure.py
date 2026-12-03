@@ -1,6 +1,8 @@
 """Versioned Z-Image Turbo Union graph for one prepared control map."""
 
 from copy import deepcopy
+import json
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
@@ -42,32 +44,9 @@ class StructureSettings(TypedDict):
     steps: int
 
 
-TEMPLATE = {
-    "unet": {"class_type": "UNETLoader", "inputs": {
-        "unet_name": "z_image_turbo_bf16.safetensors", "weight_dtype": "default",
-    }},
-    "clip": {"class_type": "CLIPLoader", "inputs": {
-        "clip_name": "qwen_3_4b.safetensors", "type": "lumina2", "device": "default",
-    }},
-    "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "ae.safetensors"}},
-    "patch": {"class_type": "ModelPatchLoader", "inputs": {"name": "Z-Image-Turbo-Fun-Controlnet-Union.safetensors"}},
-    "map": {"class_type": "LoadImage", "inputs": {"image": ""}},
-    "control": {"class_type": "ZImageFunControlnet", "inputs": {
-        "model": ["unet", 0], "model_patch": ["patch", 0], "vae": ["vae", 0], "image": ["map", 0],
-        "strength": 1.0, "start_percent": 0.0, "end_percent": 1.0,
-    }},
-    "shift": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["control", 0], "shift": 3.0}},
-    "positive": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": ""}},
-    "negative": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["positive", 0]}},
-    "latent": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 0, "height": 0, "batch_size": 1}},
-    "sample": {"class_type": "KSampler", "inputs": {
-        "model": ["shift", 0], "positive": ["positive", 0], "negative": ["negative", 0], "latent_image": ["latent", 0],
-        "seed": 0, "steps": DEFAULT_STEPS, "cfg": 1.0, "sampler_name": "res_multistep", "scheduler": "simple",
-        "denoise": 1.0,
-    }},
-    "decode": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
-    OUTPUT_NODE: {"class_type": "PreviewImage", "inputs": {"images": ["decode", 0]}},
-}
+TEMPLATE = json.loads(
+    (Path(__file__).resolve().parent / "workflows" / f"{RECIPE_VERSION}.json").read_bytes()
+)
 
 
 def render_graph(settings, upload_name, working_size):
