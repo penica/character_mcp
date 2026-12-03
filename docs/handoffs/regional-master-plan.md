@@ -21,3 +21,10 @@ Required negative cases: unapproved substitution as authority, wrong hash, cross
 ## Read-only findings at intake
 
 The deployed Daisy binding's configured candidate, QC, revision and validation lists contain only Master Body. The exact regional PNG hash and registry scope match the handover. The same-name duplicate is a distinct registry row with status `UNKNOWN` and no approved scope. The regional directory physically lacks both `SET_MANIFEST.json` and `AGENTS.md`. Its existing companion Markdown SHA-256 is `fd837dfbe6a0d816c3e7706b2705630ce43cc52a7aeed74e04e45b432a2c8f4a`. These checks were read-only and did not change any project files.
+
+## Implementation decisions under test
+
+- Use separate regional and Master Body bindings for independent readback. The existing configuration schema requires each validation release root to be a revision root. A regional writer can validate its own release. Keep Body validation on its existing binding or a separate read-only validator.
+- Use an explicit operator-pinned source alias where a canonical registry ID does not fit the stage tool's ID field. Carry the exact registry identity and approved scope in mapping metadata. An explicitly hash-pinned path can prove source bytes and carries no approved authority by itself.
+- Eight 1536 × 1536 panels occupy 18,874,368 pixels. The native strip limit is 16,777,216. Exercise a lossless reference card within that limit while keeping all eight standalone members. Document reviewed panel membership. A reduced review overview may show all eight explicitly.
+- Current registry grants require an exact asset ID and destination, while new regional IDs depend on future encoded candidate hashes. Test an opt-in grant for exact regional output paths with IDs derived from approved, verified publication bytes. Preserve legacy static grants and predecessor validation. The separate registry lane owns this source change.
