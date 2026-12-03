@@ -2,10 +2,11 @@
 
 from pathlib import Path
 import re
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from typing_extensions import NotRequired, TypedDict
 
 from comfy_generation import (
     MAX_BYTES, MAX_PIXELS, PNG_LIMIT, QWEN_MAX_STEPS, QWEN_ROLES, QWEN_SEED_BITS, SOLID_MAX_EDGE,

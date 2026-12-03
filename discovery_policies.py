@@ -1,8 +1,7 @@
 """Public policy projection and fingerprint for the live MCP tool inventory."""
 
-from typing import TypedDict
-
 from mcp.types import Tool
+from typing_extensions import TypedDict
 
 from artifact_io import plan_sha256
 from project_config import ProjectConfig

@@ -205,6 +205,12 @@ synthetic HTTPS acceptance remain pending.
   - Production rollout: After separate owner authorization, deployed build `3a6a2ed` to `daisy / master-body`. HTTPS confirmed 22 tools, guide discovery, all eight active members and eight seeds, the Back r02 candidate and record, and successful plan-only staging. The ComfyUI queue API responded. Verified the proxy and binding configuration hashes, dotted filenames, disabled project lifecycle writes and disabled automatic QC bundles. Rollback uses the previous service override and release.
   - Lesson learned: Preserve the original review and authorization across retries, and reopen the project exports and recovery record in a fresh session before accepting the result.
 
+- `[o]` Restore Python 3.11 discovery schema compatibility before consolidation. [Issue #45](https://github.com/penica/character_mcp/issues/45)
+  - [Hosted CI](https://github.com/penica/character_mcp/actions/runs/47134038045) reports that Pydantic cannot build the discovery output schema from standard-library TypedDict on Python 3.11.
+  - Use the repository’s compatible TypedDict imports in the discovery type graph. Preserve the advertised tool interface and require the complete Python 3.11 hosted suite to pass before merging.
+  - Reproduced the Pydantic error on Python 3.11.18 and switched discovery and its nested policy types to `typing_extensions`. Ruff, eight focused tests, and CLI Streamable HTTP discovery passed locally. The coordinator will publish the integration and verify the hosted Python 3.11 suite.
+  - The full local Python 3.11.18 suite passed with 208 tests successful and the pinned Skills SDK test skipped.
+
 ## Task Log
 
 - `[x]` Bind publication approval to exact destinations and support project filename policy. [Issue #43](https://github.com/penica/character_mcp/issues/43)
