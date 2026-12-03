@@ -168,3 +168,57 @@ This fragment is an operator proposal for a Daisy binding that authorizes
 
 Run the disposable MCP tests with
 `.venv/bin/python -m unittest discover -s tests -p test_receipt_evidence_bundles.py -v`.
+
+### Verify and recover a portable bundle
+
+Set `bundle.portable` to `true` when planning a new bundle. Use a fresh
+bundle ID. The v2 index pins the same project members as v1 and maps each exact
+source root, path and SHA-256 to its project-relative destinations. When the
+bundle includes a record, mapping follows typed provenance, protected-edit
+receipts and predecessor versions. An existing project dependency maps to its
+exact path. A job dependency without an exported copy appears in
+`unmapped_dependencies`. Automatic collection continues to exclude internal
+seal and intent files. Generated Markdown still requires
+`evidence_bundles.generated_markdown: true` in the operator config and
+`bundle.generate_markdown: true` in the request.
+
+Save the export plan's `bundle_ref` for recovery after an interrupted write, or
+store the completed export receipt's ref in
+`record_edit.provenance.bundle_refs` on a new immutable record version. A
+compact reference can satisfy the exported phase in place of individual
+`export_pins`. Writing a new version checks the referenced bundle. Identical
+retries of a saved version preserve its original record bytes.
+
+Call `export_job_results` with the binding IDs and the returned reference.
+
+```json
+{
+  "project_id": "sample-project",
+  "job_id": "rear-check",
+  "bundle_ref": {
+    "bundle_id": "rear-evidence",
+    "index": {
+      "root": "project",
+      "path": "QC/Bundles/rear-evidence/index.json",
+      "sha256": "<exact SHA-256 from the export receipt>"
+    }
+  }
+}
+```
+
+The call reads only project files and also works when the bound job directory
+has become unavailable. Server startup still requires a valid job binding.
+The call checks the pinned index first, then hashes members
+and mapped project dependencies in bulk. It returns per-path results, dependency
+mappings, and the canonical copied record with its next action when present.
+Readback limits are 1 MiB for the index and copied record, 32 MiB for other
+files and 128 MiB total. Historical v1 indexes support member and record
+readback with the same call. Exact dependency mappings require v2.
+
+`complete` means the indexed files and mapped project dependencies verified.
+`partial` identifies absent or unreadable members. `conflict` identifies bytes
+or lengths that differ from the index. An absent, unreadable or invalid index
+blocks member checks. Reconcile against the paths and hashes in `outputs`.
+Restore exact pinned bytes from an authorized copy, or retry the original
+export write arguments while its job is accessible. Use a new bundle ID for
+changed evidence. Verification is read-only and can be repeated after recovery.

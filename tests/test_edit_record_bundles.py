@@ -1,53 +1,20 @@
 """Disposable public MCP fixtures for pilot T15, T16, and T18."""
 
-import asyncio
 import base64
 import json
-import socket
 import unittest
-from contextlib import asynccontextmanager
 from hashlib import sha256
 from io import BytesIO
 from unittest.mock import patch
 
-import uvicorn
-from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
 from mcp.types import ImageContent
 from PIL import Image
 
 import project_export
-from server import create_server
-from test_project_stage import ProjectFixture
+from test_project_stage import ProjectSession
 
 
-class EditRecordBundleFixture(ProjectFixture):
-    @asynccontextmanager
-    async def session(self):
-        mcp = create_server(self.job, project_config=self.config, environment="validation")
-        app = mcp.streamable_http_app(json_response=True)
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-            server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-            task = asyncio.create_task(server.serve(sockets=[sock]))
-            try:
-                async with asyncio.timeout(12):
-                    while not server.started:
-                        if task.done():
-                            await task
-                            raise RuntimeError("Listener exited before startup.")
-                        await asyncio.sleep(.01)
-                    async with (
-                        streamable_http_client(f"http://127.0.0.1:{port}/mcp") as (read, write),
-                        ClientSession(read, write) as session,
-                    ):
-                        await session.initialize()
-                        yield session
-            finally:
-                server.should_exit = True
-                await task
-
+class EditRecordBundleFixture(ProjectSession):
     def setUp(self):
         super().setUp()
         self.bundles = {
@@ -291,6 +258,7 @@ class EditRecordBundleTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTest
         async with self.session() as session:
             record = (await self.record(session, self.base))["record_ref"]
             args = self.bundle(record)
+            args["bundle"]["portable"] = True
             blocked = (await self.call(session, "export_job_results", args)).structured_content
             self.assertEqual(blocked["status"], "blocked")
 
@@ -314,3 +282,86 @@ class EditRecordBundleTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTest
             args["allow_markdown"] = True
             blocked = (await self.call(session, "export_job_results", args)).structured_content
             self.assertEqual(blocked["status"], "blocked")
+
+    async def test_portable_bundle_reconciles_64_exports_without_job(self):
+        base = dict(self.base, provenance={
+            **self.base["provenance"], "phase": "applied", "candidate": self.candidate,
+            "review_evidence": [self.verification, self.file("notes.txt", b"Retained job note.")],
+        })
+        async with self.session() as session:
+            record = (await self.record(session, base))["record_ref"]
+            args = self.bundle(record)
+            args["bundle"]["portable"] = True
+            for index in range(61):
+                role = f"sample-{index:02}"
+                job_path = f"{role}.json"
+                self.file(job_path, json.dumps({"sample": index}).encode())
+                args["outputs"].append({
+                    "role": role, "job_path": job_path, "group": "trace",
+                    "destination": f"QC/Bundles/take-one/Traces/{job_path}",
+                })
+            export = (await self.call(session, "export_job_results", args)).structured_content
+            self.assertEqual(export["status"], "planned", export)
+            written = await self.call(session, "export_job_results", export["write_arguments"])
+            receipt = written.structured_content
+            self.assertEqual(receipt["status"], "complete", receipt)
+            self.assertEqual(len(receipt["outputs"]), 67)
+            self.assertEqual(receipt["bundle_ref"], export["bundle_ref"])
+            self.assertEqual(written, await self.call(session, "export_job_results", export["write_arguments"]))
+            lookup = dict(self.binding, bundle_ref=receipt["bundle_ref"])
+            exported_record = dict(base, version=2, previous_sha256=record["sha256"], provenance={
+                **base["provenance"], "phase": "exported", "bundle_refs": [receipt["bundle_ref"]],
+            })
+            successor = await self.record(session, exported_record)
+            evidence = await self.inspect(session, successor["record_ref"])
+            self.assertEqual(evidence["json"]["provenance"]["bundle_refs"], [receipt["bundle_ref"]])
+
+        async with self.session() as session:
+            self.assertIn("bundle_ref", next(
+                tool.input_schema["properties"] for tool in (await session.list_tools()).tools
+                if tool.name == "export_job_results"
+            ))
+            self.job.rename(self.root / "offline-job")
+            recovered = (await self.call(session, "export_job_results", lookup)).structured_content
+            self.assertEqual(recovered["status"], "complete", recovered)
+            self.assertEqual(recovered["recovery"]["record"]["version"], 1)
+            self.assertEqual(recovered["recovery"]["unmapped_dependencies"], [base["provenance"]["review_evidence"][1]])
+            mappings = {row["source"]["path"]: row["project_paths"] for row in recovered["recovery"]["dependencies"]}
+            self.assertEqual(mappings["Source.png"], ["Source.png"])
+            self.assertEqual(mappings["verify.json"], ["QC/Bundles/take-one/Traces/verify.json"])
+            self.assertEqual(len(recovered["outputs"]), 68)
+            for row in recovered["outputs"]:
+                path = self.project / row["destination"]
+                self.assertEqual(sha256(path.read_bytes()).hexdigest(), row["destination_sha256"])
+
+            source = self.project / "Source.png"
+            source_bytes = source.read_bytes()
+            source.write_bytes(b"changed project dependency")
+            stale_source = (await self.call(session, "export_job_results", lookup)).structured_content
+            self.assertEqual(stale_source["status"], "conflict")
+            self.assertEqual(stale_source["outputs"][-1]["destination"], "Source.png")
+            source.write_bytes(source_bytes)
+
+            original_index = self.project / receipt["bundle_ref"]["index"]["path"]
+            index_bytes = original_index.read_bytes()
+            first, second = [self.project / row["destination"] for row in args["outputs"][-2:]]
+            first_bytes, second_bytes = first.read_bytes(), second.read_bytes()
+            first.write_bytes(b'{"changed":true}')
+            second.unlink()
+            conflict = (await self.call(session, "export_job_results", lookup)).structured_content
+            self.assertEqual(conflict["status"], "conflict")
+            self.assertEqual({row["state"] for row in conflict["outputs"]}, {"verified", "conflict", "missing"})
+            first.write_bytes(first_bytes)
+            partial = (await self.call(session, "export_job_results", lookup)).structured_content
+            self.assertEqual(partial["status"], "partial")
+            self.assertFalse(second.exists())
+            second.write_bytes(second_bytes)
+            original_index.write_bytes(b"{}")
+            invalid = (await self.call(session, "export_job_results", lookup)).structured_content
+            self.assertEqual(invalid["status"], "conflict")
+            self.assertEqual(len(invalid["outputs"]), 1)
+            original_index.unlink()
+            absent = (await self.call(session, "export_job_results", lookup)).structured_content
+            self.assertEqual((absent["status"], absent["outputs"][0]["state"]), ("blocked", "missing"))
+            original_index.write_bytes(index_bytes)
+            self.assertEqual(recovered, (await self.call(session, "export_job_results", lookup)).structured_content)

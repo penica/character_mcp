@@ -165,6 +165,7 @@ class ReceiptBundleTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTestCas
             }
             record = (await self.record(session, args))["record_ref"]
             plan_args = self.request(record, preview_roles=["comparison", "protected-candidate"])
+            plan_args["bundle"]["portable"] = True
             plan = (await self.call(session, "export_job_results", plan_args)).structured_content
             self.assertEqual(plan["status"], "planned", plan)
             self.assertFalse((self.project / "QC/Bundles/auto-evidence").exists())
@@ -208,6 +209,15 @@ class ReceiptBundleTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTestCas
                 self.assertEqual(item["destination_sha256"], item["expected_sha256"])
             index = json.loads((self.project / roles["bundle-index"]["destination"]).read_bytes())
             self.assertEqual({row["role"] for row in index["members"]}, roles.keys() - {"bundle-index"})
+            recovered = (await self.call(session, "export_job_results", {
+                **self.binding, "bundle_ref": complete["bundle_ref"],
+            })).structured_content
+            self.assertEqual(recovered["status"], "complete", recovered)
+            mappings = recovered["recovery"]["dependencies"]
+            for role in ("review_receipt", "apply_receipt", "record-000001"):
+                self.assertIn(roles[role]["destination"], {
+                    path for row in mappings for path in row["project_paths"]
+                })
             report = (self.project / roles["edit-summary"]["destination"]).read_text()
             self.assertIn("Artistic: `pending`", report)
             self.assertEqual(

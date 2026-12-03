@@ -232,7 +232,10 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[]` P0 Full-image tiled analysis. See gate 2 in the linked plan.
 - `[]` P1 Compact editable masks. See gate 3 in the linked plan.
 - `[]` P1 Strand and opacity diagnostics. See gate 4 in the linked plan.
-- `[]` P1 Portable evidence recovery. See gate 5 in the linked plan.
+- `[x]` P1 Portable evidence recovery. See gate 5 in the linked plan.
+  - Extended records with compact pinned bundle references and exported exact project-relative dependency mappings in portable v2 indexes. Historical v1 indexes retain member verification.
+  - Finishing notes: Verified 64 synthetic outputs, receipt and predecessor mapping, project-only readback in a fresh MCP session, immutable record versions, changed and absent files, identical retries, and Markdown opt-in. Loopback discovery confirmed the existing tool inventory and the additive schemas. Keep the plan's index pin for recovery after an interrupted export.
+  - The [proposed Daisy configuration](docs/handoffs/daisy-back-r03-portable-evidence.md) awaits operator review. Integrated HTTPS acceptance is tracked in gate 8.
 - `[]` P1 Scoped governance. See gate 6 in the linked plan.
 - `[]` P1 Workflow resumption. See gate 7 in the linked plan.
 - `[]` P1 Real-size HTTPS acceptance. See gate 8 in the linked plan.

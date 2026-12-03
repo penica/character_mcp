@@ -15,6 +15,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 - Document the r02 independent coverage checks, bounded diagnostic review, and migration paths for existing protected-edit clients.
 
+- Add opt-in portable evidence indexes, compact edit-record bundle references, and bulk project-only reconciliation through `export_job_results`.
+
 ### Fixed
 
 - Report read-only color diagnostics for PNGs with a valid RGB ICC profile and gAMA or cHRM fallback. Comparisons include the differing declarations and omit write arguments.
