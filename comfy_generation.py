@@ -49,6 +49,11 @@ class QwenSettings(TypedDict):
     steps: int
 
 
+class FixtureSettings(TypedDict):
+    workflow_id: Literal["r03_fixture"]
+    target_path: str
+
+
 class GenerationFile(TypedDict):
     path: str
     sha256: str
@@ -56,7 +61,7 @@ class GenerationFile(TypedDict):
 
 class GenerationInput(GenerationFile):
     slot: int
-    role: Literal["target_canvas", "primary_reference", "secondary_reference"]
+    role: Literal["target_canvas", "primary_reference", "secondary_reference", "primary"]
     upload_name: NotRequired[str]
 
 
@@ -75,7 +80,7 @@ class GenerationResult(TypedDict):
     error: NotRequired[str]
     running: NotRequired[int]
     pending: NotRequired[int]
-    settings: NotRequired[SolidSettings | QwenSettings]
+    settings: NotRequired[SolidSettings | QwenSettings | FixtureSettings]
     seed: NotRequired[int | None]
     inputs: NotRequired[list[GenerationInput]]
     prompt_id: NotRequired[str | None]
@@ -202,6 +207,14 @@ def workflow_graph(job_name, width, height, color):
     }
 
 
+def fixture_graph(job_name, inputs):
+    return {
+        "1": {"class_type": "LoadImage", "inputs": {"image": inputs[0]["upload_name"]}},
+        "rgba": {"class_type": "JoinImageWithAlpha", "inputs": {"image": ["1", 0], "alpha": ["1", 1]}},
+        "2": {"class_type": "SaveImage", "inputs": {"images": ["rgba", 0], "filename_prefix": job_name}},
+    }
+
+
 def qwen_graph(job_name, settings, inputs):
     """Adapt node and model values from Head Integration Front/Local_Qwen/Executed_API_Graph.json."""
     graph = {
@@ -311,7 +324,8 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
                 client.upload_png(item["upload_name"], raw)
         except ComfyResponseError as exc:
             return save_record(job, {**uploading, "status": "upload_error", "error": str(exc)})
-        graph = qwen_graph(job.name, settings, inputs)
+        graph = (fixture_graph(job.name, inputs) if settings["workflow_id"] == "r03_fixture"
+                 else qwen_graph(job.name, settings, inputs))
     else:
         graph = workflow_graph(job.name, settings["width"], settings["height"], settings["color"])
     record.update(status="ambiguous", graph=graph,
@@ -350,7 +364,7 @@ def download_output(client, job, record, history):
         temporary.write(raw)
         temporary.flush()
         saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
-    if not qwen and saved.size != (settings["width"], settings["height"]):
+    if settings["workflow_id"] == "solid_color" and saved.size != (settings["width"], settings["height"]):
         raise ExpectedJobError("ComfyUI returned a PNG with unexpected dimensions.")
     atomic_write(job / filename, raw)
     return {"path": f"{job.name}/{filename}", "sha256": digest}
@@ -412,6 +426,11 @@ def run_generation(client, root, action, key, settings):
             inputs, snapshots = [], []
             if settings["workflow_id"] == "qwen_reference":
                 inputs, snapshots = capture_inputs(root_fd, settings)
+            elif settings["workflow_id"] == "r03_fixture":
+                path = settings["target_path"]
+                raw = capture_png(root_fd, path)
+                inputs = [{"slot": 1, "role": "primary", "path": path, "sha256": sha256(raw).hexdigest()}]
+                snapshots = [raw]
             if record is not None:
                 previous_inputs = [{k: v for k, v in item.items() if k != "upload_name"}
                                    for item in record["inputs"]]
@@ -424,11 +443,16 @@ def run_generation(client, root, action, key, settings):
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
 
 
-def register_comfy(mcp, root, url, *, enable_qwen_reference=False):
+def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False):
     """Register local generation with an operator-provided job root and ComfyUI URL."""
     root = Path(root)
     client = ComfyHTTP(url)
-    workflow_choices = Literal["solid_color", "qwen_reference"] if enable_qwen_reference else Literal["solid_color"]
+    workflows = ["solid_color"]
+    if enable_qwen_reference:
+        workflows.append("qwen_reference")
+    if enable_r03_fixture:
+        workflows.append("r03_fixture")
+    workflow_choices = Literal[tuple(workflows)]
 
     @mcp.tool()
     def comfy_generate(
@@ -474,6 +498,12 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False):
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
                 raise ActionableToolError("Supply a solid color in #RRGGBB form.")
             settings = {"workflow_id": workflow_id, "width": width, "height": height, "color": color.lower()}
+        elif workflow_id == "r03_fixture" and enable_r03_fixture:
+            if solid_options or not target_path or any(
+                value is not None for value in (reference_paths, prompt, seed, steps)
+            ):
+                raise ActionableToolError("Supply only the staged synthetic donor as target_path.")
+            settings = {"workflow_id": workflow_id, "target_path": target_path}
         elif workflow_id == "qwen_reference" and enable_qwen_reference:
             if solid_options:
                 raise ActionableToolError("Omit width, height and color for qwen_reference.")
