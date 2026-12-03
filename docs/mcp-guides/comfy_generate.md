@@ -39,7 +39,7 @@ python server.py --edit-root /path/to/disposable-job \
   --comfy-url http://127.0.0.1:8188 --enable-text-to-image
 ```
 
-Check `get_context({})` for `workflows.text_to_image`. It lists the bundled recipe version, graph template pin, required nodes, exact model filenames, defaults, limits and qualification evidence. The recipe is `flux2_klein_9b_v1`. Its graph uses the 9B base FP8 model, the Qwen 3 8B FP8mixed text encoder, and the full-encoder small-decoder VAE. Euler, Flux2Scheduler, CFG 5, empty negative conditioning, and batch size 1 are fixed. The submission checks the current node registry and exact weight selectors. It records the backend-reported version and devices. Selector resolution establishes availability. A completed job additionally verifies backend history for the submitted graph and checks the raw PNG's format and dimensions.
+Check `get_context({"detail":"full"})` for `workflows.text_to_image`. It lists the bundled recipe version, graph template pin, required nodes, exact model filenames, defaults, limits and qualification evidence. The recipe is `flux2_klein_9b_v1`. Its graph uses the 9B base FP8 model, the Qwen 3 8B FP8mixed text encoder, and the full-encoder small-decoder VAE. Euler, Flux2Scheduler, CFG 5, empty negative conditioning, and batch size 1 are fixed. The submission checks the current node registry and exact weight selectors. It records the backend-reported version and devices. Selector resolution establishes availability. A completed job additionally verifies backend history for the submitted graph and checks the raw PNG's format and dimensions.
 
 ```json
 {

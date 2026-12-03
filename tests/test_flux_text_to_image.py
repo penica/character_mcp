@@ -104,7 +104,7 @@ class FluxTextToImageTests(unittest.IsolatedAsyncioTestCase):
                       "prompt": "A teal ceramic cube"}
             async with self.session(*args) as client:
                 context = await self.call(client, "get_context", {})
-                self.assertEqual(context["generation_workflows"], ["solid_color"])
+                self.assertEqual(context["generation_workflows"], {"solid_color": "connectivity_probe"})
                 self.assertTrue((await client.call_tool("comfy_generate", submit)).is_error)
             async with self.session(*args, "--enable-text-to-image", "--enable-qwen-reference") as client:
                 tools = {tool.name: tool for tool in (await client.list_tools()).tools}
@@ -113,7 +113,9 @@ class FluxTextToImageTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(schema["additionalProperties"])
                 self.assertEqual(set(schema["properties"]["workflow_id"]["enum"]),
                                  {"solid_color", "qwen_reference", "text_to_image"})
-                context = await self.call(client, "get_context", {})
+                compact = await self.call(client, "get_context", {})
+                self.assertEqual(compact["generation_workflows"]["text_to_image"], "unchecked")
+                context = await self.call(client, "get_context", {"detail": "full"})
                 recipe = context["workflows"]["text_to_image"]
                 self.assertEqual(recipe["template_sha256"], TEMPLATE_SHA256)
                 self.assertEqual(recipe["runtime_state"], "unchecked")

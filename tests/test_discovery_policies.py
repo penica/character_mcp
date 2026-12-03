@@ -42,7 +42,7 @@ class DiscoveryPoliciesTest(unittest.IsolatedAsyncioTestCase):
             evidence_bundles={"qc_root": "QC/Bundles", "groups": {"review": "Review"}, "generated_markdown": True},
         )
         server = create_server(job, project_config=binding, comfy_url="http://127.0.0.1:10101/private-backend")
-        context = (await server.call_tool("get_context", {})).structured_content
+        context = (await server.call_tool("get_context", {"detail": "full"})).structured_content
         self.assertEqual(context["policies"], {
             "lifecycle": {
                 "default_publication_version_token": "legacy", "allow_project_lifecycle": True,
@@ -83,7 +83,7 @@ class DiscoveryPoliciesTest(unittest.IsolatedAsyncioTestCase):
             "comfy_url": "http://127.0.0.1:10102",
         }
         server = create_server(job, **options)
-        context = (await server.call_tool("get_context", {})).structured_content
+        context = (await server.call_tool("get_context", {"detail": "full"})).structured_content
         lifecycle = context["policies"]["lifecycle"]
         self.assertFalse(lifecycle["allow_project_lifecycle"])
         self.assertEqual(lifecycle["project_publication_version_token"], "undotted")
@@ -95,7 +95,7 @@ class DiscoveryPoliciesTest(unittest.IsolatedAsyncioTestCase):
             "evidence_bundles_enabled": False, "generated_markdown_enabled": False,
         })
         self.assertFalse(context["policies"]["asset_mappings_available"])
-        self.assertEqual((await create_server().call_tool("get_context", {})).structured_content[
+        self.assertEqual((await create_server().call_tool("get_context", {"detail": "full"})).structured_content[
             "policies"
         ]["lifecycle"]["authorized_release_roots"], [])
 
@@ -110,11 +110,11 @@ class DiscoveryPoliciesTest(unittest.IsolatedAsyncioTestCase):
 
         other_job, other_binding = self.make_binding()
         other = create_server(other_job, project_config=other_binding, comfy_url="http://127.0.0.1:10103")
-        other_context = (await other.call_tool("get_context", {})).structured_content
+        other_context = (await other.call_tool("get_context", {"detail": "full"})).structured_content
         self.assertEqual(other_context["tool_schema_sha256"], expected.hexdigest())
 
         qwen = create_server(job, enable_qwen_reference=True, **options)
-        qwen_context = (await qwen.call_tool("get_context", {})).structured_content
+        qwen_context = (await qwen.call_tool("get_context", {"detail": "full"})).structured_content
         self.assertEqual(qwen_context["tools"], sorted([*context["tools"], "regional_generation"]))
         self.assertEqual(qwen_context["path_bases"]["regional_generation"], "job_root")
         self.assertNotEqual(qwen_context["tool_schema_sha256"], expected.hexdigest())

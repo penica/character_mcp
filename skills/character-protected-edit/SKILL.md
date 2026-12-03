@@ -32,11 +32,11 @@ Report the outcome, root-relative artifacts and relevant hashes, technical verif
 
 ## Compatibility and migration
 
-Start with `get_context({"detail":"compact"})` on endpoints that advertise the
-option. Use the exact binding and check `enabled_operations` for the tool and
-any project-scoped variant. Fetch tool details with
-`get_tool_guide({"tool_name":"<tool name>"})` and use full `get_context({})`
-for destination grants and limits. Check `tools/list` for available inputs.
+Start with `get_context({})`. Use the exact binding and check
+`enabled_operations` for the tool and any project-scoped variant. Send the
+matching call from `guide_calls` to fetch its guide. Use
+`get_context({"detail":"full"})` for destination grants and limits. Check
+`tools/list` for available inputs.
 
 For disposable validation, use a separate Streamable HTTP MCP connection to
 `validation.connection.url`. Initialize it and send `validation.call`

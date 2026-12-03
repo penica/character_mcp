@@ -91,7 +91,7 @@ class EditRecordBundleTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTest
             self.assertIn("provenance", tools["record_edit"].input_schema["properties"])
             self.assertIn("record_ref", tools["record_edit"].output_schema["properties"])
             self.assertIn("preview_roles", tools["export_job_results"].input_schema["properties"])
-            context = (await self.call(session, "get_context", {})).structured_content
+            context = (await self.call(session, "get_context", {"detail": "full"})).structured_content
             self.assertEqual(context["authorized_destinations"]["evidence_bundles"], self.bundles)
             guide = await self.call(session, "get_tool_guide", {"tool_name": "record_edit"})
             self.assertEqual(guide.structured_content["status"], "available")

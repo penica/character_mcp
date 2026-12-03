@@ -42,7 +42,7 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(info.server_info.version, "fixture-build")
             listed = (await session.list_tools()).tools
             self.assertEqual({tool.name for tool in listed}, {"get_context", "get_tool_guide"})
-            context = (await session.call_tool("get_context", {})).structured_content
+            context = (await session.call_tool("get_context", {"detail": "full"})).structured_content
             self.assertIn("Call first", next(tool.description for tool in listed if tool.name == "get_context"))
             self.assertEqual(context["validation"], {
                 "available": True,
@@ -51,8 +51,7 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 "url": endpoint,
                 "call": {"name": "open_validation_run", "arguments": {}},
             })
-            call = context["guides"]["acceptance"]["call"]
-            self.assertEqual(call, context["guide_calls"]["acceptance"])
+            call = context["guide_calls"]["acceptance"]
             with TemporaryDirectory() as directory:
                 guides = Path(directory)
                 markdown = "# Validation"
@@ -64,9 +63,17 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_compact_unbound_and_invalid_detail(self):
         server = create_server()
-        compact = (await server.call_tool("get_context", {"detail": "compact"})).structured_content
+        compact = (await server.call_tool("get_context", {})).structured_content
+        self.assertEqual(compact, (await server.call_tool("get_context", {"detail": "compact"})).structured_content)
         self.assertEqual(compact["enabled_operations"], ["get_context", "get_tool_guide"])
         self.assertEqual(compact["path_bases"], {})
+        full = (await server.call_tool("get_context", {"detail": "full"})).structured_content
+        self.assertNotIn("guides", compact)
+        self.assertEqual(compact["guide_calls"], full["guide_calls"])
+        self.assertEqual({name: row["call"] for name, row in full["guides"].items()}, compact["guide_calls"])
+        for call in compact["guide_calls"].values():
+            guide = await server.call_tool(call["name"], call["arguments"])
+            self.assertEqual(guide.structured_content["status"], "available", call)
         self.assertEqual(compact["generation_workflows"], {})
         route = compact["validation"]
         self.assertFalse(route["available"])
@@ -78,7 +85,7 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_unbound_context_and_packaged_markdown(self):
         server = create_server()
-        result = await server.call_tool("get_context", {})
+        result = await server.call_tool("get_context", {"detail": "full"})
         context = result.structured_content
         self.assertEqual(context["tools"], ["get_context", "get_tool_guide"])
         self.assertEqual(context["environment"], "production")
@@ -106,8 +113,7 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(workflow["runtime_state"], "not_applicable")
 
         for name in ("get_context", "get_tool_guide"):
-            call = context["guides"][name]["call"]
-            self.assertEqual(call, context["guide_calls"][name])
+            call = context["guide_calls"][name]
             guide = await server.call_tool(call["name"], call["arguments"])
             self.assertEqual(guide.structured_content["status"], "available")
             self.assertTrue(guide.structured_content["markdown"].startswith(f"# {name}"))
@@ -180,7 +186,7 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 """Expose a disposable fixture."""
                 return "fixture"
 
-            context = (await server.call_tool("get_context", {})).structured_content
+            context = (await server.call_tool("get_context", {"detail": "full"})).structured_content
             self.assertEqual(server.version, "fixture-build")
             self.assertEqual(context["server_version"], server.version)
             self.assertEqual(context["contract_version"], "1.0")
@@ -265,7 +271,7 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(job.iterdir()), [])
 
             production = create_server(job, project_config=binding)
-            context = (await production.call_tool("get_context", {})).structured_content
+            context = (await production.call_tool("get_context", {"detail": "full"})).structured_content
             self.assertEqual(context["path_bases"]["prepare_approval_set"], "job_root")
             self.assertEqual(context["path_bases"]["publish_approved_set"], "job_root")
             compact = (await production.call_tool("get_context", {"detail": "compact"})).structured_content
@@ -280,14 +286,14 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
             validation = create_server(
                 job, project_config=binding, environment="validation", lifecycle_project_root=True,
             )
-            context = (await validation.call_tool("get_context", {})).structured_content
+            context = (await validation.call_tool("get_context", {"detail": "full"})).structured_content
             self.assertEqual(context["path_bases"]["prepare_approval_set"], "project_root")
             self.assertEqual(context["path_bases"]["publish_approved_set"], "project_root")
             self.assertEqual(context["path_bases"]["prepare_candidates"], "job_root")
             self.assertEqual(context["destinations"]["review"]["scope"], "project_root")
 
             solid = create_server(job, comfy_url="http://127.0.0.1:10101")
-            context = (await solid.call_tool("get_context", {})).structured_content
+            context = (await solid.call_tool("get_context", {"detail": "full"})).structured_content
             self.assertEqual(context["generation_workflows"], ["solid_color"])
             self.assertTrue(context["workflows"]["solid_color"]["enabled"])
             self.assertFalse(context["workflows"]["qwen_reference"]["enabled"])

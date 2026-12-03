@@ -24,7 +24,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Extend project governance with exact grants for Markdown sections, published registry transitions, historical path mappings, and targeted checksum updates. Controlled writes return document and receipt pins.
 - Add opt-in repository and release validation with scoped archive and derivative checks, pinned baseline comparison, and optional job reports.
 - Configure bounded validation work for large pinned files and grant exact manifest pins for linked legacy archives.
-- Add opt-in compact `get_context` for binding, operation and path routing, with an exact guide call and separate disposable validation bootstrap instructions.
+- Default `get_context` to compact binding, tool and path discovery with `guide_calls` and disposable validation routing. Request `get_context({"detail":"full"})` for public policies, diagnostic limits and the legacy `guides` alias.
 - Seal an optional native PNG strip in approval packets with an ordered member subset and exact per-panel pixel verification.
 - Record immutable exported sets with exact member pins, image verification verdicts, owner scope, outstanding actions and portable evidence recovery.
 

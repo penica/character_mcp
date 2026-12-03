@@ -154,16 +154,16 @@ class ProjectValidationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(result.is_error, result.content)
                 return result.structured_content
 
-            full = await call("get_context", {})
-            compact = await call("get_context", {"detail": "compact"})
+            full = await call("get_context", {"detail": "full"})
+            compact = await call("get_context", {})
             self.assertEqual(full["binding"], compact["binding"])
             self.assertCountEqual(full["tools"], expected)
             self.assertCountEqual(compact["enabled_operations"], expected | {
                 "prepare_candidates.with_project_id", "prepare_approval_set.with_project_id",
                 "publish_approved_set.with_project_id",
             })
-            for name in http.OWNER_TOOLS | {"govern_project", "validate_project", "prepare_approval_set", "record_edit"}:
-                guide_call = full["guide_calls"][name]
+            self.assertEqual(compact["guide_calls"], full["guide_calls"])
+            for name, guide_call in compact["guide_calls"].items():
                 guide = await call(guide_call["name"], guide_call["arguments"])
                 self.assertEqual(guide["status"], "available", name)
             for name in http.OWNER_TOOLS:
@@ -188,7 +188,7 @@ class ProjectValidationTest(unittest.IsolatedAsyncioTestCase):
         async with self.session() as session:
             tools = {item.name: item for item in (await session.list_tools()).tools}
             self.assertIn("validate_project", tools)
-            context = await session.call_tool("get_context", {})
+            context = await session.call_tool("get_context", {"detail": "full"})
             policy = context.structured_content["capabilities"]["validation"]
             self.assertEqual(policy["release_roots"], [self.release])
             self.assertIs(policy["repository"], True)

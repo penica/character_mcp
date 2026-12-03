@@ -1,6 +1,6 @@
 # govern_project
 
-Use this tool to register working evidence or maintain one exact project document. Inspect `get_context.capabilities.governance.allowlists` for the bound grants. Approval records, release manifests and archived artifacts remain read-only through this tool. A release registry transition records facts verified against a completed publication. An atomic governance write covers one document.
+Use this tool to register working evidence or maintain one exact project document. Inspect `capabilities.governance.allowlists` from `get_context({"detail":"full"})` for the bound grants. Approval records, release manifests and archived artifacts remain read-only through this tool. A release registry transition records facts verified against a completed publication. An atomic governance write covers one document.
 
 
 ## Operations

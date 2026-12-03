@@ -48,7 +48,7 @@ The operator may configure a dedicated directory below QC, groups and generated 
 }
 ~~~
 
-Discover this policy at `get_context.authorized_destinations.evidence_bundles`. Group names are portable IDs. Group values are distinct, non-overlapping relative directory paths. Use a portable, caller-chosen `bundle_id` scoped to that QC root. Grouped outputs supply `group` and an exact destination below `<qc_root>/<bundle_id>/<configured group path>/`. The candidate follows the normal candidate destination policy and omits `group`. If the bundled record names a candidate, the exported candidate must match its byte hash. The bundle namespace is reserved for the bundle interface. Existing exports elsewhere retain the same two gates for arbitrary Markdown.
+Discover this policy in `authorized_destinations.evidence_bundles` from `get_context({"detail":"full"})`. Group names are portable IDs. Group values are distinct, non-overlapping relative directory paths. Use a portable, caller-chosen `bundle_id` scoped to that QC root. Grouped outputs supply `group` and an exact destination below `<qc_root>/<bundle_id>/<configured group path>/`. The candidate follows the normal candidate destination policy and omits `group`. If the bundled record names a candidate, the exported candidate must match its byte hash. The bundle namespace is reserved for the bundle interface. Existing exports elsewhere retain the same two gates for arbitrary Markdown.
 
 Example plan arguments. Substitute the written `record_edit.record_ref` for the whole placeholder value and use actual fixture filenames. Omitted source pins are discovered by the plan.
 

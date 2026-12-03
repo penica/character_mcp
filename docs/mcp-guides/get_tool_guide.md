@@ -1,6 +1,6 @@
 # get_tool_guide
 
-Send an exact call from `get_context` at `guides[selector].call`. The required `tool_name` accepts existing tool names and `acceptance` for the end-to-end guide. Use `character-protected-edit` for the canonical workflow.
+Send an exact call from `get_context` at `guide_calls[selector]`. The required `tool_name` accepts existing tool names and `acceptance` for the end-to-end guide. Use `character-protected-edit` for the canonical workflow.
 
 ```json
 {"name":"get_tool_guide","arguments":{"tool_name":"character-protected-edit"}}

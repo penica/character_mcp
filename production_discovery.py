@@ -233,7 +233,9 @@ def _authorized_parts(config, scope, path):
     if path is None or not any(
         path == root or (scope != "release" and path.startswith(root + "/")) for root in roots
     ):
-        raise DiscoveryError("unauthorized_path", "Choose an authorized directory from get_context.")
+        raise DiscoveryError(
+            "unauthorized_path", 'Choose an authorized directory from get_context({"detail":"full"}).',
+        )
     parts = _parts(path)
     if scope == "release":
         for end in range(1, len(parts) + 1):
