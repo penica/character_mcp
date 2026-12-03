@@ -65,6 +65,8 @@ class EditInputHashes(TypedDict):
     preserve_feature: NotRequired[str]
     restoration: NotRequired[str]
     inspection_roi: NotRequired[str]
+    deliberate_blend: NotRequired[str]
+    intentional_breaks: NotRequired[str]
 
 
 class UnavailableCoverage(TypedDict):
@@ -371,6 +373,10 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
                 with Image.open(path, formats=["PNG"]) as saved:
                     image = saved.copy()
             raw = path.read_bytes()
+            if role.startswith("coverage-"):
+                with Image.open(BytesIO(raw), formats=["PNG"]) as saved:
+                    if decoded_pixel_sha256(saved) != decoded_pixel_sha256(image):
+                        raise ExpectedJobError("Saved native coverage crop differs from its source pixels.")
             content_index = None
             if sealed_files is not None:
                 if len(raw) > OUTPUT_LIMIT:
@@ -675,6 +681,7 @@ def recover_preview(root_fd, key, request_id, mode, roles, policy):
 
 def register_protected_edit(mcp, root: Path, *, server_version="unversioned", contract_version="1.0", config=None):
     from feature_selection import CoverageInspection, predicate_mask
+    from strand_diagnostics import STRAND_INTENT_ROLES, diagnose_strands
 
     @mcp.tool()
     def protected_edit(
@@ -728,6 +735,7 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         Control inline delivery with preview_mode=metadata or selected and preview_roles.
         Set coverage_inspection with a pinned ROI and explicit incoming and outgoing
         mask hashes for independent native findings and optional color-based suspects.
+        Its strands option adds native repair suggestions and exact pixel weights.
         """
         if request_id is not None and (
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", request_id) or config is None or stage == "apply"
@@ -784,6 +792,12 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         }
         if coverage_inspection is not None:
             paths["inspection_roi"] = coverage_inspection.roi["path"]
+        strands = coverage_inspection.strands if coverage_inspection is not None else None
+        strand_refs = {
+            role: ref for role in STRAND_INTENT_ROLES
+            if strands is not None and (ref := getattr(strands, role)) is not None
+        }
+        paths.update({role: ref["path"] for role, ref in strand_refs.items()})
         edit_arguments = {
             "paths": {role: path for role, path in paths.items() if path is not None},
             "color": color, "donor_blend": donor_blend, "coverage_threshold": coverage_threshold,
@@ -839,6 +853,7 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                     if previous_intent is not None and previous_intent["arguments"] != request_arguments:
                         return preview_outcome(request_id, "conflict", "Use the original arguments or a new request_id.")
                 restoration = None
+                strand_intent = {}
                 try:
                     base, donor, permission, editable, excluded, opacity, feature, alpha, use_alpha, hashes = load_edit_inputs(
                         partial(load_png, input_root), base_path, mask_path, exclusions_path, donor_path,
@@ -866,6 +881,10 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                         ):
                             if hashes[role] != expected:
                                 raise ExpectedJobError(f"{role} SHA-256 differs from the requested pin.")
+                    for role, ref in strand_refs.items():
+                        strand_intent[role], hashes[role] = load_mask(input_root, ref["path"], base.size)
+                        if hashes[role] != ref["sha256"]:
+                            raise ExpectedJobError(f"{role} SHA-256 differs from the requested pin.")
                 except ExpectedJobError as exc:
                     if previous_intent is not None:
                         return preview_outcome(request_id, "conflict", "Restore the original pinned inputs or use a new request_id.")
@@ -917,6 +936,14 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                             role: {"path": paths[role], "sha256": digest} for role, digest in hashes.items()
                         }
                         independent["suspected_selector"] = selector.model_dump(mode="json") if selector else None
+                        if strands is not None:
+                            try:
+                                independent["strands"], independent_masks = diagnose_strands(
+                                    strands, roi, strand_intent, coverage_regions, independent_masks,
+                                    compositor_weight, base, donor, result, alpha, opacity,
+                                )
+                            except ValueError as exc:
+                                raise ActionableToolError(str(exc)) from exc
                         report["independent"] = independent
                     review["feature_coverage"] = {
                         "source_path": source_feature_path,

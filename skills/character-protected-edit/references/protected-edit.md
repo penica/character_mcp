@@ -25,6 +25,12 @@ Use `protected_edit` for an exact-color edit or for pixel transfer from an align
 
 The apply response supplies containment verification. If the owner requests additional evidence, use [image review](review-images.md) with the original base and the verified output.
 
+For native strand diagnosis, fetch the `protected_edit` tool guide and use
+`coverage_inspection.strands` with independently pinned incoming and outgoing
+geometry. Review the verified findings, heuristic masks and proposed local
+permission additions. Use the `prepare_donor` guide for incoming opacity
+independent of exterior restoration and for upstream matte evidence.
+
 ## Transparent donor example
 
 Copy the actual mask, exclusions, and opacity paths returned by `build_edit_mask`, and the donor `output_path` returned by `align_reference`, into this `protected_edit` preview call.

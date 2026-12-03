@@ -21,6 +21,7 @@ from protected_edit import (
     png_color_description, png_color_options,
 )
 from review_images import save_pair
+from strand_diagnostics import SelectedPixels, matching_factor_pairs, repeated_at, validate_samples
 
 Restoration = Literal["preserve_base", "solid_color", "reference_plate", "explicit_patch"]
 MatteMode = Literal["multiply", "unmix_only"]
@@ -97,6 +98,7 @@ class PreparationResult(TypedDict):
     artifacts: dict[str, PreparedArtifact]
     next_call: PreviewCall | None
     evidence: ArtifactRef
+    opacity_diagnostics: NotRequired[dict]
 
 
 def color(value, field):
@@ -159,7 +161,7 @@ def load_inputs(root, refs):
         base = images.get("base")
         if base is not None and image.size != base.size:
             raise ValueError(f"Align {role} to the native base dimensions.")
-        if modes == {"L"} and role != "matte" and any(image.histogram()[1:255]):
+        if modes == {"L"} and role not in {"matte", "incoming_opacity"} and any(image.histogram()[1:255]):
             raise ValueError(f"Supply a binary L PNG for {role}.")
         if base is not None and modes != {"L"}:
             if png_color_description(image) != png_color_description(base):
@@ -238,7 +240,7 @@ def write_packet(root, images, base, proposed, metadata, next_call):
     )
 
 
-def prepare(root, refs, mode, solid_color, backdrop, matte_mode, feather, strict):
+def prepare(root, refs, mode, solid_color, backdrop, matte_mode, feather, strict, samples=None):
     images = load_inputs(root, refs)
     base, donor = images["base"], images["donor"]
     blank = Image.new("L", base.size)
@@ -250,8 +252,11 @@ def prepare(root, refs, mode, solid_color, backdrop, matte_mode, feather, strict
     source, restored = restoration_source(images, mode, solid_color, old_only, editable)
     unresolved = ImageChops.subtract(old_only, restored)
 
+    validate_samples(samples or [], base)
     matte = images.get("matte")
-    alpha = donor.getchannel("A") if donor.mode == "RGBA" else Image.new("L", base.size, 255)
+    incoming_opacity = images.get("incoming_opacity")
+    raw_alpha = donor.getchannel("A") if donor.mode == "RGBA" else Image.new("L", base.size, 255)
+    alpha = raw_alpha
     if matte_mode == "unmix_only" and donor.mode != "RGBA":
         raise ValueError("Use an RGBA donor whose alpha already includes the matte with unmix_only.")
     if matte is not None:
@@ -259,9 +264,16 @@ def prepare(root, refs, mode, solid_color, backdrop, matte_mode, feather, strict
             alpha = quantized_product(alpha, matte)
         else:
             alpha = ImageChops.darker(alpha, matte.point([0] + [255] * 255))
+    after_matte = alpha
     alpha = ImageChops.darker(alpha, ImageChops.darker(feature, editable))
+    feather_factor = None
     if feather:
-        alpha = quantized_product(alpha, inward_ramp(alpha.point([0] + [255] * 255), feather))
+        feather_factor = inward_ramp(alpha.point([0] + [255] * 255), feather)
+        alpha = quantized_product(alpha, feather_factor)
+    before_incoming_opacity = alpha
+    if incoming_opacity is not None:
+        alpha = quantized_product(alpha, incoming_opacity)
+    incoming_alpha = alpha
     rgb = remove_backdrop(donor, matte, color(backdrop, "donor_background")) if backdrop else donor.convert("RGB")
     # Use base RGB outside the applied donor so the packet carries no unused background samples.
     rgb = Image.composite(rgb, base.convert("RGB"), alpha.point([0] + [255] * 255))
@@ -300,6 +312,42 @@ def prepare(root, refs, mode, solid_color, backdrop, matte_mode, feather, strict
         "regions": {role: region(mask) for role, mask in regions.items()},
         "counts": counts, "restoration_rgb_exact": True,
     }
+    if samples is not None or incoming_opacity is not None:
+        factors = {"raw_alpha": raw_alpha}
+        if matte is not None and matte_mode == "multiply":
+            factors["matte"] = matte
+        if feather_factor is not None:
+            factors["feather"] = feather_factor
+        if incoming_opacity is not None:
+            factors["incoming_opacity"] = incoming_opacity
+        pairs = matching_factor_pairs(factors) if samples else []
+        records = []
+        for point in samples or []:
+            restored_here = bool(restored.getpixel(point))
+            final_alpha = alpha.getpixel(point)
+            records.append({
+                "point": point,
+                "base": base.getpixel(point), "raw_donor": donor.getpixel(point),
+                "prepared_donor": rgb.getpixel(point), "proposed": proposed.getpixel(point),
+                "effective_permission": editable.getpixel(point),
+                "incoming_support": feature.getpixel(point),
+                "raw_alpha": raw_alpha.getpixel(point),
+                "matte": matte.getpixel(point) if matte is not None else None,
+                "matte_mode": matte_mode,
+                "alpha_after_matte": after_matte.getpixel(point),
+                "feather": feather_factor.getpixel(point) if feather_factor is not None else None,
+                "alpha_before_incoming_opacity": before_incoming_opacity.getpixel(point),
+                "incoming_opacity": incoming_opacity.getpixel(point) if incoming_opacity is not None else None,
+                "incoming_alpha": incoming_alpha.getpixel(point),
+                "exterior_restoration": restored_here,
+                "weight": {"numerator": final_alpha * 255, "denominator": 65025},
+                "repeated_attenuation": repeated_at(point, factors, pairs) if final_alpha and not restored_here else [],
+            })
+        metadata["opacity_diagnostics"] = {
+            "version": 1,
+            "applied_factor_pixel_sha256": {name: decoded_pixel_sha256(image) for name, image in factors.items()},
+            "samples": records,
+        }
     next_call = None
     if not blocked:
         next_call = {
@@ -348,18 +396,21 @@ def register_prepare_donor(mcp, root: Path):
         donor_background: str | None = None,
         feather_width: Annotated[int, Field(strict=True, ge=0, le=16)] = 0,
         strict: bool = False,
+        incoming_opacity: PinnedPNG | None = None,
+        samples: SelectedPixels | None = None,
     ) -> Annotated[CallToolResult, PreparationResult]:
         """Prepare an aligned RGBA donor, restoration diagnostics and protected_edit preview fields.
 
         Inputs are pinned PNGs in native target space. A solid color needs explicit
         external authorization. Plate and patch restoration need an aligned source
         and support mask. Strict mode with unresolved old-only pixels withholds
-        the downstream call. The effective blend weight is stored in donor alpha.
+        the downstream call. Incoming opacity applies only to incoming donor alpha.
+        Request native samples for exact stages and full-weight exterior restoration evidence.
         """
         refs = {role: ref for role, ref in {
             "base": base, "donor": donor, "permission": permission, "source_feature": source_feature,
             "donor_feature": donor_feature, "preservation": preservation, "exclusions": exclusions,
-            "matte": matte, "external_restoration": external_restoration,
+            "matte": matte, "incoming_opacity": incoming_opacity, "external_restoration": external_restoration,
             "restoration_image": restoration_image, "restoration_support": restoration_support,
         }.items() if ref is not None}
         supplied = {key for key, value in {
@@ -379,7 +430,7 @@ def register_prepare_donor(mcp, root: Path):
         if matte_mode == "unmix_only" and donor_background is None:
             raise ActionableToolError("Supply donor_background and its mixing matte with unmix_only.")
         try:
-            return prepare(root, refs, restoration, solid_color, donor_background, matte_mode, feather_width, strict)
+            return prepare(root, refs, restoration, solid_color, donor_background, matte_mode, feather_width, strict, samples)
         except ValueError as exc:
             raise ActionableToolError(str(exc)) from exc
         except OSError as exc:

@@ -15,16 +15,17 @@ from protected_receipts import (
     APPLY_FAMILY, DOCUMENT_LIMIT, OUTPUT_LIMIT, REVIEW_FAMILY, Approval, apply_identity,
     packet_path, receipt_json,
 )
+from strand_diagnostics import STRAND_FINDINGS, STRAND_INTENT_ROLES
 
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 INPUT_ROLES = (
     "base", "mask", "exclusions", "donor", "opacity", "donor_feature",
-    "source_feature", "preserve_feature", "restoration", "inspection_roi",
+    "source_feature", "preserve_feature", "restoration", "inspection_roi", *STRAND_INTENT_ROLES,
 )
 INDEPENDENT_CROP_ROLES = tuple(
     f"coverage-{finding}-{side}" for finding in (
         "incoming_clipping", "incoming_exclusion_overlap", "outgoing_exclusion_overlap",
-        "unresolved_outgoing", "unchanged_outgoing_samples", "background_drift", "color_remnants",
+        "unresolved_outgoing", "unchanged_outgoing_samples", "background_drift", "color_remnants", *STRAND_FINDINGS,
     ) for side in ("mask", "proposed")
 )
 INDEPENDENT_PREVIEW_ROLES = ("compositor_weight", *INDEPENDENT_CROP_ROLES)
@@ -135,7 +136,15 @@ def receipt_edges(read, review_ref, apply_ref):
         inspection = review["edit_arguments"].get("coverage_inspection", {})
         if inspection.get("roi") != (roi.model_dump() if roi else None):
             raise ValueError("The inspection ROI pin differs from the declared coverage input.")
+        strand_inspection = inspection.get("strands", {})
+        for role in STRAND_INTENT_ROLES:
+            ref = input_edges.get(role)
+            if strand_inspection.get(role) != (ref.model_dump() if ref else None):
+                raise ValueError(f"The {role} pin differs from the declared strand inspection input.")
         proposed_path = PurePosixPath(preview_edges["proposed"].path)
+        if any(f"coverage-{finding}-mask" in preview_edges or f"coverage-{finding}-proposed" in preview_edges
+               for finding in STRAND_FINDINGS) and "strands" not in inspection:
+            raise ValueError("Strand preview crops require a declared strand inspection.")
         for role in INDEPENDENT_PREVIEW_ROLES:
             if role not in preview_edges:
                 continue

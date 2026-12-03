@@ -15,6 +15,7 @@ from unittest.mock import patch
 import httpx2
 from PIL import Image
 
+from pixel_digest import decoded_pixel_sha256
 import protected_edit
 from project_config import ProtectedPreviewPolicy, load_project_config
 from protected_receipts import REVIEW_FAMILY, Approval
@@ -180,7 +181,30 @@ class RecoverablePreviewHTTPTest(unittest.IsolatedAsyncioTestCase):
     async def test_disconnect_after_seal_then_inspect_on_fresh_session(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            job, config = fixture(root)
+            job, config = fixture(root, max_response_bytes=128 * 1024)
+            size = (192, 192)
+
+            def pin(name, image):
+                image.save(job / name)
+                return {"path": name, "sha256": sha256((job / name).read_bytes()).hexdigest()}
+
+            incoming = Image.new("L", size)
+            incoming.putpixel((0, 0), 255)
+            blend = pin("blend.png", incoming)
+            incoming.putpixel((1, 0), 255)
+            donor_feature = pin("incoming.png", incoming)
+            roi = pin("roi.png", Image.new("L", size, 255))
+            donor = pin("donor.png", Image.new("RGBA", size, (200, 100, 50, 128)))
+            opacity = pin("opacity.png", Image.new("L", size, 128))
+            outgoing_sha = sha256((job / "mask.png").read_bytes()).hexdigest()
+            preview = {key: value for key, value in PREVIEW.items() if key != "color"} | {
+                "donor_path": donor["path"], "opacity_path": opacity["path"],
+                "source_feature_path": "mask.png", "donor_feature_path": donor_feature["path"],
+                "coverage_inspection": {
+                    "roi": roi, "outgoing_sha256": outgoing_sha, "incoming_sha256": donor_feature["sha256"],
+                    "strands": {"samples": [[0, 0], [1, 0]], "deliberate_blend": blend},
+                },
+            }
             interrupt = root / "disconnect.py"
             interrupt.write_text(f"""
 import os
@@ -216,7 +240,7 @@ runpy.run_path({str(SERVER)!r}, run_name="__main__")
                 with self.assertRaises(httpx2.TransportError):
                     await client.post(url, headers=headers, json={
                         "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                        "params": {"name": "protected_edit", "arguments": PREVIEW},
+                        "params": {"name": "protected_edit", "arguments": preview},
                     })
 
             async with self.session(*args) as session:
@@ -225,10 +249,43 @@ runpy.run_path({str(SERVER)!r}, run_name="__main__")
                 self.assertFalse(recovered.is_error, recovered.content)
                 body = recovered.structured_content
                 self.assertEqual(body["recovery_status"], "completed")
+                independent = body["feature_coverage"]["independent"]
+                self.assertEqual(independent["inputs"]["deliberate_blend"], blend)
+                permitted, clipped = independent["strands"]["samples"]
+                self.assertEqual(permitted["weight"], {"numerator": 16384, "denominator": 65025})
+                self.assertEqual(permitted["repeated_attenuation"], [["applied_alpha", "opacity"]])
+                self.assertEqual(clipped["weight"], {"numerator": 0, "denominator": 65025})
                 for call in [body["inspect_receipt"], *(item["inspect"] for item in body["artifacts"])]:
                     inspection = await session.call_tool(call["tool"], call["arguments"])
                     self.assertFalse(inspection.is_error, inspection.content)
                     self.assertEqual(inspection.structured_content["sha256"], call["arguments"]["expected_sha256"])
-                retry = await session.call_tool("protected_edit", PREVIEW)
+                role = "coverage-incoming_permission_additions-mask"
+                crop = next(item for item in body["artifacts"] if item["role"] == role)
+                self.assertEqual(crop["box"], [1, 0, 2, 1])
+                selected = await session.call_tool("protected_edit", RECOVER | {
+                    "preview_mode": "selected", "preview_roles": [role],
+                })
+                self.assertFalse(selected.is_error, selected.content)
+                self.assertEqual(selected.structured_content["review_receipt"], body["review_receipt"])
+                self.assertEqual(sha256(b64decode(selected.content[1].data)).hexdigest(), crop["sha256"])
+                with Image.open(job / crop["path"]) as saved:
+                    self.assertEqual(saved.getpixel((0, 0)), 255)
+                    self.assertEqual(decoded_pixel_sha256(saved), crop["pixel_sha256"])
+                retry = await session.call_tool("protected_edit", preview)
                 self.assertEqual(retry.structured_content, body)
+                apply = {key: value for key, value in preview.items() if key not in {"request_id", "preview_mode"}}
+                applied = await session.call_tool("protected_edit", apply | {
+                    "stage": "apply", "confirmed": True, "review_id": body["review_id"],
+                    "review_receipt": body["review_receipt"], "apply_key": body["apply_key"],
+                    "owner_approval": {"scope": "reviewed_protected_edit", "evidence": "Synthetic owner attestation",
+                                       "review_sha256": body["review_receipt"]["sha256"]},
+                })
+                self.assertFalse(applied.is_error, applied.content)
+                self.assertEqual(applied.structured_content["status"], "verified")
+                self.assertEqual(applied.structured_content["counts"]["changed_pixels_outside"], 0)
+                Image.new("L", size).save(job / blend["path"])
+                conflict = await session.call_tool("protected_edit", preview)
+                self.assertEqual(conflict.structured_content["recovery_status"], "conflict")
+                recovered_again = await session.call_tool("protected_edit", RECOVER)
+                self.assertEqual(recovered_again.structured_content, body)
                 self.assertEqual(len(list((job / "artifact-packets" / REVIEW_FAMILY).iterdir())), 1)

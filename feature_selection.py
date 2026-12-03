@@ -17,6 +17,7 @@ from image_coordinates import NativeInteger
 from image_region_analysis import Box, ImageRef, NativePin, Pin, flood, native_pin
 from native_image import MAX_PIXELS, open_pinned_png
 from protected_receipts import Digest, ReceiptPin
+from strand_diagnostics import StrandInspection
 
 MAX_STEPS = 16
 MAX_SEEDS = 64
@@ -59,6 +60,7 @@ class CoverageInspection(SelectionInput):
     suspected_selector: Annotated[
         ExactColor | ColorRange | ColorDistance, Field(discriminator="kind")
     ] | None = None
+    strands: StrandInspection | None = None
 
 
 class AlignedDifference(SelectionInput):
