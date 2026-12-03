@@ -50,3 +50,9 @@ the returned `path` and `sha256` as `expected_sha256`. Operators configure
 the read catalogue with `registry_paths`. The catalogue grants read
 discovery. For writes, use the separate exact governance grants advertised
 in full context and the applicable plan and owner approval.
+
+For larger JSON documents, pass `json_offset: 0` to `inspect_file`. Read
+`json_page.next_offset` until it is null. Keep using the original file pin
+so a changed registry cannot mix snapshots across pages. Use `json_field`
+to page an exact top-level array or object within a registry. Each page
+returns up to `json_limit` entries within the response budget.

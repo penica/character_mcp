@@ -162,6 +162,12 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(ctx["capabilities"]["discovery"]["scopes"]["registry"]["available"])
                     page = await self.call(session, "discover_artifacts", {"scope": "registry", "limit": 1})
                     self.assertEqual(page["entries"][0]["sha256"], fixture["registry"]["sha256"])
+                    document = await self.call(session, "inspect_file", {
+                        "root": "project", "path": registry, "expected_sha256": fixture["registry"]["sha256"],
+                        "json_offset": 0, "json_limit": 1,
+                    })
+                    self.assertEqual(document["json"][0]["asset_id"], fixture["authority"]["asset_id"])
+                    self.assertEqual(document["json_page"]["next_offset"], 1)
                     next_page = await self.call(session, "discover_artifacts", {
                         "scope": "registry", "offset": page["next_offset"],
                     })
