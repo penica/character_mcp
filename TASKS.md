@@ -189,7 +189,11 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Added encoded header and hash modes with a 128 MiB streaming byte budget, independent of the existing 16 MiB and 4,194,304-pixel decoded limits. Header scans stop at the first IDAT and use a separate metadata budget.
   - Finishing notes: Disposable TCP fixtures verified a PNG beyond the decoded byte and pixel limits, hash mismatch, malformed header, size notices and unchanged default preview behavior. Local initialization and tool listings matched the default, job and bound inventories. Port 8876 was occupied, so TCP checks used ephemeral loopback ports.
   - Lesson learned: An encoded pin can remain usable when the PNG exceeds decoded limits. Pixel evidence must come from the loaded image of the same pinned snapshot.
-- `[]` Integrated docs and deployed synthetic acceptance. See implementation gate 11 in the linked plan.
+- `[o]` Integrated docs and deployed synthetic acceptance. See implementation gate 11 in the linked plan.
+  - Added an opt-in r02 synthetic job/project with a hand-authored RGBA oracle, untagged and conflicting color inputs, clipped and restored native strands, an opening, partial alpha, protected neck/clothing, and pinned active release and unrelated files. The existing validation mode and route remain the defaults.
+  - Added configurable bootstrap and run path prefixes for separate loopback/HTTPS hosting and a dedicated run store. The [MCP-only runbook](docs/mcp-guides/r02_validation.md) captures the actual owner gate and exact continuation through retry, replay, record, QC export, fresh-client and untouched-file readback.
+  - Developer verification passed through sealed preview, including guide discovery, three clipped incoming samples, three restored exterior samples, 66 changed RGB samples, zero full-canvas oracle mismatches, unchanged alpha/protected pixels and release and unrelated pin readback. Released and pinned Skills SDK suites each ran 205 tests with 204 passes and one skip. Ruff, both Git whitespace checks and the prefixed CLI loopback MCP probe passed. See the [acceptance matrix](docs/handoffs/daisy-back-r02-acceptance-matrix.md).
+  - Pending gate 5 coverage and gate 9 diagnostics integration, authorized disposable HTTPS hosting and an actual owner decision on the deployed preview. No deployed acceptance or production change was performed. GitHub HTTPS authentication was unavailable for publication.
 
 ## Task Log
 

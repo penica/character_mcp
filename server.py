@@ -35,7 +35,7 @@ def create_server(
     edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False,
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
-    serve_skills=False,
+    serve_skills=False, r02_validation=False,
 ):
     if environment not in {"production", "validation"}:
         raise ValueError("environment must be production or validation")
@@ -90,7 +90,7 @@ def create_server(
     register_discovery(
         mcp, config=config, has_job_root=edit_root is not None, workflows=workflows,
         server_version=server_version, environment=environment, validation_url=entry_url,
-        lifecycle_project_root=lifecycle_project_root,
+        lifecycle_project_root=lifecycle_project_root, r02_validation=r02_validation,
     )
     if edit_root is None:
         return mcp
