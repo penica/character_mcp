@@ -1,6 +1,12 @@
 # Regional master MCP handoff
 
-The planned production binding for [issue #115](https://github.com/penica/character_mcp/issues/115) is `https://mcp.hp-z4.penic.net/character-hips/mcp`, service `character-mcp-hips.service`, upstream `127.0.0.1:8771/mcp`, project `daisy`, job `hips-pelvis-glutes`. Use a separate operator-owned job root and the existing Daisy project root. Grant lifecycle and validation only at `01_Character_Masters/Hips_Pelvis_and_Glutes`, candidate export only in its `Candidates` directory and QC export only in its `QC` directory. The proposed publication policy uses dotted filename versions and asset IDs prefixed with `DAISY-SHA256-` followed by the encoded file SHA-256. See the [binding proposal](regional-binding-proposal.md) for rollback and configuration. This endpoint is a proposal. Acceptance used disposable loopback roots and synthetic backend responses.
+Use the existing [Character MCP connection](https://mcp.hp-z4.penic.net/character/mcp)
+for [issue #115](https://github.com/penica/character_mcp/issues/115). The binding is
+`daisy / master-body`. Select `01_Character_Masters/Hips_Pelvis_and_Glutes` for
+regional release operations and its `Candidates` and `QC` directories for
+exports. Use dotted filename versions and asset IDs prefixed with
+`DAISY-SHA256-` followed by the encoded hash. See the [production binding
+and verification](regional-binding-proposal.md).
 
 Connect a Streamable HTTP client, initialize it, and call `tools/list`. Each JSON object below is a `tools/call` parameter object. Replace angle-bracket placeholders with actual response values before sending. Copy an object described in prose as an object, preserving its fields and types. Read data from `structuredContent` and review returned PNG image blocks. On any blocked or error result, resolve the reported blocker before sending write arguments.
 
@@ -12,19 +18,20 @@ Connect a Streamable HTTP client, initialize it, and call `tools/list`. Each JSO
 {"name":"discover_artifacts","arguments":{"scope":"release","path":"01_Character_Masters/Hips_Pelvis_and_Glutes"}}
 {"name":"discover_artifacts","arguments":{"scope":"candidate","path":"01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates"}}
 {"name":"discover_artifacts","arguments":{"scope":"asset","asset_id":"hips-pelvis-glutes-v1-1"}}
-{"name":"inspect_file","arguments":{"root":"project","path":"MASTER_ASSET_REGISTRY.json","preview":false}}
+{"name":"discover_artifacts","arguments":{"scope":"registry"}}
+{"name":"inspect_file","arguments":{"root":"project","path":"MASTER_ASSET_REGISTRY.json","expected_sha256":"<catalogue registry SHA-256>","json_offset":0,"preview":false}}
 {"name":"inspect_file","arguments":{"root":"project","path":"01_Character_Masters/Hips_Pelvis_and_Glutes/Master_Hips_Pelvis_Glutes_v1.1.png","expected_sha256":"c0fc01759bf7f6ed6b75c245799746661e864fbdef998b5ac1077ab93acd0b22","preview":false}}
 {"name":"inspect_file","arguments":{"root":"project","path":"01_Character_Masters/Hips_Pelvis_and_Glutes/Master_Hips_Pelvis_Glutes_v1.1.md","expected_sha256":"fd837dfbe6a0d816c3e7706b2705630ce43cc52a7aeed74e04e45b432a2c8f4a","preview":false}}
 ```
 
 Confirm the IDs in `binding`, the exact lifecycle root in `policies.lifecycle.authorized_release_roots` and the candidate, QC, governance and validator grants. Check `generation_workflows` before using generation. Release discovery can return `path_unavailable` before a first manifest exists. Confirm the condition with the operator and use candidate discovery for the working inventory. For subsequent releases page with `next_offset`, keeping the manifest pin consistent.
 
-Require the mapped entry's `verification: "verified"`, `expected_sha256` and observed `sha256` to match the legacy pin. Match `authority.authority.registry_asset_id` against the pinned registry document's `json` row, including exact path, SHA-256, `APPROVED_REGIONAL_ONLY` and approved scope for external hip, pelvis and gluteal geometry. Use the actual registry path granted by the operator if it differs from the example. Inspect the companion Markdown at its exact registry path and retain its independent pin. The same-name copy under `95_Unclassified/Unknown_Approval_Status/` has SHA-256 `7f7d86f89348bed99935bedd53c42980cee96d3455023f87778c0a0240378e14` and registry status `UNKNOWN`. A generic project-path stage carries its file pin alone. If the planned alias is missing or disagrees with the registry, ask the operator to repair the mapping.
+Follow the catalogue’s `next_offset` to find the registry pin. Follow `json_page.next_offset` using the same SHA-256 when looking up a row. Require the mapped entry's `verification: "verified"`, `expected_sha256` and observed `sha256` to match the legacy pin. Match `authority.authority.registry_asset_id` against the pinned registry document's `json` row, including exact path, SHA-256, `APPROVED_REGIONAL_ONLY` and approved scope for external hip, pelvis and gluteal geometry. Use the actual registry path granted by the operator if it differs from the example. Inspect the companion Markdown at its exact registry path and retain its independent pin. The same-name copy under `95_Unclassified/Unknown_Approval_Status/` has SHA-256 `7f7d86f89348bed99935bedd53c42980cee96d3455023f87778c0a0240378e14` and registry status `UNKNOWN`. A generic project-path stage carries its file pin alone. If the planned alias is missing or disagrees with the registry, ask the operator to repair the mapping.
 
-Discover each supporting Body or Face alias using `scope: "asset"` and check its applicable approved source pin. Keep those references and their provenance separate from the regional authority. The following stage call uses the proposed Body mapping as an example. Check its current exact pin before sending. Add any Face reference with its separately confirmed alias and pin.
+Discover each supporting Body or Face alias using `scope: "asset"` and check its applicable approved source pin. Keep those references and their provenance separate from the regional authority. The following stage call uses the configured Body mapping. Check its current exact pin before sending. Add any Face reference with its separately confirmed alias and pin.
 
 ```json
-{"name":"stage_project_inputs","arguments":{"project_id":"daisy","job_id":"hips-pelvis-glutes","inputs":[{"role":"regional-authority","asset_id":"hips-pelvis-glutes-v1-1","expected_sha256":"c0fc01759bf7f6ed6b75c245799746661e864fbdef998b5ac1077ab93acd0b22"},{"role":"support-body-back","asset_id":"master-body-back-v1-2","expected_sha256":"a35f1533623729cb98d24c8a17d085c986ba552853002a40fdb7e27539a6df43"}]}}
+{"name":"stage_project_inputs","arguments":{"project_id":"daisy","job_id":"master-body","inputs":[{"role":"regional-authority","asset_id":"hips-pelvis-glutes-v1-1","expected_sha256":"c0fc01759bf7f6ed6b75c245799746661e864fbdef998b5ac1077ab93acd0b22"},{"role":"support-body-back","asset_id":"master-body-back-v1-2","expected_sha256":"a35f1533623729cb98d24c8a17d085c986ba552853002a40fdb7e27539a6df43"}]}}
 ```
 
 Send the returned `write_arguments` to `stage_project_inputs`. Require `status: "verified"` and `byte_exact: true`. Save `evidence` and `inputs[]`. Use each row's `job_path` for image tools and its `ref.path` and `ref.sha256` for pinned job inputs. Keep its authority metadata alongside the pin.
@@ -59,8 +66,8 @@ Require `checks.passed`, zero `verification.changed_pixels_outside`, and a nativ
 ## Record and export
 
 ```json
-{"name":"record_edit","arguments":{"project_id":"daisy","job_id":"hips-pelvis-glutes","record_id":"regional-front","version":1,"provenance":{"phase":"verified","candidate":{"root":"job","path":"<apply.output_path>","sha256":"<apply.output_sha256>"},"sources":[{"role":"regional-authority","ref":{"root":"job","path":"<authority.job_path>","sha256":"<authority.sha256>"},"authority":"<registry asset ID>","scope":"<approved scope>","status":"APPROVED_REGIONAL_ONLY"}],"technical":{"state":"passed","candidate":{"root":"job","path":"<apply.output_path>","sha256":"<apply.output_sha256>"},"independent_verification":{"root":"job","path":"<report.path>","sha256":"<report.sha256>"}},"next_action":{"action":"verify-export","instruction":"Export and reopen the reviewed front candidate and QC files by exact hash."}}}}
-{"name":"export_job_results","arguments":{"project_id":"daisy","job_id":"hips-pelvis-glutes","outputs":[{"role":"candidate","job_path":"<apply.output_path>","expected_sha256":"<apply.output_sha256>","destination":"01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/front_v.1.2.png"},{"role":"comparison","job_path":"<comparison.path>","expected_sha256":"<comparison.sha256>","destination":"01_Character_Masters/Hips_Pelvis_and_Glutes/QC/Front_Comparison.png"}]}}
+{"name":"record_edit","arguments":{"project_id":"daisy","job_id":"master-body","record_id":"regional-front","version":1,"provenance":{"phase":"verified","candidate":{"root":"job","path":"<apply.output_path>","sha256":"<apply.output_sha256>"},"sources":[{"role":"regional-authority","ref":{"root":"job","path":"<authority.job_path>","sha256":"<authority.sha256>"},"authority":"<registry asset ID>","scope":"<approved scope>","status":"APPROVED_REGIONAL_ONLY"}],"technical":{"state":"passed","candidate":{"root":"job","path":"<apply.output_path>","sha256":"<apply.output_sha256>"},"independent_verification":{"root":"job","path":"<report.path>","sha256":"<report.sha256>"}},"next_action":{"action":"verify-export","instruction":"Export and reopen the reviewed front candidate and QC files by exact hash."}}}}
+{"name":"export_job_results","arguments":{"project_id":"daisy","job_id":"master-body","outputs":[{"role":"candidate","job_path":"<apply.output_path>","expected_sha256":"<apply.output_sha256>","destination":"01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Front_v.1.2-r01.png"},{"role":"comparison","job_path":"<comparison.path>","expected_sha256":"<comparison.sha256>","destination":"01_Character_Masters/Hips_Pelvis_and_Glutes/QC/Front_Comparison.png"}]}}
 {"name":"inspect_file","arguments":{"root":"project","path":"<export.outputs[].destination>","expected_sha256":"<export.outputs[].destination_sha256>","preview":false}}
 ```
 
@@ -91,58 +98,58 @@ Use the following `prepare_approval_set` call with each candidate's verified pro
     "selection": [
       {
         "member_id": "front",
-        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/front_v.1.2.png",
+        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Front_v.1.2-r01.png",
         "sha256": "<front SHA-256>",
-        "published_filename": "front_v.1.2.png",
+        "published_filename": "Master_Hips_Pelvis_Glutes_Front_v.1.2.png",
         "source_revision": "r01"
       },
       {
         "member_id": "front-right",
-        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/front-right_v.1.2.png",
+        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Front_Right_v.1.2-r01.png",
         "sha256": "<front-right SHA-256>",
-        "published_filename": "front-right_v.1.2.png",
+        "published_filename": "Master_Hips_Pelvis_Glutes_Front_Right_v.1.2.png",
         "source_revision": "r01"
       },
       {
         "member_id": "right",
-        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/right_v.1.2.png",
+        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Right_v.1.2-r01.png",
         "sha256": "<right SHA-256>",
-        "published_filename": "right_v.1.2.png",
+        "published_filename": "Master_Hips_Pelvis_Glutes_Right_v.1.2.png",
         "source_revision": "r01"
       },
       {
         "member_id": "rear-right",
-        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/rear-right_v.1.2.png",
+        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Rear_Right_v.1.2-r01.png",
         "sha256": "<rear-right SHA-256>",
-        "published_filename": "rear-right_v.1.2.png",
+        "published_filename": "Master_Hips_Pelvis_Glutes_Rear_Right_v.1.2.png",
         "source_revision": "r01"
       },
       {
         "member_id": "rear",
-        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/rear_v.1.2.png",
+        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Back_v.1.2-r01.png",
         "sha256": "<rear SHA-256>",
-        "published_filename": "rear_v.1.2.png",
+        "published_filename": "Master_Hips_Pelvis_Glutes_Back_v.1.2.png",
         "source_revision": "r01"
       },
       {
         "member_id": "rear-left",
-        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/rear-left_v.1.2.png",
+        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Rear_Left_v.1.2-r01.png",
         "sha256": "<rear-left SHA-256>",
-        "published_filename": "rear-left_v.1.2.png",
+        "published_filename": "Master_Hips_Pelvis_Glutes_Rear_Left_v.1.2.png",
         "source_revision": "r01"
       },
       {
         "member_id": "left",
-        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/left_v.1.2.png",
+        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Left_v.1.2-r01.png",
         "sha256": "<left SHA-256>",
-        "published_filename": "left_v.1.2.png",
+        "published_filename": "Master_Hips_Pelvis_Glutes_Left_v.1.2.png",
         "source_revision": "r01"
       },
       {
         "member_id": "front-left",
-        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/front-left_v.1.2.png",
+        "source_path": "01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates/Master_Hips_Pelvis_Glutes_Front_Left_v.1.2-r01.png",
         "sha256": "<front-left SHA-256>",
-        "published_filename": "front-left_v.1.2.png",
+        "published_filename": "Master_Hips_Pelvis_Glutes_Front_Left_v.1.2.png",
         "source_revision": "r01"
       }
     ],
@@ -196,7 +203,7 @@ Use the following `prepare_approval_set` call with each candidate's verified pro
 Seal with the returned `write_arguments`. Take `review_manifest_path`, `review_manifest_sha256` and `manifest.native_overview.path` and `sha256` from the sealed result. Review all eight full-resolution candidate pins and the planned lossless native derivative with the owner. Build the first publication intent using those exact bytes and the owner-selected derivative destination. The example uses the tested regional card naming pattern.
 
 ```json
-{"name":"plan_publication_intent","arguments":{"project_id":"daisy","release_root":"01_Character_Masters/Hips_Pelvis_and_Glutes","publication":{"publication_kind":"first","release_version":"v1.2","review_manifest_path":"<sealed.review_manifest_path>","review_manifest_sha256":"<sealed.review_manifest_sha256>","derived_files":[{"review_path":"<sealed.manifest.native_overview.path>","sha256":"<sealed.manifest.native_overview.sha256>","published_path":"01_Character_Masters/Hips_Pelvis_and_Glutes/Regional_Reference_v.1.2.png","role":"native_overview"}]}}}
+{"name":"plan_publication_intent","arguments":{"project_id":"daisy","release_root":"01_Character_Masters/Hips_Pelvis_and_Glutes","publication":{"publication_kind":"first","release_version":"v1.2","review_manifest_path":"<sealed.review_manifest_path>","review_manifest_sha256":"<sealed.review_manifest_sha256>","derived_files":[{"review_path":"<sealed.manifest.native_overview.path>","sha256":"<sealed.manifest.native_overview.sha256>","published_path":"01_Character_Masters/Hips_Pelvis_and_Glutes/Master_Hips_Pelvis_Glutes_Overview_v.1.2.png","role":"native_overview"}]}}}
 ```
 
 Call `record_project_owner_decision` with those same arguments plus `publication_intent_sha256` from the intent response, a unique `request_id`, and the following attestation populated from actual approval of the exact intent.
@@ -209,19 +216,23 @@ For `publish_approved_set`, put the fields from the intent request's `publicatio
 
 ## Governance and validation
 
-Use only the exact paths and operations advertised for this binding. The fixture used static per-ID/path registry grants known at startup. Production static grants require the exact candidate hashes and corresponding asset IDs before registry writes. Dynamic grant behavior needs separate acceptance. For these examples, take the published member's asset ID, its project path and SHA-256 from the active release, and obtain the current governance target hash with a read-only inspection or the previous operation's verified `after_sha256`.
+Use the exact paths and operations advertised in full context. The first
+regional release uses exact publication destinations. The registry IDs come
+from the verified published bytes and are bound by the reviewed publication
+plan. Obtain the current governance target hash with a read-only inspection or
+the previous operation's verified `after_sha256`.
 
 ```json
-{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"hips-pelvis-glutes","expected_before_sha256":"<registry SHA-256>","operation":{"kind":"record_release_transition","target":"<granted registry path>","publication_plan_sha256":"<publication.plan_sha256>","manifest":{"path":"<publication.manifest_path>","sha256":"<publication.new_manifest_sha256>"},"member":{"asset_id":"<published member asset_id>","artifact":{"path":"<published member path>","sha256":"<published member SHA-256>"}}}}}
-{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"hips-pelvis-glutes","expected_before_sha256":"<checksum document SHA-256>","operation":{"kind":"update_checksum","target":"<granted checksum path>","artifact":{"path":"<published artifact path>","sha256":"<published artifact SHA-256>"},"previous_sha256":null}}}
-{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"hips-pelvis-glutes","expected_before_sha256":"<status document SHA-256>","operation":{"kind":"update_markdown_section","target":"<granted status path>","heading":"Publication","body":"<current verified release status and manifest pin>"}}}
-{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"hips-pelvis-glutes","expected_before_sha256":"<decision document SHA-256>","operation":{"kind":"decision","target":"<granted decision path>","entry_id":"regional-source","disposition":"recorded","subject":"Regional source authority","rationale":"<verified legacy registry identity and approved scope>"}}}
-{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"hips-pelvis-glutes","expected_before_sha256":"<progress document SHA-256>","operation":{"kind":"development_status","target":"<granted progress path>","entry_id":"regional-v12","workstream":"regional","state":"ready_for_review","summary":"<verified technical status>"}}}
-{"name":"discover_artifacts","arguments":{"scope":"release","limit":4}}
+{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"master-body","expected_before_sha256":"<registry SHA-256>","operation":{"kind":"record_release_transition","target":"<granted registry path>","publication_plan_sha256":"<publication.plan_sha256>","manifest":{"path":"<publication.manifest_path>","sha256":"<publication.new_manifest_sha256>"},"member":{"asset_id":"<published member asset_id>","artifact":{"path":"<published member path>","sha256":"<published member SHA-256>"}}}}}
+{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"master-body","expected_before_sha256":"<checksum document SHA-256>","operation":{"kind":"update_checksum","target":"<granted checksum path>","artifact":{"path":"<published artifact path>","sha256":"<published artifact SHA-256>"},"previous_sha256":null}}}
+{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"master-body","expected_before_sha256":null,"operation":{"kind":"create_markdown","target":"00_Project_Management/Hips_Pelvis_and_Glutes_v.1.2_Publication.md","content":"<verified release report>"}}}
+{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"master-body","expected_before_sha256":"<decision document SHA-256>","operation":{"kind":"decision","target":"<granted decision path>","entry_id":"regional-source","disposition":"recorded","subject":"Regional source authority","rationale":"<verified legacy registry identity and approved scope>"}}}
+{"name":"govern_project","arguments":{"project_id":"daisy","job_id":"master-body","expected_before_sha256":"<progress document SHA-256>","operation":{"kind":"record_publication_status","target":"99_Reconstruction/RECONSTRUCTION_PROGRESS.md","manifest":{"path":"<publication.manifest_path>","sha256":"<publication.new_manifest_sha256>"},"publication_plan_sha256":"<publication.plan_sha256>","receipt":{"path":"<publication.receipt_path>","sha256":"<publication.receipt_sha256>"}}}}
+{"name":"discover_artifacts","arguments":{"scope":"release","path":"01_Character_Masters/Hips_Pelvis_and_Glutes","limit":4}}
 {"name":"validate_project","arguments":{"project_id":"daisy","scope":{"mode":"release","release_root":"01_Character_Masters/Hips_Pelvis_and_Glutes"},"persist":false}}
 ```
 
-Send each governance plan's exact `write_arguments`; require `status: "verified"`. Chain `after_sha256` for additional operations on the same target. Repeat registry updates for eight members and checksum additions for all eight members and the card. Reconnect and verify registry and Markdown by exact pins using `inspect_file`. Reopen the granted checksum inventory with `inspect_file` and use its `text` and `sha256` fields to verify the retained legacy entry and all new entries. The release validator confirms supported release checks and panel readback. For the 10,752 × 1,536 native card use `inspect_file` with `mode: "hash"` and the exact derivative pin. Verify the legacy PNG, companion and supporting references by their original pins. Validate Body on its independent binding at `https://mcp.hp-z4.penic.net/character/mcp`. Confirm `daisy / master-body` and the authorized release root with `get_context` before using this call there.
+Send each governance plan's exact `write_arguments`; require `status: "verified"`. Chain `after_sha256` for additional operations on the same target. Repeat registry updates for eight members and checksum additions for all eight members and the card. Reconnect and verify registry and Markdown by exact pins using `inspect_file`. Reopen the granted checksum inventory with `inspect_file` and use its `text` and `sha256` fields to verify the retained legacy entry and all new entries. The release validator confirms supported release checks and panel readback. For the 10,752 × 1,536 native card use `inspect_file` with `mode: "hash"` and the exact derivative pin. Verify the legacy PNG, companion and supporting references by their original pins. Validate Body on the same connection by selecting its own exact release root.
 
 ```json
 {"name":"validate_project","arguments":{"project_id":"daisy","scope":{"mode":"release","release_root":"01_Character_Masters/Master Character/Master Body"},"persist":false}}
@@ -229,4 +240,4 @@ Send each governance plan's exact `write_arguments`; require `status: "verified"
 
 ## What was qualified
 
-The disposable public MCP tests cover the configured binding, mapped authority, candidate and QC discovery, color overlay, native comparisons and crops, versioned record and fresh-client readback, hash-derived registry governance, and eight full-resolution published targets. The configured `reference_inpaint` path uses a fake ComfyUI backend that returns deterministic 512 × 512 pixels. It verifies staging, receipt binding, inverse placement and protected apply/replay at 1536 × 1536. The separate public `qwen_reference` test also uses a synthetic backend. Neither exercises real model inference, hardware throughput, or artistic fidelity. Native 1536 × 1536 model output remains unqualified because the test executes a 512 × 512 regional recipe against a synthetic backend and production model access was outside this assignment. The planned binding, its real deployment grants, the external coordinator connector and real owner approval were outside the disposable scope.
+The disposable public MCP tests cover the configured binding, mapped authority, candidate and QC discovery, color overlay, native comparisons and crops, versioned record and fresh-client readback, hash-derived registry governance, and eight full-resolution published targets. The configured `reference_inpaint` path uses a fake ComfyUI backend that returns deterministic 512 × 512 pixels. It verifies staging, receipt binding, inverse placement and protected apply/replay at 1536 × 1536. The separate public `qwen_reference` test also uses a synthetic backend. Neither exercises real model inference, hardware throughput, or artistic fidelity. Native 1536 × 1536 model output remains unqualified because the test executes a 512 × 512 regional recipe against a synthetic backend and production model access was outside this assignment. Production HTTPS verified binding discovery, the registry catalogue and all registry files, plan-only staging, and authorized read-only validation. The independent coordinator’s acceptance and a real regional owner decision remain pending.
