@@ -11,6 +11,10 @@ from project_config import ProjectConfig
 
 
 def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_job_root: bool):
+    # These tools import the discovery binding helper during registration.
+    import project_export
+    import project_stage
+
     def describe(tool, unavailable_reason, *, bases=(), file_types=(), limits=None):
         available = tool in tools
         return {
@@ -50,6 +54,23 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
 
     return {
         "discovery": discover,
+        "staging": describe(
+            "stage_project_inputs", bound, bases=("project_root", "job_root"),
+            file_types=(".png", ".jpg", ".jpeg", ".webp"), limits={
+                "inputs": project_stage.MAX_INPUTS, "file_bytes": project_stage.MAX_MEMBER_BYTES,
+                "total_bytes": project_stage.MAX_TOTAL_BYTES, "decoded_pixels": project_stage.MAX_PIXELS,
+            },
+        ),
+        "export": describe(
+            "export_job_results", bound, bases=("job_root", "project_root"),
+            file_types=(".png", ".json", ".md") if config and (
+                config.allow_markdown or config.evidence_bundles and config.evidence_bundles.generated_markdown
+            ) else (".png", ".json"),
+            limits={
+                "outputs": project_export.MAX_INPUTS, "file_bytes": project_export.MAX_MEMBER_BYTES,
+                "total_bytes": project_export.MAX_TOTAL_BYTES, "named_previews": project_export.MAX_NAMED_PREVIEWS,
+            },
+        ),
         "inspection": describe(
             "inspect_file", bound, bases=("project_root", "job_root"), file_types=inspection.FILE_TYPES,
             limits={

@@ -77,3 +77,21 @@ Gate 6 should accept explicit receipt refs and verify the apply-to-review join u
 Both `base` and `mask` are required. `original`, `proposed`, and `comparison` are required for v1 review receipts. Other edges exist only when produced or supplied. Each preview edge also carries mode, size and decoded-pixel SHA-256, with scale or box where applicable. Gate 6 should traverse these allowlisted fields only, verify encoded SHA-256 from a bounded snapshot at each edge, and treat approval text, paths embedded elsewhere in the documents, internal seals and reservation journals as terminal data. Receipt JSON reads are bounded at 128 KiB and saved preview/candidate pin reads at 40 MiB. Keep legacy record ingestion available for historical callers. The gate 6 consumer and export grouping remain follow-up work.
 
 The apply identity hashes the canonical JSON object with `kind: "protected-edit-apply"` and `apply_key`. The exclusive durable intent lives under `artifact-packets/protected-edit-intent/<identity>/intent.json` and binds receipt and review ID, normalized edit arguments and exact attestation. The verified and fsynced candidate and apply receipt become visible together at the atomic directory rename. A retry of a pre-commit interruption rebuilds from the same pins and clears abandoned staging for that identity. Once committed, the apply packet is sufficient to replay the original result. Preserve the job root as the authority for transaction state. The implementation uses the repository's `artifact_io.py` packet publisher and shared compositor/readback checks in `protected_edit.py`.
+
+## Integrated regression and coordinate evidence
+
+The first integration passed Ruff and both SDK regression suites. Each suite
+ran 191 tests with one SDK-specific skip. This includes loopback Streamable
+HTTP and disposable filesystem tests. HTTPS acceptance remains pending.
+
+Codex CLI 0.173.0's app-server discovery returned the same input schemas as
+Python SDK `tools/list` for `inspect_file`, `build_edit_mask`,
+`protected_edit`, `review_images`, and `align_reference` on a disposable
+project-bound connection. The schemas use numeric `prefixItems` for native
+tuples. Crop boxes use four integers with exclusive right and bottom edges.
+Mask points and inspection samples use two native integer coordinates.
+Landmarks use two numbers and permit fractional pixel centers. Codex direct
+MCP calls accepted both `[1, 1, 3, 3]` and `[1.0, 1, 3, 3]` for a native review
+crop and returned PNG image content in both cases. This verifies app-server
+discovery and tool calls. The model-facing rendered declaration still needs
+a separate capture to explain the reported `Array<string>` display.

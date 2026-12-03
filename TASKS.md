@@ -161,7 +161,10 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 - `[]` P0 Assisted native feature selection. See implementation gate 4 in the linked plan.
 - `[]` P0 Independent coverage. See implementation gate 5 in the linked plan.
 - `[]` P1 Evidence collection. See implementation gate 6 in the linked plan.
-- `[]` P1 Effective policies. See implementation gate 7 in the linked plan.
+- `[x]` P1 Effective policies. See implementation gate 7 in the linked plan.
+  - Extend `get_context` with allowlisted public policies, effective capability limits and a SHA-256 of the live tool names and schemas. Verify with disposable production-style and validation bindings.
+  - Verified exact public derivative grants and redaction of host roots, backend endpoints and private mappings. The fingerprint changes with an advertised schema change and stays stable across private settings. See the [context guide](docs/mcp-guides/get_context.md#effective-policies-and-schema-fingerprint).
+  - Ruff and both SDK suites passed (184 passed and one expected skip each). Disposable loopback MCP verified the default 2-tool and bound 19-tool inventories against the public fingerprint. Deployed acceptance remains with gate 11. GitHub HTTPS credentials were unavailable for branch publication.
 - `[]` P1 Coordinate interoperability. See implementation gate 8 in the linked plan.
 - `[]` P2 Diagnostic panels. See implementation gate 9 in the linked plan.
 - `[x]` P2 Oversized inspection. See implementation gate 10 in the linked plan.

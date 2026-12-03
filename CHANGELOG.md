@@ -22,6 +22,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Analyze pinned native PNG regions with optional binary mask and aligned comparison, exact and tolerance counts, bounded components, and a verified job-local mismatch diagnostic.
 
 - Opt-in `protected_edit` review receipts pin proposed images and coverage. Receipt-backed applies attest to the exact review and recover the same verified candidate and receipt after an interruption or lost response.
+- `get_context` reports effective public binding policies, registered workflow and file limits, and a deterministic tool schema fingerprint.
 
 - Fresh validation runs include a dedicated T17 external-overview release with pinned review inputs and exact grants for supersession and external archive readback through the normal MCP bootstrap.
 

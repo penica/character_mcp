@@ -27,6 +27,9 @@ from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX
 HTTP_TIMEOUT = 5
 JSON_LIMIT = 1024 * 1024
 PNG_LIMIT = 2 * 1024 * 1024
+SOLID_MAX_EDGE = 512
+QWEN_MAX_STEPS = 50
+QWEN_SEED_BITS = 64
 QWEN_ROLES = ("target_canvas", "primary_reference", "secondary_reference")
 
 
@@ -466,24 +469,24 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False):
             width = 64 if width is None else width
             height = 64 if height is None else height
             color = "#000000" if color is None else color
-            if not 1 <= width <= 512 or not 1 <= height <= 512:
-                raise ActionableToolError("Supply width and height from 1 to 512.")
+            if not 1 <= width <= SOLID_MAX_EDGE or not 1 <= height <= SOLID_MAX_EDGE:
+                raise ActionableToolError(f"Supply width and height from 1 to {SOLID_MAX_EDGE}.")
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
                 raise ActionableToolError("Supply a solid color in #RRGGBB form.")
             settings = {"workflow_id": workflow_id, "width": width, "height": height, "color": color.lower()}
         elif workflow_id == "qwen_reference" and enable_qwen_reference:
             if solid_options:
                 raise ActionableToolError("Omit width, height and color for qwen_reference.")
-            if (not target_path or not isinstance(reference_paths, list) or len(reference_paths) != 2
+            if (not target_path or not isinstance(reference_paths, list) or len(reference_paths) != len(QWEN_ROLES) - 1
                     or not all(isinstance(path, str) and path for path in reference_paths)
                     or not prompt or not prompt.strip()):
                 raise ActionableToolError("Supply target_path, two ordered reference_paths and a nonempty prompt.")
             seed = 0 if seed is None else seed
             steps = 25 if steps is None else steps
-            if type(seed) is not int or not 0 <= seed < 2**64:
-                raise ActionableToolError("Supply an unsigned 64-bit seed.")
-            if type(steps) is not int or not 1 <= steps <= 50:
-                raise ActionableToolError("Supply steps from 1 to 50.")
+            if type(seed) is not int or not 0 <= seed < 2**QWEN_SEED_BITS:
+                raise ActionableToolError(f"Supply an unsigned {QWEN_SEED_BITS}-bit seed.")
+            if type(steps) is not int or not 1 <= steps <= QWEN_MAX_STEPS:
+                raise ActionableToolError(f"Supply steps from 1 to {QWEN_MAX_STEPS}.")
             settings = {"workflow_id": workflow_id, "target_path": target_path, "reference_paths": reference_paths,
                         "prompt": prompt, "seed": seed, "steps": steps}
         else:

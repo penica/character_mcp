@@ -7,7 +7,11 @@ from urllib.parse import urlsplit
 
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
+from comfy_generation import (
+    MAX_BYTES, MAX_PIXELS, PNG_LIMIT, QWEN_MAX_STEPS, QWEN_ROLES, QWEN_SEED_BITS, SOLID_MAX_EDGE,
+)
 from discovery_capabilities import describe_capabilities
+from discovery_policies import PublicPolicies, describe_policies, tool_schema_sha256
 from project_config import ProjectConfig
 from skill_catalog import SKILL_FILES, SKILL_NAME, read_packaged_file
 
@@ -76,6 +80,7 @@ class Workflow(TypedDict):
     required_inputs: list[str]
     optional_inputs: list[str]
     defaults: dict[str, int | str]
+    limits: dict[str, int]
 
 
 class Guide(TypedDict):
@@ -108,6 +113,8 @@ class ContextResult(TypedDict):
     generation_workflows: list[str]
     workflows: dict[str, Workflow]
     tools: list[str]
+    tool_schema_sha256: str
+    policies: PublicPolicies
     guide_calls: dict[str, ToolCall]
     guides: dict[str, Guide]
     validation: ValidationEntry
@@ -156,7 +163,8 @@ def register_discovery(
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     async def get_context() -> ContextResult:
         """Call first to discover the binding, path bases, tools, guides, and validation entry."""
-        tools = sorted(tool.name for tool in await mcp.list_tools())
+        inventory = await mcp.list_tools()
+        tools = sorted(tool.name for tool in inventory)
         guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES})
         guide_calls = {
             name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
@@ -270,6 +278,8 @@ def register_discovery(
                     "required_inputs": ["action", "submission_key"],
                     "optional_inputs": ["workflow_id", "width", "height", "color"],
                     "defaults": {"workflow_id": "solid_color", "width": 64, "height": 64, "color": "#000000"},
+                    "limits": {"min_edge": 1, "max_edge": SOLID_MAX_EDGE, "output_bytes": PNG_LIMIT}
+                    if solid_enabled else {},
                 },
                 "qwen_reference": {
                     "enabled": qwen_enabled,
@@ -279,9 +289,16 @@ def register_discovery(
                     ],
                     "optional_inputs": ["seed", "steps"],
                     "defaults": {"seed": 0, "steps": 25},
+                    "limits": {
+                        "reference_count": len(QWEN_ROLES) - 1, "min_steps": 1, "max_steps": QWEN_MAX_STEPS,
+                        "seed_bits": QWEN_SEED_BITS, "input_file_bytes": MAX_BYTES,
+                        "input_decoded_pixels": MAX_PIXELS, "output_bytes": MAX_BYTES,
+                    } if qwen_enabled else {},
                 },
             },
             "tools": tools,
+            "tool_schema_sha256": tool_schema_sha256(inventory),
+            "policies": describe_policies(tools, config),
             "guide_calls": guide_calls,
             "guides": {name: {"call": call} for name, call in guide_calls.items()},
             "validation": {

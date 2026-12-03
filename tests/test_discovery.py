@@ -210,6 +210,7 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
                     "required_inputs": ["action", "submission_key"],
                     "optional_inputs": ["workflow_id", "width", "height", "color"],
                     "defaults": {"workflow_id": "solid_color", "width": 64, "height": 64, "color": "#000000"},
+                    "limits": {"min_edge": 1, "max_edge": 512, "output_bytes": 2 * 1024**2},
                 },
                 "qwen_reference": {
                     "enabled": True,
@@ -219,6 +220,11 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
                     ],
                     "optional_inputs": ["seed", "steps"],
                     "defaults": {"seed": 0, "steps": 25},
+                    "limits": {
+                        "reference_count": 2, "min_steps": 1, "max_steps": 50, "seed_bits": 64,
+                        "input_file_bytes": 32 * 1024**2, "input_decoded_pixels": 8_000_000,
+                        "output_bytes": 32 * 1024**2,
+                    },
                 },
             })
             self.assertEqual(context["validation"]["connection"]["url"], "https://validation.example/mcp")
