@@ -58,6 +58,14 @@ def _identity(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+class SnapshotTooLarge(ValueError):
+    """The file exceeded the snapshot byte budget."""
+
+
+class SnapshotChanged(ValueError):
+    """The file changed while the snapshot was being read."""
+
+
 def _read_file(root_fd, parts, limit):
     with _directory(root_fd, parts[:-1]) as parent:
         if not stat.S_ISREG(os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode):
@@ -68,13 +76,13 @@ def _read_file(root_fd, parts, limit):
             if not stat.S_ISREG(before.st_mode):
                 raise ValueError("Select a regular file without symbolic links.")
             if before.st_size > limit:
-                raise ValueError("Select an input within the file size limit.")
+                raise SnapshotTooLarge("Select an input within the file size limit.")
             data = stream.read(limit + 1)
             after = os.fstat(stream.fileno())
             if len(data) > limit:
-                raise ValueError("Select an input within the file size limit.")
+                raise SnapshotTooLarge("Select an input within the file size limit.")
             if len(data) != before.st_size or _identity(before) != _identity(after):
-                raise ValueError("The file changed during the read. Pin it again once stable.")
+                raise SnapshotChanged("The file changed during the read. Pin it again once stable.")
     return data
 
 

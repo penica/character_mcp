@@ -19,8 +19,18 @@ from PIL import Image, ImageChops, ImageMath
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
+from image_coordinates import NativeInteger
+from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
+
 MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 8_000_000
+MAX_REVIEW_BOXES = 4
+MAX_REVIEW_EDGE = 768
+MAX_INLINE_EDGE = 1560
+MAX_INLINE_BYTES = 2 * 1024 * 1024
+REVIEW_CONTRACT_VERSION = 3
+
+ReviewBox = tuple[NativeInteger, NativeInteger, NativeInteger, NativeInteger]
 
 
 class ExpectedJobError(ValueError):
@@ -65,10 +75,35 @@ class EditOverlay(TypedDict):
     clipped_donor: NotRequired[Literal["orange"]]
 
 
+class ChangeCounts(TypedDict):
+    changed_rgb_pixels: int
+    changed_pixels_outside: int
+    changed_exclusion_pixels: int
+    changed_alpha_pixels: int
+
+
+class PreviewArtifact(TypedDict):
+    role: str
+    path: str
+    sha256: str
+    pixel_sha256: str
+    size: tuple[int, int]
+    mode: str
+    content_index: int | None
+    box: NotRequired[tuple[int, int, int, int]]
+    scale: NotRequired[float]
+
+
 class EditResult(TypedDict):
     review_id: str
     input_sha256: EditInputHashes
     color: str | None
+    review_contract_version: int
+    pixel_digest_version: str
+    proposed_pixel_sha256: str
+    counts: ChangeCounts
+    output_pixel_sha256: NotRequired[str]
+    artifacts: NotRequired[list[PreviewArtifact]]
 
     status: Literal["awaiting_review", "verified"]
     overlay: NotRequired[EditOverlay]
@@ -118,15 +153,23 @@ def load_mask(root, path, size):
     return mask, digest
 
 
-def outside_changes(base, result, editable):
+def change_counts(base, result, editable, excluded):
     if base.mode != result.mode or base.size != result.size:
         raise ExpectedJobError("Saved PNG geometry or mode changed. Ask the operator to inspect verification before retrying.")
-    channels = ImageChops.difference(base, result).split()
-    changed = channels[0]
-    for channel in channels[1:]:
-        changed = ImageChops.lighter(changed, channel)
-    protected_changes = ImageChops.multiply(changed, ImageChops.invert(editable))
-    return base.width * base.height - protected_changes.histogram()[0]
+    red, green, blue, *alpha_channels = ImageChops.difference(base, result).split()
+    rgb = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    alpha = alpha_channels[0] if alpha_channels else None
+    changed = ImageChops.lighter(rgb, alpha) if alpha is not None else rgb
+    total = base.width * base.height
+    outside = ImageChops.multiply(changed, ImageChops.invert(editable))
+    return {
+        "changed_rgb_pixels": total - rgb.histogram()[0],
+        "changed_pixels_outside": total - outside.histogram()[0],
+        "changed_exclusion_pixels": (
+            total - ImageChops.multiply(changed, excluded).histogram()[0] if excluded is not None else 0
+        ),
+        "changed_alpha_pixels": total - alpha.histogram()[0] if alpha is not None else 0,
+    }
 
 
 def donor_coverage(donor, editable, excluded, feature, threshold):
@@ -181,29 +224,107 @@ def blend_rgb(base, donor, alpha, opacity):
     return blended
 
 
-def preview_image(base, editable, excluded, clipped=None):
+def compose_edit(base, donor, editable, *, use_alpha, alpha, opacity):
+    result = base.copy()
+    if use_alpha:
+        donor = blend_rgb(base, donor, alpha, opacity)
+    result.paste(donor, mask=editable)
+    return result
+
+
+def edit_overlay(base, editable, excluded, clipped=None):
     overlay = base.convert("RGBA")
     overlay.paste((0, 255, 255, 255), mask=editable.point(lambda value: value // 2))
     if excluded is not None:
         overlay.paste((255, 0, 255, 255), mask=excluded.point(lambda value: value // 2))
     if clipped is not None:
         overlay.paste((255, 165, 0, 255), mask=clipped)
-    overlay.thumbnail((768, 768))
+    return overlay
+
+
+def inline_overlay(overlay):
+    overlay.thumbnail((MAX_REVIEW_EDGE, MAX_REVIEW_EDGE))
     buffer = BytesIO()
     overlay.save(buffer, format="PNG")
     return MCPImage(data=buffer.getvalue(), format="png").to_image_content()
 
 
-def save_verified(root, base, result, editable):
+def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks):
+    from review_images import save_pair
+
+    for left, top, right, bottom in boxes:
+        if not (0 <= left < right <= base.width and 0 <= top < bottom <= base.height):
+            raise ExpectedJobError("Use nonempty native review boxes within the base dimensions.")
+        if max(right - left, bottom - top) > MAX_REVIEW_EDGE:
+            raise ExpectedJobError("Use review boxes at most 768 pixels on each edge.")
+
+    job_name = f"character-mcp-preview-{uuid4().hex}"
+    artifacts = []
+    remaining = MAX_INLINE_BYTES
+    with TemporaryDirectory(prefix=".character-mcp-", dir=root) as temporary:
+        packet = Path(temporary) / job_name
+        packet.mkdir(mode=0o700)
+
+        def record(role, image, *, box=None, scale=None):
+            nonlocal remaining
+            path = packet / f"{role}.png"
+            if image is not None:
+                image.save(path, format="PNG")
+            else:
+                with Image.open(path, formats=["PNG"]) as saved:
+                    image = saved.copy()
+            raw = path.read_bytes()
+            content_index = None
+            if len(raw) <= remaining and max(image.size) <= MAX_INLINE_EDGE:
+                content_index = len(blocks) + 1
+                blocks.append(MCPImage(data=raw, format="png").to_image_content())
+                remaining -= len(raw)
+            artifact = {
+                "role": role, "path": f"{job_name}/{path.name}", "sha256": sha256(raw).hexdigest(),
+                "pixel_sha256": decoded_pixel_sha256(image), "size": image.size,
+                "mode": image.mode, "content_index": content_index,
+            }
+            if box is not None:
+                artifact["box"] = box
+            if scale is not None:
+                artifact["scale"] = scale
+            artifacts.append(artifact)
+
+        if include_proposed:
+            record("original", base)
+        if overlay is not None:
+            record("overlay", overlay)
+        if include_proposed:
+            record("proposed", result)
+            comparison = save_pair(base, result, packet / "comparison.png")
+            record("comparison", None, scale=comparison["scale"])
+        if include_difference:
+            record("difference", ImageChops.difference(base.convert("RGB"), result.convert("RGB")))
+        for index, box in enumerate(boxes, 1):
+            record(f"detail-{index}-original", base.crop(box), box=box)
+            record(f"detail-{index}-proposed", result.crop(box), box=box)
+        packet.rename(root / job_name)
+    return artifacts
+
+
+def save_verified(root, base, result, editable, excluded=None, *,
+                  proposed_digest=None, proposed_counts=None, preserve_alpha=False):
     with TemporaryDirectory(prefix=".character-mcp-", dir=root) as temporary:
         temporary = Path(temporary)
         path = temporary / "result.png"
         result.save(path, format="PNG", icc_profile=base.info.get("icc_profile"))
         with Image.open(path, formats=["PNG"]) as saved:
             saved.load()
-            count = outside_changes(base, saved, editable)
-        if count:
+            counts = change_counts(base, saved, editable, excluded)
+            saved_digest = decoded_pixel_sha256(saved)
+            if saved.info.get("icc_profile") != base.info.get("icc_profile"):
+                raise ExpectedJobError("Saved PNG ICC profile changed. Ask the operator to inspect verification.")
+        if counts["changed_pixels_outside"] or counts["changed_exclusion_pixels"]:
             raise ExpectedJobError("Protected pixels changed. Ask the operator to inspect verification before retrying.")
+        if preserve_alpha and counts["changed_alpha_pixels"]:
+            raise ExpectedJobError("Base alpha changed. Ask the operator to inspect verification.")
+        if proposed_digest is not None and (saved_digest != proposed_digest or counts != proposed_counts):
+            raise ExpectedJobError("Saved PNG differs from the proposed composite. Ask the operator to inspect verification.")
         digest = sha256(path.read_bytes()).hexdigest()
         job_name = f"character-mcp-edit-{uuid4().hex}"
         destination = root / job_name
@@ -213,7 +334,7 @@ def save_verified(root, base, result, editable):
         except OSError:
             destination.rmdir()
             raise
-        return f"{job_name}/result.png", digest, count
+        return f"{job_name}/result.png", digest, saved_digest, counts
 
 
 def register_protected_edit(mcp, root: Path):
@@ -231,11 +352,19 @@ def register_protected_edit(mcp, root: Path):
         opacity_path: str | None = None,
         donor_feature_path: str | None = None,
         coverage_threshold: Annotated[int, Field(strict=True, ge=1, le=255)] = 16,
+        include_proposed: bool = False,
+        include_overlay: bool = True,
+        include_difference: bool = False,
+        review_boxes: Annotated[list[ReviewBox] | None, Field(max_length=MAX_REVIEW_BOXES)] = None,
     ) -> Annotated[CallToolResult, EditResult]:
         """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
 
-        Preview returns a PNG overlay and review_id. After owner review, apply with the
-        same edit inputs, that review_id, and confirmed=true. Use alpha blending to
+        Preview returns a PNG overlay and review_id. Set include_proposed for a
+        full-resolution original and uncommitted composite plus a comparison.
+        Request include_difference for an RGB difference and review_boxes for
+        native half-open crop pairs. Set include_overlay=false to omit the overlay.
+        After owner review, apply with the same edit inputs, that review_id,
+        and confirmed=true. Use alpha blending to
         preserve base alpha and blend stored RGB samples. Apply reopens the saved PNG
         and verifies that all channels outside effective permission are unchanged.
         """
@@ -284,8 +413,14 @@ def register_protected_edit(mcp, root: Path):
                     donor.putalpha(base.getchannel("A"))
         except ExpectedJobError as exc:
             raise ActionableToolError(str(exc)) from exc
+        result = compose_edit(base, donor, editable, use_alpha=use_alpha, alpha=alpha, opacity=opacity)
+        proposed_digest = decoded_pixel_sha256(result)
+        counts = change_counts(base, result, editable, excluded)
         review = {
-            "contract": 2,
+            "contract": REVIEW_CONTRACT_VERSION,
+            "pixel_digest_version": PIXEL_DIGEST_VERSION,
+            "proposed_pixel_sha256": proposed_digest,
+            "counts": counts,
             "inputs": hashes,
             "paths": [base_path, mask_path, exclusions_path, donor_path, opacity_path, donor_feature_path],
             "color": color,
@@ -293,7 +428,12 @@ def register_protected_edit(mcp, root: Path):
             "coverage_threshold": coverage_threshold,
         }
         expected_id = sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
-        metadata = {"review_id": expected_id, "input_sha256": hashes, "color": color}
+        metadata = {
+            "review_id": expected_id, "input_sha256": hashes, "color": color,
+            "review_contract_version": REVIEW_CONTRACT_VERSION,
+            "pixel_digest_version": PIXEL_DIGEST_VERSION,
+            "proposed_pixel_sha256": proposed_digest, "counts": counts,
+        }
         blocks = []
         if stage == "preview":
             legend = {"editable": "cyan", "excluded": "magenta"}
@@ -304,23 +444,37 @@ def register_protected_edit(mcp, root: Path):
                 )
                 if clipped is not None:
                     legend["clipped_donor"] = "orange"
-            metadata.update(status="awaiting_review", overlay=legend)
-            blocks.append(preview_image(base, editable, excluded, clipped))
+            metadata["status"] = "awaiting_review"
+            overlay = edit_overlay(base, editable, excluded, clipped) if include_overlay else None
+            if overlay is not None:
+                metadata["overlay"] = legend
+            if include_proposed or include_difference or review_boxes:
+                try:
+                    metadata["artifacts"] = save_preview(
+                        root, base, result, overlay, include_proposed, include_difference,
+                        review_boxes or [], blocks,
+                    )
+                except ExpectedJobError as exc:
+                    raise ActionableToolError(str(exc)) from exc
+                except OSError as exc:
+                    raise ActionableToolError("Check free space and write access to the configured edit root.") from exc
+            elif overlay is not None:
+                blocks.append(inline_overlay(overlay))
         else:
             if not confirmed or review_id != expected_id:
                 raise ActionableToolError("Run a fresh preview and obtain owner confirmation before applying.")
-            result = base.copy()
-            if use_alpha:
-                donor = blend_rgb(base, donor, alpha, opacity)
-            result.paste(donor, mask=editable)
             try:
-                output, digest, count = save_verified(root, base, result, editable)
+                output, digest, saved_digest, saved_counts = save_verified(
+                    root, base, result, editable, excluded, proposed_digest=proposed_digest,
+                    proposed_counts=counts, preserve_alpha=use_alpha or color is not None,
+                )
             except ExpectedJobError as exc:
                 raise ActionableToolError(str(exc)) from exc
             except OSError as exc:
                 raise ActionableToolError("Check free space and write access to the configured edit root.") from exc
             metadata.update(status="verified", confirmation="caller_attestation", output_path=output,
-                            output_sha256=digest, changed_pixels_outside=count)
+                            output_sha256=digest, output_pixel_sha256=saved_digest, counts=saved_counts,
+                            changed_pixels_outside=saved_counts["changed_pixels_outside"])
         return CallToolResult(
             content=[TextContent(type="text", text=json.dumps(metadata)), *blocks],
             structured_content=metadata,

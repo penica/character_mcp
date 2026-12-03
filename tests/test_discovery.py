@@ -12,6 +12,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from server import create_server
+from skill_catalog import MAX_FILE_BYTES, SKILL_NAME
 
 
 class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
@@ -117,6 +118,27 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
 
         for tool in await server.list_tools():
             self.assertIsNotNone(tool.output_schema)
+
+    async def test_workflow_guide_rejects_unsafe_packaged_files(self):
+        server = create_server()
+        selector = f"{SKILL_NAME}/references/protected-edit.md"
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            references = root / "skills" / SKILL_NAME / "references"
+            references.mkdir(parents=True)
+            private = root / "private.md"
+            private.write_text("synthetic private data")
+            guide = references / "protected-edit.md"
+            with patch("discovery.REPO_ROOT", root):
+                for invalid_content in (None, b"x" * (MAX_FILE_BYTES + 1), b"\xff"):
+                    if invalid_content is None:
+                        guide.symlink_to(private)
+                    else:
+                        guide.write_bytes(invalid_content)
+                    result = await server.call_tool("get_tool_guide", {"tool_name": selector})
+                    self.assertEqual(result.structured_content["status"], "unavailable")
+                    self.assertIsNone(result.structured_content["markdown"])
+                    guide.unlink()
 
     async def test_bound_context_and_mismatch_recovery(self):
         with TemporaryDirectory() as directory:

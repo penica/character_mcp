@@ -13,14 +13,62 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## Planned Codex integration
 
-- `[]` P1: Serve canonical workflow guidance through Character MCP. [Issue #28](https://github.com/penica/character_mcp/issues/28)
+- `[o]` P1: Serve canonical workflow guidance through Character MCP. [Issue #28](https://github.com/penica/character_mcp/issues/28)
   - Ready to code first. Add concise MCP initialization instructions to direct relevant requests to get_context. Return a callable workflow entry from context and extend get_tool_guide to serve the canonical character-protected-edit SKILL.md and its named references on demand. Preserve existing guide selectors and tool contracts, enforce a fixed catalog, and expose no host paths. Verify over Streamable HTTP that instructions arrive, the returned call works, canonical content matches, and unknown references are rejected.
+  - Implemented initialize instructions and exact calls under `guides` and `guide_calls`. Use `character-protected-edit` for the canonical workflow and `character-protected-edit/references/<name>.md` for its allowlisted references. The existing guide tool serves one bounded packaged file per call.
+  - Verified real Streamable HTTP on released MCP SDK 2.3.0 and upstream pin `77001c96f9507be0f4d009b83210a384a5e08bda`. Both runs passed 151 tests with one SDK-specific skip, including exact canonical Markdown and rejection of unknown and traversal selectors. A separate TCP comparison against `d5a0c9e` matched all input and output schemas for the two default and 15 fully configured tools on both SDKs. The pin also preserved those 15 schemas with `--serve-skills`. Ruff and Git whitespace checks passed.
+  - Pending maintainer review. Fresh Codex acceptance is tracked in issue #29.
 - `[]` P1: Verify fresh Codex discovery with only the MCP connection. [Issue #29](https://github.com/penica/character_mcp/issues/29)
   - Start after the guidance change is available on an isolated validation endpoint. With a fresh authenticated Codex session, no Character MCP plugin or installed skill, and a plain-language protected edit request, verify context discovery, guide loading, fixture tool handoffs, rendered preview, and pause for explicit owner approval. Record client version and observed call sequence. Add a repeatable harness or runbook where useful; write harness code only for gaps in existing tests.
 - `[]` P2: Package the production Codex plugin for Git-backed distribution. [Issue #30](https://github.com/penica/character_mcp/issues/30)
   - Start after the MCP-only acceptance test passes. Publish a Git-backed marketplace entry for the existing plugin and package the canonical skill with the authenticated production HTTPS connection. Preserve local development support, keep credentials outside the package, and document install, upgrade, and invocation. Verify clean installation, authentication, get_context, skill invocation, and update in a fresh Codex profile.
 - `[]` P3: Evaluate an interactive Character MCP owner-review app. [Issue #31](https://github.com/penica/character_mcp/issues/31)
   - Begin discovery after the plugin works for intended reviewers. Confirm MCP App UI support on the target client and a concrete gap with chat-based review. Code a prototype only after both checks pass. Use synthetic data to validate a native-scale before/after slider, mask toggle, and approval tied to the exact reviewed digest using existing authorization. Keep the existing image response usable for clients without the UI.
+
+## Production protected-edit pilot follow-up
+
+[Issue #33](https://github.com/penica/character_mcp/issues/33) · [Plan and T01–T20 acceptance matrix](docs/handoffs/production-pilot-improvements.md).
+
+- `[x]` P0 · Add production-style read-only inspection.
+  - Scope and acceptance: [Phase 1 inspection](docs/handoffs/production-pilot-improvements.md#phase-1--inspection-and-exact-preview), T02, T03 and applicable T20.
+  - Reviewed the private pilot archive read-only. Native crop comparisons agree with the archived changed-RGB, permission and exclusion counts. Three reported unchanged boundary samples had zero permission and opacity. All 100 pixels in the recorded backdrop box were permitted, differed from the original, and equaled the aligned donor. The raw PNG matched both generation records and the full candidate matched the archived export pin.
+  - Live read-only MCP initialization and listing reported build `db9f24e49bdab389ed5fd51c83629175b1a4bbdc`, newer than the pilot's `17161a4ed0defb1f3479192539fdd720df7f9c6c`, with no inspection tool. Alignment declared integer target width and typed placement/landmark models. Existing numeric schemas were preserved.
+  - Added `inspect_file` to configured project/job endpoints and reused the snapshot and image helpers while preserving legacy validation inputs, raw-pixel digest and PNG delivery. The inspection contract is `1.0`. The [tool guide](docs/mcp-guides/inspect_file.md) includes the response fields, limits, and MCP-only calls for a fresh synthetic validation run.
+  - T02 developer PASS, local MCP TCP PASS, deployed MCP NOT RUN. The fixtures checked pinned project and job bytes, alpha and ICC metadata, PNG, JSON, Markdown, active manifest readback, failure codes, and unchanged fixture contents.
+  - T03 developer PASS, local MCP TCP PASS, deployed MCP NOT RUN. The fixtures checked offset, half-open bounds, exact channel samples, and every pixel in the enlarged image block.
+  - T20 developer PASS, local MCP TCP PASS, deployed MCP NOT RUN. The fixtures checked bound and default inventories, discovery of the new guide, numeric sample validation, and legacy validation schema, native PNG bytes, and decoded-pixel pins.
+  - Finishing notes: Ruff passed, and the full suite reported 154 passes and one skip for the unavailable optional Skills SDK. The focused TCP tests also passed with the guide discovery assertion. Reviewed the GitHub Actions workflow, which runs the same test discovery command, and found no pull-request run for the starting commit. Used isolated TCP ports because the existing services occupy the standard ports. No production deployment or GitHub publication was part of this handoff.
+  - Integrated with #28 discovery. A configured binding advertises `inspect_file`, the two selectable path bases, and the packaged guide through the existing catalog. The guide and shared acceptance runbook document limits and exact readback calls.
+- `[x]` P0 · Preview the exact protected composite.
+  - Reviewed the immutable pilot PNGs and receipts. Independently counted 53,395 RGB changes in the archived before/after crop, zero off-mask and exclusion changes, and 100 backdrop pixels matching the aligned donor. Four sampled boundary positions were unchanged with zero permission and opacity. The samples alone do not classify all four as hair.
+  - The active loopback service uses the archived pilot release, with `protected_edit.py` byte-identical to the reported build. Compared source declarations. The network-facing schema and deployed acceptance remain unverified.
+  - Contract: retain overlay-only preview by default. Opt into durable original, overlay, proposed composite and comparison artifacts with `include_proposed`. Request a difference or native crop pairs separately. Bind decoded pixels and counts in the review ID and verify saved pixels before publication. Exercise T08, T12 and T20 through synthetic MCP calls.
+  - Finishing notes: Shared preview/apply compositing, added the reusable `character-mcp-pixels-v1` digest, and documented the opt-in arguments and evidence in the [MCP guide](docs/mcp-guides/protected_edit.md). Existing calls retain overlay-only preview and caller-attested apply. Contract 2 review IDs need fresh confirmation under contract 3.
+  - Verification: T08, T12 and T20 PASS over local Streamable HTTP. Deployed MCP for those rows is NOT RUN. The suite ran 152 tests with one Skills SDK skip. Ruff and both diff checks passed. Port 8876 was occupied by the existing release, so the new checkout was exercised through fresh loopback ports. CI already runs this suite.
+  - Lesson learned: Compare the reopened pixel digest even when change counts match. A fault fixture with the same counts and different replacement pixels was rejected before the result became visible.
+- `[o]` P1 · Verify numeric schemas and preview retrieval.
+  - Reproduced whole-valued coordinate rejection through SDK and Codex on isolated TCP, corrected coordinate validation, and pinned saved review PNGs. See the [audit and MCP readback](docs/handoffs/pilot-coordinate-audit.md).
+  - Integrated Phase 1 on top of `76d7b18` in source order `f64af31`, `36e317e`, `ab49685`. Retained #28 workflow discovery and the independent pilot changes in the changelog, tests, and task notes.
+  - Inspection, exact previews, and saved review PNGs use the same `character-mcp-pixels-v1` implementation. The preview format defines the version; standalone inspection pins from its pre-integration draft must be regenerated. Legacy fixture inspection and RGB replay still use their original raw-pixel pins.
+  - Integrated T01, T02, T03, T08, T12 and T20 developer and local MCP checks cover bound discovery, valid schemas, read-only inspection, native crop pixels, stale confirmation, exact apply, and review readback. Deployed MCP remains NOT RUN. The loopback check used disposable ports because 8876 was occupied. GitHub Actions already runs the full suite.
+  - Full suite on released MCP SDK 2.3.0 and upstream pin `77001c96f9507be0f4d009b83210a384a5e08bda` ran 163 tests each with 162 passing and one SDK-specific skip on each. The pin exercised SEP-2640 with the expanded bound inventory. Ruff and both Git whitespace checks passed.
+  - Next, compare deployed declarations and run the applicable acceptance rows on an isolated deployed binding.
+- `[]` P0 · Measure incoming and outgoing feature coverage.
+  - Start after the exact-preview contract is stable.
+- `[]` P0 · Prepare donors and restore older silhouettes.
+  - Start after the coverage regions and matte semantics are specified.
+- `[]` P1 · Refine existing edit masks and add inward feathering.
+  - Start after Phase 2 permission and opacity conventions are locked.
+- `[]` P1 · Extend diagnostic review and replay protected alpha composites.
+  - Start after the Phase 2 outputs stabilize.
+- `[]` P1 · Persist edit records and export organized evidence.
+  - Start after the replay and artifact contracts stabilize.
+- `[]` P1 · Discover authoritative production assets and report capabilities.
+  - Start when inspection and record capabilities can be advertised accurately.
+- `[]` P2 · Connect exported project candidates to approval and publication.
+  - Start after production path discovery and independent export readback.
+- `[]` P2 · Deliver public guides and full deployed fixture acceptance.
+  - Update guides with each phase. Run the independent workflow after integration.
 
 ## Task Log
 

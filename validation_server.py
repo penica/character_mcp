@@ -1,7 +1,6 @@
 """Opt-in loopback MCP service for isolated synthetic Character validation."""
 
 import argparse
-import base64
 from contextlib import asynccontextmanager, contextmanager
 import fcntl
 from hashlib import sha256
@@ -19,7 +18,7 @@ import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, ImageContent, TextContent
+from mcp.types import CallToolResult
 from PIL import Image, UnidentifiedImageError
 from starlette.applications import Starlette
 from starlette.responses import Response
@@ -28,6 +27,10 @@ import uvicorn
 
 from artifact_io import _DIRECTORY, _parts, _read_file
 from comfy_generation import ComfyHTTP
+from file_inspection import (
+    MAX_BYTES, MAX_SAMPLES, MAX_TEXT_BYTES, PREVIEW_SIDE,
+    check_png, inspection_result, pixel_samples, png_bytes,
+)
 from project_config import load_project_config
 from server import create_server
 from validation_fixture import provision_fixture
@@ -36,11 +39,6 @@ BOOTSTRAP_PATH = "/character-validation/mcp"
 RUN_PATH = "/character-validation/runs/{run_id}/mcp"
 RUN_ID = re.compile(r"[0-9a-f]{48}")
 MAX_RUNS = 32
-MAX_BYTES = 16 * 1024 * 1024
-MAX_JSON_BYTES = 1024 * 1024
-MAX_PIXELS = 4_194_304
-MAX_SAMPLES = 64
-PREVIEW_SIDE = 512
 FIRST_CALL = {"name": "get_context", "arguments": {}}
 
 
@@ -60,7 +58,7 @@ def _storage_lock(storage):
 def _read_manifest(folder):
     fd = os.open(folder, _DIRECTORY)
     try:
-        return json.loads(_read_file(fd, ["fixture.json"], MAX_JSON_BYTES))
+        return json.loads(_read_file(fd, ["fixture.json"], MAX_TEXT_BYTES))
     finally:
         os.close(fd)
 
@@ -69,31 +67,24 @@ def _inspect_file(binding, path, samples):
     parts = _parts(path)
     suffix = "" if parts[-1].startswith("._") else Path(parts[-1]).suffix.lower()
     with binding.open() as fd:
-        data = _read_file(fd, parts, MAX_JSON_BYTES if suffix == ".json" else MAX_BYTES)
+        data = _read_file(fd, parts, MAX_TEXT_BYTES if suffix == ".json" else MAX_BYTES)
     result = {"path": path, "sha256": sha256(data).hexdigest(), "byte_count": len(data)}
     preview = None
     if suffix == ".json":
         result["json"] = json.loads(data)
     if suffix == ".png":
         with Image.open(BytesIO(data), formats=["PNG"]) as image:
-            if image.is_animated or image.width * image.height > MAX_PIXELS:
-                raise ValueError(f"Select a single-frame PNG within {MAX_PIXELS} pixels.")
-            pixels = []
-            for x, y in samples:
-                if not (0 <= x < image.width and 0 <= y < image.height):
-                    raise ValueError("Choose sample coordinates inside the decoded PNG.")
-                pixels.append({"x": x, "y": y, "value": image.getpixel((x, y))})
+            check_png(image)
+            pixels = pixel_samples(image, samples)
             result["image"] = {
                 "mode": image.mode, "width": image.width, "height": image.height,
                 "pixel_sha256": sha256(image.tobytes()).hexdigest(), "samples": pixels,
             }
             reduced = max(image.size) > PREVIEW_SIDE
-            if reduced or len(data) > MAX_JSON_BYTES:
+            if reduced or len(data) > MAX_TEXT_BYTES:
                 preview_image = image.convert("RGBA")
                 preview_image.thumbnail((PREVIEW_SIDE, PREVIEW_SIDE), Image.Resampling.LANCZOS)
-                stream = BytesIO()
-                preview_image.save(stream, format="PNG")
-                preview = stream.getvalue()
+                preview = png_bytes(preview_image)
                 preview_size = preview_image.size
             else:
                 preview, preview_size = data, image.size
@@ -126,11 +117,7 @@ def _register_fixture_tools(mcp, fixture, binding):
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
 
-        result["root"] = root
-        content = [TextContent(type="text", text=json.dumps(result, ensure_ascii=False))]
-        if png is not None:
-            content.append(ImageContent(type="image", mimeType="image/png", data=base64.b64encode(png).decode("ascii")))
-        return CallToolResult(content=content, structured_content=result)
+        return inspection_result({**result, "root": root}, png)
 
 
 def _origin(public_origin):
