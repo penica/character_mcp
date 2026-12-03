@@ -1,6 +1,6 @@
 {
-  "schema_sha256": "af3fde7344fa3bb9c99b91038510cb4d1a2b5f78fe16260a307782f2dcb09800",
-  "schema_bytes": 165906,
+  "schema_sha256": "47be1958874d2f1ae1b6085c3fb43c4d32b29893b03af177132b2a443b4018e5",
+  "schema_bytes": 166279,
   "tools": {
     "align_reference": {
       "input": {
@@ -96,12 +96,12 @@
     },
     "discover_artifacts": {
       "input": {
-        "bytes": 399,
-        "sha256": "04341d6c2f2400539ba75dc8631cec8dc5ccc14f2e49d5a3b856e0afa67f45e2"
+        "bytes": 410,
+        "sha256": "5243987c018d5078eb9e5bd5da9de72956c385e9108d40ddaaa4a5a44995f079"
       },
       "output": {
-        "bytes": 1390,
-        "sha256": "898d4f634ffd24ee31513c6c54d7a571bf3b9f86d0303c52b0591fc1addb754f"
+        "bytes": 1401,
+        "sha256": "16b5c110df1c86a7dc071b0de6e3042bb386a88787cb23bc6d5f7d5039dc228c"
       },
       "annotations": {
         "readOnlyHint": true,
@@ -201,12 +201,12 @@
     },
     "inspect_file": {
       "input": {
-        "bytes": 769,
-        "sha256": "ed2c4f92b697f8fb81ca39b20cd68896a20602bd56a818c5671fc985c3cc726f"
+        "bytes": 1002,
+        "sha256": "cbed56844f65670058b8fb50cf67949cf5ada6cdbf1a3968ad19b2c8d747fbf8"
       },
       "output": {
-        "bytes": 3501,
-        "sha256": "648453b8d6d48cd5823f6594daf7618fe358d83b9f50ca58bb17e810e2b99537"
+        "bytes": 3619,
+        "sha256": "ab119665e0317598f3c916e0ba9b0182647564af94f9dbce0b9fcfb3e0151ee3"
       },
       "annotations": {
         "readOnlyHint": true

@@ -26,7 +26,7 @@ MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_DEPTH = 32
 MAX_PATH_BYTES = 4096
 FILE_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".json", ".md")
-Scope = Literal["release", "candidate", "qc", "job", "asset"]
+Scope = Literal["release", "candidate", "qc", "job", "asset", "registry"]
 
 
 class ArtifactEntry(TypedDict):
@@ -259,6 +259,21 @@ def _asset(root, config, asset_id):
     }], "total": 1, "next_offset": None}
 
 
+def _registries(root, paths, offset, limit):
+    rows = []
+    for path in paths[offset:offset + limit]:
+        *parents, name = _parts(path)
+        try:
+            with _folder(root, parents) as folder:
+                names, counts = _names(folder)
+                pin = _pin(folder, name, names, counts)
+        except (OSError, ValueError):
+            pin = {"verification": "file_unavailable"}
+        rows.append({"kind": "file", "path": path, **pin})
+    end = offset + len(rows)
+    return {"entries": rows, "total": len(paths), "next_offset": end if end < len(paths) else None}
+
+
 def register_production_discovery(mcp, config):
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False))
     def discover_artifacts(
@@ -266,14 +281,16 @@ def register_production_discovery(mcp, config):
         limit: Annotated[int, Field(ge=1, le=MAX_PAGE)] = MAX_PAGE,
         offset: Annotated[int, Field(ge=0, le=MAX_ENTRIES)] = 0,
     ) -> Annotated[CallToolResult, DiscoveryResult]:
-        """List and hash authorized release members or artifacts, or resolve an exact mapped Asset ID."""
+        """List authorized release members, artifacts, and project registries, or resolve an exact mapped Asset ID."""
         try:
             if scope == "asset":
                 if asset_id is None or path is not None or offset:
                     raise DiscoveryError("invalid_selector", "Supply the exact asset_id without a path or offset.")
             elif asset_id is not None:
                 raise DiscoveryError("invalid_selector", "Use asset_id only with the asset scope.")
-            parts = [] if scope == "asset" else _authorized_parts(config, scope, path)
+            if scope == "registry" and path is not None:
+                raise DiscoveryError("invalid_selector", "Omit path to page through project registry files.")
+            parts = [] if scope in {"asset", "registry"} else _authorized_parts(config, scope, path)
             binding = config.job_root if scope == "job" else config.project_root
             with ExitStack() as stack:
                 try:
@@ -282,6 +299,8 @@ def register_production_discovery(mcp, config):
                     raise DiscoveryError("binding_unavailable", "Ask the operator to restore the requested binding.") from exc
                 if scope == "asset":
                     result = _asset(root, config, asset_id)
+                elif scope == "registry":
+                    result = _registries(root, config.registry_paths, offset, limit)
                 else:
                     fd = stack.enter_context(_folder(root, parts))
                     result = _release(fd, parts, offset, limit) if scope == "release" else _listing(fd, parts, offset, limit)
@@ -298,6 +317,6 @@ def register_production_discovery(mcp, config):
         else:
             return inspection_result({
                 "status": "ok", "scope": scope, "path_base": "job_root" if scope == "job" else "project_root",
-                "directory": "/".join(parts) if scope != "asset" else None, **result,
+                "directory": "/".join(parts) if scope not in {"asset", "registry"} else None, **result,
             })
         return inspection_result({"status": "blocked", "code": code, "message": message}, error=True)

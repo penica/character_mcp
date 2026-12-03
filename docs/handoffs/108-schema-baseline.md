@@ -125,6 +125,10 @@ the corresponding exact fixture by SDK version. These are measurements from
 disposable loopback servers. The independent ChatGPT checklist remains the
 procedure for that client.
 
-The regional lifecycle integration intentionally extends only the
-`govern_project` input schema. The combined totals are 199,196 canonical
-schema bytes on MCP SDK 2.3.0 and 165,906 on the SEP-2640 build.
+After the canonical Daisy rollout in PR #119, schema comparisons found three
+expected differences from the earlier integrated baseline. Registry discovery
+adds a scope to `discover_artifacts`, `inspect_file` accepts pinned JSON
+paging, and `govern_project` accepts the new receipt pin for manifest-backed
+registry transitions. The combined totals are 199,653 bytes on MCP SDK 2.3.0
+and 166,279 bytes on the SEP-2640 build. The fresh Codex probes ran on both
+profiles with the same guide acknowledgment and summary checks.

@@ -5,7 +5,7 @@ import os
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
@@ -90,6 +90,7 @@ class ConfigFields(BaseModel):
     qc_dirs: list[str]
     revision_roots: list[str]
     assets: dict[str, AssetMapping] | None = None
+    registry_paths: list[str] = Field(default_factory=list, max_length=128)
     allow_markdown: StrictBool = False
     allow_project_lifecycle: StrictBool = False
     publication_version_token: Literal["legacy", "dotted", "undotted"] = "legacy"
@@ -133,6 +134,7 @@ class ProjectConfig:
     qc_dirs: tuple[str, ...]
     revision_roots: tuple[str, ...]
     assets: dict[str, AssetMapping]
+    registry_paths: tuple[str, ...] = ()
     allow_markdown: bool = False
     allow_project_lifecycle: bool = False
     publication_version_token: str = "legacy"
@@ -314,6 +316,14 @@ def load_project_config(config_path, edit_root):
             _validate_sha256(asset.sha256)
             for metadata in (asset.authority, asset.authority_scope, asset.authority_status):
                 _check_evidence_text(metadata)
+        registry_keys = []
+        for path in fields.registry_paths:
+            parts = _path_parts(path)
+            if PurePosixPath(parts[-1]).suffix not in {".json", ".md"}:
+                raise ValueError("Configure project registry paths as JSON or Markdown files.")
+            registry_keys.append(tuple(map(_name_key, parts)))
+        if len(set(registry_keys)) != len(registry_keys):
+            raise ValueError("Configure distinct registry paths with exact spelling.")
         config = ProjectConfig(
             project_id=fields.project_id,
             job_id=fields.job_id,
@@ -323,6 +333,7 @@ def load_project_config(config_path, edit_root):
             qc_dirs=tuple(fields.qc_dirs),
             revision_roots=tuple(fields.revision_roots),
             assets=assets,
+            registry_paths=tuple(fields.registry_paths),
             allow_markdown=fields.allow_markdown,
             allow_project_lifecycle=fields.allow_project_lifecycle,
             publication_version_token=fields.publication_version_token,

@@ -6,6 +6,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Discover and read project registries through the existing Character MCP connection. Large JSON registries support hash-pinned paging, and one shared registry can hold distinct grants for several release roots. [PR #119](https://github.com/penica/character_mcp/pull/119)
+
 - Allow exact manifest-backed registry destinations for the first regional v1.2 release. Publication binds the computed IDs and configured row metadata to the pinned owner decision. [Issue #115](https://github.com/penica/character_mcp/issues/115)
 - Add an opt-in, schema-derived summary for one registered tool through `get_context`. [Issue #110](https://github.com/penica/character_mcp/issues/110)
 

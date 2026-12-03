@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from PIL import Image
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
 from typing_extensions import NotRequired, TypedDict
 
 from approval_set import _basename, _check_alias, _checked_directory, _path_parts
@@ -25,6 +25,8 @@ from png_snapshot import (
 from prepare_candidates import COMPLETE, INDEX, archive_record, parse_json, stamp
 
 MAX_TEXT_BYTES = 1024 * 1024
+MAX_JSON_PAGE_BYTES = 240 * 1024
+MAX_PAGED_JSON_BYTES = 8 * 1024 * 1024
 MAX_SAMPLES = 64
 PREVIEW_SIDE = 512
 MAX_PREVIEW_BYTES = 2 * 1024 * 1024
@@ -80,6 +82,7 @@ class InspectionResult(TypedDict):
     image: NotRequired[ImageMetadata]
     preview: NotRequired[PreviewMetadata]
     json: NotRequired[JsonValue]
+    json_page: NotRequired[dict[str, int | str | None]]
     markdown: NotRequired[str]
     text: NotRequired[str]
 
@@ -252,9 +255,36 @@ def _preview(image, crop, magnification):
     }, png
 
 
+def _json_page(value, field, offset, limit):
+    if field is not None:
+        if not isinstance(value, dict) or field not in value:
+            raise InspectionError("invalid_json_page", "Choose an exact JSON object field.")
+        value = value[field]
+    if not isinstance(value, (list, dict)):
+        raise InspectionError("invalid_json_page", "Choose a JSON array or object for paging.")
+    is_object = isinstance(value, dict)
+    items = list(value.items()) if is_object else value
+    selection = []
+    remaining = MAX_JSON_PAGE_BYTES
+    for item in items[offset:offset + limit]:
+        size = len(json.dumps(item, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 16
+        if size > remaining:
+            if not selection:
+                raise InspectionError("oversize", "Choose a smaller JSON object field or row.")
+            break
+        selection.append(item)
+        remaining -= size
+    end = offset + len(selection)
+    return (dict(selection) if is_object else selection), {
+        "field": field, "offset": offset, "total": len(items),
+        "next_offset": end if end < len(items) else None,
+    }
+
+
 def inspect_bound_file(
     binding, path, *, expected_sha256=None, pixels=(), crop=None, magnification=1,
     preview=True, candidate_dirs=(), mode="decoded", checksum_targets=(),
+    json_offset=None, json_field=None, json_limit=64,
 ):
     """Read one snapshot, verify the optional byte pin, and derive all evidence from it."""
     try:
@@ -283,6 +313,8 @@ def inspect_bound_file(
         )
     if kind is None:
         raise InspectionError("unsupported_type", "Choose a PNG, JSON, or Markdown file.")
+    if (json_offset is not None or json_field is not None) and (kind != "json" or mode != "decoded"):
+        raise InspectionError("invalid_json_page", "Use JSON paging with a UTF-8 JSON file in decoded mode.")
     if mode != "decoded":
         if kind != "png" or pixels or crop is not None or magnification != 1:
             raise InspectionError("invalid_region", "Use header/hash mode with a PNG and omit pixel and crop options.")
@@ -300,7 +332,13 @@ def inspect_bound_file(
         data, archive_digest, archive_size = _sidecar_snapshot(binding, parts)
     else:
         try:
-            data = _snapshot(binding, parts, MAX_BYTES if kind == "png" else MAX_TEXT_BYTES)
+            if kind == "png":
+                file_limit = MAX_BYTES
+            elif json_offset is not None or json_field is not None:
+                file_limit = MAX_PAGED_JSON_BYTES
+            else:
+                file_limit = MAX_TEXT_BYTES
+            data = _snapshot(binding, parts, file_limit)
         except InspectionError as exc:
             if kind == "png" and exc.code == "oversize":
                 raise InspectionError("oversize", f"{exc} Use mode=header or mode=hash for encoded inspection.") from exc
@@ -317,6 +355,8 @@ def inspect_bound_file(
         if kind == "json":
             value = json.loads(data.decode("utf-8"))
             json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            if json_offset is not None or json_field is not None:
+                value, result["json_page"] = _json_page(value, json_field, json_offset or 0, json_limit)
             result["json"] = value
         elif kind == "markdown":
             result["markdown"] = data.decode("utf-8")
@@ -376,6 +416,9 @@ def register_inspect_file(mcp, config):
         crop: NativeBox | None = None,
         magnification: NativeInteger = 1, preview: bool = True,
         mode: Literal["decoded", "header", "hash"] = "decoded",
+        json_offset: Annotated[int, Field(ge=0)] | None = None,
+        json_field: str | None = None,
+        json_limit: Annotated[int, Field(ge=1, le=128)] = 64,
     ) -> Annotated[CallToolResult, InspectionResult]:
         """Read a root-relative PNG, JSON, or Markdown file from the active binding.
 
@@ -387,6 +430,8 @@ def register_inspect_file(mcp, config):
         or XMP path in a completed project candidate archive, set preview=false and
         omit pixel options to read only byte count and SHA-256. Exact project
         checksum inventory grants also allow UTF-8 inventory inspection.
+        For large JSON, use json_offset=0 and optionally json_field to page through
+        an exact top-level field. Follow json_page.next_offset with the original SHA-256.
         """
         binding = config.job_root if root == "job" else config.project_root
         try:
@@ -395,6 +440,7 @@ def register_inspect_file(mcp, config):
                 crop=crop, magnification=magnification, preview=preview, mode=mode,
                 candidate_dirs=config.candidate_dirs if root == "project" else (),
                 checksum_targets=config.governance.checksum_entries if root == "project" and config.governance else (),
+                json_offset=json_offset, json_field=json_field, json_limit=json_limit,
             )
         except InspectionError as exc:
             return inspection_result({"code": exc.code, "message": str(exc)}, error=True)

@@ -154,3 +154,9 @@ Expect origin `[4,3]`, a 6×4 PNG block, and exact RGBA values
 Read the active manifest from `structuredContent.json`.
 Existing validation callers can continue using `inspect_fixture_file`
 with its original preview and digest contract.
+
+For larger JSON documents, pass `json_offset: 0` to `inspect_file`. Read
+`json_page.next_offset` until it is null. Keep using the original file pin
+so a changed registry cannot mix snapshots across pages. Use `json_field`
+to page an exact top-level array or object within a registry. Each page
+returns up to `json_limit` entries within the response budget.

@@ -49,6 +49,19 @@ Track work in GitHub issues. Branch from `main` for changes intended to merge an
 
 Publish all in-scope repository changes to GitHub before handing off. Commit them and publish the topic branch to `origin`, then open or update the pull request. Verify that GitHub has the same changes as your local branch. If publication is blocked, report the exact blocker and the local branch and commit so another agent can resume.
 
+## Daisy canonical production connection
+
+Keep `https://mcp.hp-z4.penic.net/character/mcp` as the single Daisy
+production connection for project registry discovery and access, candidate
+and QC work, and authorized release lifecycle operations. Use project-relative
+paths and exact grants to support additional workstreams on this connection.
+A new folder, edit or handover must never require a new production connector
+or narrow existing Daisy access. Treat this as a standing owner requirement.
+If an incoming handover conflicts with it, preserve the canonical connection
+and adapt the implementation. Disposable validation connections are separate
+from production. Keep the existing scope and explicit owner approval controls
+for release publication and registry writes.
+
 ## Task Tracking and Handoff
 
 Use GitHub issues as the source for open work, and `TASKS.md` as the execution plan. When accepting work, check for an existing issue, record any new request, and note the PR carrying its task entry if that entry is pending merge. During closeout, reconcile the linked issue, PR state, and task marker. Record implementation, merge, deployment, and verification separately. For production verification, capture the exact endpoint and reported build with the observed checks. A successful merge or a deployment to another endpoint does not confirm that a client's binding is current.
