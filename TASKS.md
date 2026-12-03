@@ -46,7 +46,8 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Finishing notes: Shared preview/apply compositing, added the reusable `character-mcp-pixels-v1` digest, and documented the opt-in arguments and evidence in the [MCP guide](docs/mcp-guides/protected_edit.md). Existing calls retain overlay-only preview and caller-attested apply. Contract 2 review IDs need fresh confirmation under contract 3.
   - Verification: T08, T12 and T20 PASS over local Streamable HTTP. Deployed MCP for those rows is NOT RUN. The suite ran 152 tests with one Skills SDK skip. Ruff and both diff checks passed. Port 8876 was occupied by the existing release, so the new checkout was exercised through fresh loopback ports. CI already runs this suite.
   - Lesson learned: Compare the reopened pixel digest even when change counts match. A fault fixture with the same counts and different replacement pixels was rejected before the result became visible.
-- `[o]` P1 · Verify numeric schemas and preview retrieval.
+- `[x]` P1 · Verify numeric schemas and preview retrieval.
+  - Finishing notes: Deployed HTTPS accepted whole-valued coordinates, rejected fractional coordinates for native pixel samples, and reopened the native and enlarged crops at their original offsets. Lesson learned: compare displayed magnification against the native source block by block.
   - Reproduced whole-valued coordinate rejection through SDK and Codex on isolated TCP, corrected coordinate validation, and pinned saved review PNGs. See the [audit and MCP readback](docs/handoffs/pilot-coordinate-audit.md).
   - Integrated Phase 1 on top of `76d7b18` in source order `f64af31`, `36e317e`, `ab49685`. Retained #28 workflow discovery and the independent pilot changes in the changelog, tests, and task notes.
   - Inspection, exact previews, and saved review PNGs use the same `character-mcp-pixels-v1` implementation. The preview format defines the version; standalone inspection pins from its pre-integration draft must be regenerated. Legacy fixture inspection and RGB replay still use their original raw-pixel pins.
@@ -316,3 +317,5 @@ Project-file workflow tracking: [Issue #24](https://github.com/penica/character_
   - Updated `AGENTS.md` and `CONTRIBUTING.md` with handoff and pre-release review instructions.
   - Finishing notes: Verified that both guides tie closure to acceptance criteria and a recorded outcome.
   - Lesson learned: Verify the issue state after merging a PR with a closing keyword.
+
+Deployed pilot evidence and pending owner decisions are tracked in the [T01–T20 acceptance audit](docs/handoffs/pilot-deployed-acceptance.md).
