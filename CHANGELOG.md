@@ -11,6 +11,10 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Fixed
 
+- Report structured PNG header mismatches during color comparison and return read-only evidence for valid declarations that cannot be normalized.
+- Show the configured project publication filename token independently of lifecycle authorization.
+- Collect pinned inspection ROIs, native review crops, and exact 16-bit compositor-weight PNGs in authorized automatic evidence bundles.
+
 - Publish image coordinate inputs as fixed-length numeric arrays so Codex can render numeric elements.
 
 - Verify exact archived AppleDouble and XMP sidecars through project `inspect_file` with `preview: false`, returning byte count and SHA-256 against the completed candidate archive index.

@@ -9,6 +9,7 @@ from PIL import Image
 
 import project_export
 from artifact_io import canonical_json
+from pixel_digest import decoded_pixel_sha256
 from test_edit_record_bundles import EditRecordBundleFixture
 
 
@@ -23,10 +24,26 @@ class ReceiptBundleTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTestCas
         self.write_config(evidence_bundles=self.bundles)
         Image.new("L", (4, 3), 255).save(self.job / "mask.png")
 
-    async def receipts(self, session):
+    async def receipts(self, session, *, independent=False):
         edit = {
             "base_path": "candidate.png", "mask_path": "mask.png", "opacity_path": "mask.png", "color": "#00AAFF",
         }
+        if independent:
+            roi = self.file("roi.png", (self.job / "mask.png").read_bytes())
+            donor = self.png("donor.png", (51, 60, 75, 127))
+            feature = Image.new("L", (4, 3))
+            feature.putpixel((0, 0), 255)
+            feature.save(self.job / "feature.png")
+            feature_hash = sha256((self.job / "feature.png").read_bytes()).hexdigest()
+            edit.pop("color")
+            edit.update(
+                donor_path=donor["path"], donor_blend="alpha",
+                source_feature_path="feature.png", donor_feature_path="feature.png",
+                coverage_inspection={
+                    "roi": {key: roi[key] for key in ("path", "sha256")},
+                    "outgoing_sha256": feature_hash, "incoming_sha256": feature_hash,
+                },
+            )
         preview = (await self.call(session, "protected_edit", {
             **edit, "stage": "preview", "save_review_receipt": True,
             "include_difference": True, "review_boxes": [[0, 0, 2, 1]],
@@ -43,6 +60,86 @@ class ReceiptBundleTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTestCas
             "review_receipt": preview["review_receipt"], "apply_receipt": applied["apply_receipt"],
             "candidate": {"root": "job", "path": applied["output_path"], "sha256": applied["output_sha256"]},
         }
+
+    async def test_independent_coverage_pins_in_record_and_bundle(self):
+        async with self.session() as session:
+            refs = await self.receipts(session, independent=True)
+            args = self.record_args(refs)
+            review = json.loads((self.job / refs["review_receipt"]["path"]).read_bytes())
+            pins = {
+                "inspection_roi": review["inputs"]["inspection_roi"],
+                **{role: review["preview_artifacts"][role] for role in (
+                    "compositor_weight", "detail-1-original", "detail-1-proposed",
+                    "coverage-background_drift-mask", "coverage-background_drift-proposed",
+                )},
+            }
+            weight = pins["compositor_weight"]
+            with Image.open(self.job / weight["path"]) as saved:
+                self.assertEqual(saved.mode, "I;16")
+                self.assertEqual(saved.getextrema(), (127 * 255, 127 * 255))
+                self.assertEqual(decoded_pixel_sha256(saved), weight["pixel_sha256"])
+            review_path = self.job / refs["review_receipt"]["path"]
+            original_review = review_path.read_bytes()
+            review_only = {**self.base, "provenance": dict(self.base["provenance"])}
+            crop_role = "coverage-background_drift-mask"
+            for role, field, value, reason in (
+                ("compositor_weight", "pixel_sha256", "0" * 64, "compositor weight"),
+                (crop_role, "box", [0, 0, 300, 300], "bounded native crop"),
+            ):
+                with self.subTest(role=role):
+                    artifact = review["preview_artifacts"][role]
+                    original = artifact[field]
+                    artifact[field] = value
+                    raw = canonical_json(review)
+                    review_path.write_bytes(raw)
+                    try:
+                        review_only["provenance"]["review_receipt"] = {
+                            "path": refs["review_receipt"]["path"], "sha256": sha256(raw).hexdigest(),
+                        }
+                        result = (await self.call(session, "record_edit", review_only)).structured_content
+                        blocker = result["blockers"][0]
+                        self.assertEqual(blocker["code"], "invalid_protected_evidence")
+                        self.assertIn(reason, blocker["message"])
+                    finally:
+                        artifact[field] = original
+                        review_path.write_bytes(original_review)
+            record_plan = (await self.call(session, "record_edit", args)).structured_content
+            for role, pin in pins.items():
+                with self.subTest(stage="record", role=role):
+                    path = self.job / pin["path"]
+                    raw = path.read_bytes()
+                    path.write_bytes(b"stale")
+                    try:
+                        result = (await self.call(session, "record_edit", record_plan["write_arguments"])).structured_content
+                        self.assertEqual(result["blockers"][0]["code"], "invalid_protected_evidence")
+                        self.assertFalse((self.job / "edit-records").exists())
+                    finally:
+                        path.write_bytes(raw)
+            record = (await self.record(session, args))["record_ref"]
+            plan = (await self.call(session, "export_job_results", self.request(record))).structured_content
+            self.assertEqual(plan["status"], "planned", plan)
+            rows = {row["role"]: row for row in plan["outputs"]}
+            self.assertEqual(rows["inspection_roi"]["expected_sha256"], rows["mask"]["expected_sha256"])
+            for role, pin in pins.items():
+                with self.subTest(stage="export", role=role):
+                    row = rows[role]
+                    group = "Masks" if role in {"inspection_roi", "compositor_weight"} else "Protected_Edit"
+                    self.assertEqual(row["destination"], f"QC/Bundles/auto-evidence/{group}/{role}.png")
+                    self.assertEqual((row["job_path"], row["expected_sha256"]), (pin["path"], pin["sha256"]))
+                    path = self.job / pin["path"]
+                    raw = path.read_bytes()
+                    path.unlink()
+                    try:
+                        result = (await self.call(session, "export_job_results", plan["write_arguments"])).structured_content
+                        self.assertEqual(result["blockers"][0]["code"], "invalid_automatic_bundle")
+                        self.assertFalse((self.project / "QC/Bundles/auto-evidence").exists())
+                    finally:
+                        path.write_bytes(raw)
+            completed = (await self.call(session, "export_job_results", plan["write_arguments"])).structured_content
+            self.assertEqual(completed["status"], "complete", completed)
+            for role, pin in pins.items():
+                self.assertEqual(sha256((self.project / rows[role]["destination"]).read_bytes()).hexdigest(),
+                                 pin["sha256"])
 
     def request(self, record, **kwargs):
         return {

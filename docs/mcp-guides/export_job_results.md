@@ -111,9 +111,9 @@ binding IDs in this plan request.
 | Group | Automatic members |
 | --- | --- |
 | `sources` | Job source, reference, placement and transform pins, plus the receipt's base. |
-| `masks` | Mask history and receipt mask, exclusion, opacity, feature and restoration pins. |
+| `masks` | Mask history and receipt mask, exclusion, opacity, feature, restoration, `inspection_roi` and `compositor_weight` pins. |
 | `donor` | Donor history, generation fields and the receipt's aligned donor. |
-| `protected` | Review and apply receipts, preview images and a QC copy of the exact candidate under role `protected-candidate`. |
+| `protected` | Review and apply receipts, preview images including requested detail crops and bounded independent finding crop pairs, and a QC copy of the exact candidate under role `protected-candidate`. |
 | `verification` | Coverage, review evidence and independent verification. Add a pinned replay result to `review_evidence`. |
 | `records` | Pinned predecessors in descending version order. The selected record is copied to `record.json`. |
 
@@ -132,6 +132,9 @@ versions uses a `v<version>-` role prefix. The plan returns all member pins and
 destinations. It creates no job or project files. Use the returned write arguments
 verbatim to re-verify the graph and export. The index reserves the bundle ID at
 the start of the write. A completed retry verifies existing files in place.
+If an older plan predates collection of the independent coverage edges, plan
+again to review the expanded membership. Use a fresh bundle ID if the earlier
+index already reserved the original ID.
 
 Collection is capped at 32 record versions, 128 distinct source paths, 128 source
 MiB, and the normal bundle limit of 128 output rows with the existing PNG and

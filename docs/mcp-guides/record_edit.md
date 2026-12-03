@@ -57,7 +57,9 @@ job root. A reviewed record can carry this pin before apply. After apply, add
 
 The server verifies the v1 receipt files, the matching review ID and apply key,
 the attested review pin, the proposed and output pixel digests, the exact
-candidate pin, and encoded hashes at the documented receipt edges. The
+candidate pin, and encoded hashes at the documented receipt edges. These
+include any pinned inspection ROI, requested detail crops, bounded independent
+finding crops and compositor-weight PNG supplied by the review receipt. The
 protected-edit attestation authorizes the reviewed apply. Supply independent
 technical verification and an explicit artistic decision with their respective
 evidence when recording those states. See the [receipt edge contract](../handoffs/daisy-back-r02-tooling.md#gate-3-receipts-and-gate-6-handoff).

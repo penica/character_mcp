@@ -1718,7 +1718,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 image.save(path, **options)
                 return {"path": name, "sha256": sha256(path.read_bytes()).hexdigest()}
 
-            def tags(*, srgb=None, gamma=None, chromaticity=None):
+            def tags(*, srgb=None, gamma=None, chromaticity=None, cicp=None):
                 metadata = PngImagePlugin.PngInfo()
                 if srgb is not None:
                     metadata.add(b"sRGB", bytes([srgb]))
@@ -1726,6 +1726,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     metadata.add(b"gAMA", pack(">I", gamma))
                 if chromaticity is not None:
                     metadata.add(b"cHRM", pack(">8I", *chromaticity))
+                if cicp is not None:
+                    metadata.add(b"cICP", bytes(cicp))
                 return metadata
 
             canonical = (31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000)
@@ -1734,9 +1736,14 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             donor = pin("donor.png", image)
             base = pin("base.png", image, pnginfo=tags(srgb=0, gamma=45455, chromaticity=canonical))
             alternate = pin("alternate.png", image, pnginfo=tags(srgb=3))
+            different_geometry = pin("other-canvas.png", Image.new("RGB", (4, 3)),
+                                     pnginfo=tags(srgb=0, gamma=45455, chromaticity=canonical))
             bad_gamma = pin("gamma.png", image, pnginfo=tags(srgb=0, gamma=100000))
             bad_chrm = pin("chrm.png", image, pnginfo=tags(srgb=0, chromaticity=(*canonical[:-1], 6001)))
             gamma_only = pin("legacy.png", image, pnginfo=tags(gamma=100000))
+            cicp = pin("cicp.png", image, pnginfo=tags(cicp=(12, 13, 0, 1)))
+            bad_cicp = pin("bad-cicp.png", image, pnginfo=tags(cicp=(12, 13, 1, 1)))
+            short_cicp = pin("short-cicp.png", image, pnginfo=tags(cicp=(12, 13, 0)))
             mask = pin("permission.png", Image.new("L", size, 255))
             wide = pin("large.png", Image.new("RGBA", (2049, 2048)), compress_level=0)
             malformed = job / "bad.png"
@@ -1755,6 +1762,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     profile[position + 8:position + 12] = pack(">I", 16)
                     profile[offset:offset + 16] = pack(">4sIII", b"para", 0, 0, 65536)
             tagged = pin("linear.png", image, icc_profile=bytes(profile))
+            icc_fallback = pin("icc-fallback.png", image, icc_profile=bytes(profile), pnginfo=tags(gamma=100000))
             broken_icc = pin("broken-icc.png", image, icc_profile=b"bad profile")
             icc_png = (job / tagged["path"]).read_bytes()
             srgb_chunk = b"sRGB\0"
@@ -1811,7 +1819,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 for source, options, reason in (
                     (donor, {}, "untagged"), (base, {"source_assumption": "srgb"}, "untagged"),
                     (bad_gamma, {}, "contradicts"), (bad_chrm, {}, "contradicts"),
-                    (gamma_only, {}, "standalone"), (unsupported, {}, "8-bit RGB"),
+                    (unsupported, {}, "8-bit RGB"), (bad_cicp, {}, "valid range flag"),
+                    (short_cicp, {}, "valid declaration chunk lengths"),
                     (broken_icc, {}, "valid RGB ICC"), (mixed, {}, "mixed ICC"),
                     ({**donor, "sha256": "0" * 64}, {}, "SHA-256"),
                 ):
@@ -1821,13 +1830,47 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(failure.is_error, (source, failure.structured_content))
                     self.assertIn(reason, failure.structured_content["message"])
 
+                for source_pin, target_pin, key, values, reason in (
+                    (gamma_only, base, "gamma", (1.0, 0.45455), "standalone"),
+                    (icc_fallback, tagged, "gamma", (1.0, None), "ICC with gAMA/cHRM fallback"),
+                    (base, cicp, "cicp", (None, [12, 13, 0, 1]), "cICP"),
+                    (cicp, cicp, None, None, "cICP"),
+                ):
+                    compared = await normalize(source_pin, target_pin)
+                    self.assertEqual(compared["status"], "compared")
+                    self.assertIn(reason, compared["blocked_reason"])
+                    self.assertTrue({"source", "target", "metadata_mismatches"} <= compared.keys())
+                    self.assertFalse({"output", "write_arguments", "plan_sha256", "artifact"} & compared.keys())
+                    if key is not None:
+                        self.assertIn(dict(field=key, source=values[0], target=values[1]),
+                                      compared["metadata_mismatches"])
+                    else:
+                        self.assertEqual(compared["metadata_mismatches"], [])
+                    failure = await session.call_tool("normalize_image_color", {
+                        "source": source_pin, "target": target_pin, "execution": "write",
+                        "expected_plan_sha256": "0" * 64,
+                    })
+                    self.assertTrue(failure.is_error)
+                    self.assertIn(reason, failure.structured_content["message"])
+
                 relabel = await normalize(donor, source_assumption="srgb")
                 conversion = await normalize(tagged)
+                self.assertEqual(relabel["metadata_mismatches"], [
+                    {"field": key, "source": None, "target": header[key]}
+                    for key in ("srgb_intent", "gamma", "chromaticity")
+                ])
+                self.assertIn({"field": "icc_profile", "source": {"bytes": len(profile), "sha256": sha256(profile).hexdigest()},
+                               "target": None}, conversion["metadata_mismatches"])
                 self.assertEqual((relabel["method"], relabel["changed_rgb_pixels"]), ("relabel", 0))
                 self.assertEqual(relabel["source"]["pixel_sha256"], relabel["output"]["pixel_sha256"])
                 self.assertNotEqual(relabel["source"]["sha256"], relabel["output"]["sha256"])
                 self.assertEqual((await normalize(base, alternate))["method"], "relabel")
                 self.assertEqual((await normalize(base, base))["method"], "unchanged")
+                geometry = await normalize(base, different_geometry)
+                self.assertEqual(geometry["method"], "unchanged")
+                self.assertEqual({row["field"] for row in geometry["metadata_mismatches"]},
+                                 {"width", "height", "alpha_representation", "color_type"})
+                self.assertEqual(geometry["output"]["png_header"], header)
                 self.assertEqual((conversion["method"], conversion["changed_rgb_pixels"]), ("icc_conversion", 1))
                 self.assertNotEqual(conversion["source"]["pixel_sha256"], conversion["output"]["pixel_sha256"])
                 self.assertFalse((job / "artifact-packets").exists())

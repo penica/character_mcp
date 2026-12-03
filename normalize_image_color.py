@@ -12,13 +12,14 @@ from typing_extensions import NotRequired, TypedDict
 from artifact_io import plan_sha256, publish_packet
 from file_inspection import PixelPin, inspection_result
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
-from png_snapshot import PNGHeader, decode_png, read_pinned_png
+from png_snapshot import PNGHeader, Profile, decode_png, read_pinned_png
 from project_config import BoundDirectory
 from prepare_donor import ArtifactRef, PinnedPNG
 from protected_edit import png_color_description, png_color_options
 
 Assumption = Literal["srgb"]
 Method = Literal["unchanged", "relabel", "icc_conversion"]
+HeaderValue = bool | int | float | str | tuple[int, ...] | tuple[float, ...] | Profile | None
 SRGB_GAMMA = 0.45455
 SRGB_CHROMATICITY = (0.3127, 0.329, 0.64, 0.33, 0.3, 0.6, 0.15, 0.06)
 INTENT = 1  # Relative colorimetric, fixed independently of the PNG sRGB intent.
@@ -43,19 +44,27 @@ class WriteArguments(TypedDict):
     expected_plan_sha256: str
 
 
+class MetadataMismatch(TypedDict):
+    field: str
+    source: HeaderValue
+    target: HeaderValue
+
+
 class ColorResult(TypedDict):
     schema_version: Literal["1.0"]
     status: Literal["compared", "verified"]
-    method: Method
+    method: NotRequired[Method]
     source: InputPin
     target: InputPin
-    output: ImagePin
-    changed_rgb_pixels: int
-    max_rgb_delta: int
-    changed_alpha_pixels: int
-    color_engine: str | None
-    rendering_intent: int | None
-    plan_sha256: str
+    metadata_mismatches: list[MetadataMismatch]
+    blocked_reason: NotRequired[str]
+    output: NotRequired[ImagePin]
+    changed_rgb_pixels: NotRequired[int]
+    max_rgb_delta: NotRequired[int]
+    changed_alpha_pixels: NotRequired[int]
+    color_engine: NotRequired[str | None]
+    rendering_intent: NotRequired[int | None]
+    plan_sha256: NotRequired[str]
     write_arguments: NotRequired[WriteArguments]
     artifact: NotRequired[ArtifactRef]
 
@@ -70,13 +79,22 @@ def _color_space(image, header, assumption, role):
         header[key] for key in ("icc_profile", "srgb_intent", "gamma", "chromaticity")
     ):
         raise ValueError(f"{role}: the decoded and encoded color declarations disagree.")
-    if header["cicp"] is not None:
-        raise ValueError(f"{role}: cICP color declarations are unsupported. Supply a supported RGB PNG.")
-    if assumption is not None and any(value is not None for value in (icc, srgb, gamma, chromaticity)):
+    cicp = header["cicp"]
+    if cicp is not None and (cicp[2] != 0 or cicp[3] not in (0, 1)):
+        raise ValueError(f"{role}: cICP requires RGB matrix coefficients and a valid range flag.")
+    if assumption is not None and any(value is not None for value in (icc, srgb, gamma, chromaticity, cicp)):
         raise ValueError(f"{role}: use an sRGB assumption only for an untagged PNG.")
+    if srgb is not None:
+        if icc is not None:
+            raise ValueError(f"{role}: mixed ICC and sRGB declarations are unsupported.")
+        if gamma not in (None, SRGB_GAMMA) or chromaticity not in (None, SRGB_CHROMATICITY):
+            raise ValueError(f"{role}: sRGB contradicts gAMA or cHRM. Resolve the declarations before retrying.")
+    if chromaticity and any(
+        x < 0 or y <= 0 or x + y > 1.00001
+        for x, y in zip(chromaticity[::2], chromaticity[1::2])
+    ):
+        raise ValueError(f"{role}: supply valid cHRM coordinates.")
     if icc is not None:
-        if any(value is not None for value in (srgb, gamma, chromaticity)):
-            raise ValueError(f"{role}: mixed ICC and sRGB/gAMA/cHRM declarations are unsupported.")
         if not features.check_module("littlecms2"):
             raise ValueError("Install Pillow with Little CMS support to use ICC profiles.")
         try:
@@ -85,17 +103,16 @@ def _color_space(image, header, assumption, role):
             raise ValueError(f"{role}: supply a valid RGB ICC profile.") from exc
         if profile.profile.xcolor_space.strip() != "RGB":
             raise ValueError(f"{role}: supply an ICC profile with an RGB color space.")
+        if cicp is not None:
+            return ("cicp", cicp), None
+        if gamma is not None or chromaticity is not None:
+            return ("icc_fallback",), None
         return ("icc", icc), profile
+    if cicp is not None:
+        return ("cicp", cicp), None
     if srgb is not None:
-        if gamma not in (None, SRGB_GAMMA) or chromaticity not in (None, SRGB_CHROMATICITY):
-            raise ValueError(f"{role}: sRGB contradicts gAMA or cHRM. Resolve the declarations before retrying.")
         return ("srgb",), None
     if gamma is not None or chromaticity is not None:
-        if chromaticity and any(
-            x < 0 or y <= 0 or x + y > 1.00001
-            for x, y in zip(chromaticity[::2], chromaticity[1::2])
-        ):
-            raise ValueError(f"{role}: supply valid cHRM coordinates.")
         return ("legacy", gamma, chromaticity), None
     if assumption != "srgb":
         raise ValueError(f"{role}: untagged PNG. Supply {role}_assumption=srgb if its samples are known to be sRGB.")
@@ -125,15 +142,13 @@ def _pin(raw, image, header):
     }
 
 
-def _preview_color(source, source_header, target, target_header, source_assumption, target_assumption, raw):
-    source_space, source_profile = _color_space(source, source_header, source_assumption, "source")
-    target_space, target_profile = _color_space(target, target_header, target_assumption, "target")
+def _preview_color(source, target, source_color, target_color, raw):
+    source_space, source_profile = source_color
+    target_space, target_profile = target_color
     method = "unchanged"
     rgb_delta = changed_rgb = 0
     output = source.copy()
     if source_space != target_space:
-        if "legacy" in {source_space[0], target_space[0]}:
-            raise ValueError("Differing standalone gAMA/cHRM declarations need a supported ICC or sRGB encoding.")
         method = "icc_conversion"
         output = _convert(source, source_profile, target_profile)
         red, green, blue = ImageChops.difference(source.convert("RGB"), output.convert("RGB")).split()
@@ -173,18 +188,46 @@ def normalize(root, source, target, source_assumption, target_assumption, execut
         except ValueError as exc:
             raise ValueError(f"{role}: {exc}") from exc
     with decode_png(raw["source"]) as (image, header), decode_png(raw["target"]) as (reference, target_header):
-        output, metrics = _preview_color(
-            image, header, reference, target_header, source_assumption, target_assumption, raw["source"],
-        )
+        source_color = _color_space(image, header, source_assumption, "source")
+        target_color = _color_space(reference, target_header, target_assumption, "target")
+        mismatches = [
+            {"field": field, "source": value, "target": target_header[field]}
+            for field, value in header.items() if value != target_header[field]
+        ]
         evidence = {
             "schema_version": "1.0",
             "source": {"path": source.path, "assumed_color_space": source_assumption,
                        **_pin(raw["source"], image, header)},
             "target": {"path": target.path, "assumed_color_space": target_assumption,
                        **_pin(raw["target"], reference, target_header)},
-            **metrics,
         }
+        source_space, target_space = source_color[0], target_color[0]
+        kinds = {source_space[0], target_space[0]}
+        blocked_reason = None
+        if "cicp" in kinds:
+            blocked_reason = (
+                "cICP is unsupported for normalization. Re-encode the tagged input in a supported RGB ICC "
+                "or sRGB encoding with a color-managed tool."
+            )
+        elif "icc_fallback" in kinds:
+            blocked_reason = (
+                "ICC with gAMA/cHRM fallback declarations is unsupported for normalization. "
+                "Re-export the tagged input with a color-managed encoder using a standalone RGB ICC or sRGB encoding."
+            )
+        elif "legacy" in kinds and source_space != target_space:
+            blocked_reason = (
+                "Differing standalone gAMA/cHRM declarations need a supported RGB ICC or sRGB encoding. "
+                "Re-encode the inputs with a color-managed tool."
+            )
+        if blocked_reason:
+            if execution == "write":
+                raise ValueError(blocked_reason)
+            return {**evidence, "metadata_mismatches": mismatches, "status": "compared", "blocked_reason": blocked_reason}
+        output, metrics = _preview_color(image, reference, source_color, target_color, raw["source"])
+        evidence.update(metrics)
+    # Mismatches are derived from pinned headers already covered by the plan digest.
     digest = plan_sha256(evidence)
+    evidence["metadata_mismatches"] = mismatches
     if execution == "compare":
         return {**evidence, "plan_sha256": digest, "status": "compared", "write_arguments": {
             "source": source.model_dump(), "target": target.model_dump(), "source_assumption": source_assumption,
@@ -209,7 +252,7 @@ def register_normalize_image_color(mcp, root):
         """Compare a pinned job PNG with a pinned target PNG's color declaration.
 
         Supply an sRGB assumption for each untagged input whose samples are known to be sRGB.
-        Compare predicts encoded and decoded output pins without writing. Replay returned
+        Compare reports metadata mismatches and predicts output pins when supported. Replay returned
         write_arguments to save a verified job-only PNG while preserving source alpha and size.
         """
         try:

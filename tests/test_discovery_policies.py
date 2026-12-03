@@ -1,5 +1,6 @@
 """Check the effective public policy and schema fingerprint on disposable bindings."""
 
+from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -8,7 +9,8 @@ import unittest
 
 from mcp.types import Tool
 
-from discovery_policies import tool_schema_sha256
+from discovery_policies import describe_policies, tool_schema_sha256
+from project_config import load_project_config
 from server import create_server
 
 
@@ -67,6 +69,12 @@ class DiscoveryPoliciesTest(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertNotIn(private, encoded)
 
+        disabled = replace(load_project_config(binding, job), allow_project_lifecycle=False)
+        lifecycle = describe_policies(context["tools"], disabled)["lifecycle"]
+        self.assertFalse(lifecycle["allow_project_lifecycle"])
+        self.assertEqual(lifecycle["project_publication_version_token"], "dotted")
+        self.assertEqual(lifecycle["external_release_derivatives"], {})
+
     async def test_validation_defaults_and_schema_fingerprint_follow_registration(self):
         job, binding = self.make_binding(allow_markdown=True, publication_version_token="undotted")
         options = {
@@ -77,7 +85,7 @@ class DiscoveryPoliciesTest(unittest.IsolatedAsyncioTestCase):
         context = (await server.call_tool("get_context", {})).structured_content
         lifecycle = context["policies"]["lifecycle"]
         self.assertFalse(lifecycle["allow_project_lifecycle"])
-        self.assertIsNone(lifecycle["project_publication_version_token"])
+        self.assertEqual(lifecycle["project_publication_version_token"], "undotted")
         self.assertEqual(lifecycle["external_release_derivatives"], {})
         self.assertTrue(lifecycle["prepare_candidates_with_project_id"])
         self.assertEqual(context["path_bases"]["publish_approved_set"], "project_root")

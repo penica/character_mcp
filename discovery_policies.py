@@ -40,7 +40,7 @@ def describe_policies(tools: list[str], config: ProjectConfig | None) -> PublicP
         "lifecycle": {
             "default_publication_version_token": "legacy" if lifecycle_available else None,
             "allow_project_lifecycle": lifecycle_config is not None,
-            "project_publication_version_token": lifecycle_config.publication_version_token if lifecycle_config else None,
+            "project_publication_version_token": config.publication_version_token if config else None,
             "authorized_release_roots": candidate_config.revision_roots if candidate_config else (),
             "external_release_derivatives": {
                 root: dict(lifecycle_config.external_release_derivatives[root])

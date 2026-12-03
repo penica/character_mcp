@@ -239,6 +239,10 @@ order. Use the full finding count and box to assess the entire finding.
 Repeat the exact inspection arguments on apply. Durable review receipts keep
 the independent report under `coverage.features.independent`, the ROI under
 `inputs.inspection_roi`, and the crop pins under `preview_artifacts`.
+Receipt-backed previews also save the full-canvas `I;16` samples as
+`preview_artifacts.compositor_weight` with encoded and decoded SHA-256 pins.
+The PNG uses the same denominator of 65,025 as the coverage report and is
+available for pinned readback.
 
 ## Pinned review and durable apply
 
