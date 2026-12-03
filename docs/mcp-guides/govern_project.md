@@ -160,3 +160,9 @@ The controlled fixture emits the exact configuration and pins. Each of these map
 | `checksum_retirement_releases` | Nonempty list of exact configured revision roots for a `remove_retired_checksum` inventory target. Also grant each old entry path in `checksum_entries`. |
 
 Use the bound project's instructions to select applicable records before creating grants. Daisy's root and Character Masters instructions, approval process and versioning rules identify the per-release `SET_MANIFEST.json`, `MASTER_ASSET_REGISTRY.json`, `REFERENCE_HIERARCHY.md` and `00_Project_Management/Approval_Registry.md` as authority sources. Use `PROJECT_STATUS.md`, `CHANGELOG.md`, `00_Project_Management/Decision_Log.md` and applicable development or reconstruction status documents to record progress. Grant only the exact affected headings and registry rows. The checksum inventory is `SHA256SUMS.txt`. Existing publication and candidate archive indexes remain the immutable mapping evidence. Use a separately granted live mapping document for lookups that need an additional pinned mapping.
+
+For a content-addressed publication, use the asset ID in the pinned active
+manifest and its exact registry destination grant. For changed bytes, supply
+the predecessor's granted ID and archived artifact pin. For identical encoded
+bytes, update the existing row and omit `previous`. This applies to both an
+explicit carry-forward and a new candidate selection of the same bytes.

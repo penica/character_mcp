@@ -15,6 +15,7 @@ from artifact_io import _DIRECTORY, _parts, _read_file, _validate_sha256
 from artifact_source import _check_evidence_text
 from project_governance import GovernancePolicy, validate_governance
 from project_validation_checks import ARCHIVE_VERSION, FILE_LIMIT, MAX_ENTRIES, MAX_READ_BYTES, path_parts
+from publication_identity import AssetIdPolicy
 
 CONFIG_LIMIT = 1024 * 1024
 PORTABLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -91,6 +92,7 @@ class ConfigFields(BaseModel):
     allow_markdown: StrictBool = False
     allow_project_lifecycle: StrictBool = False
     publication_version_token: Literal["legacy", "dotted", "undotted"] = "legacy"
+    publication_asset_id_policy: AssetIdPolicy | None = None
     external_release_derivatives: dict[str, dict[str, str]] = Field(default_factory=dict)
     evidence_bundles: EvidenceBundles | None = None
     governance: GovernancePolicy | None = None
@@ -125,6 +127,7 @@ class ProjectConfig:
     allow_markdown: bool = False
     allow_project_lifecycle: bool = False
     publication_version_token: str = "legacy"
+    publication_asset_id_policy: AssetIdPolicy | None = None
     external_release_derivatives: dict[str, dict[str, str]] = field(default_factory=dict)
     evidence_bundles: EvidenceBundles | None = None
     governance: GovernancePolicy | None = None
@@ -313,6 +316,7 @@ def load_project_config(config_path, edit_root):
             allow_markdown=fields.allow_markdown,
             allow_project_lifecycle=fields.allow_project_lifecycle,
             publication_version_token=fields.publication_version_token,
+            publication_asset_id_policy=fields.publication_asset_id_policy,
             external_release_derivatives=fields.external_release_derivatives,
             evidence_bundles=bundles,
             governance=fields.governance,

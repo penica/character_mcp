@@ -25,6 +25,16 @@ from project_governance import (
     _unique_pairs,
 )
 from project_owner_decision import DecisionAttestation, DecisionRef
+from publication_identity import (
+    APPROVED_REGISTRY_STATES,
+    WORKING_REGISTRY_STATES,
+    grant_id,
+    logical_member_id,
+    predecessor_record,
+    manifest_policy,
+    registry_member,
+    require_asset_id,
+)
 
 DECODER = json.JSONDecoder(object_pairs_hook=_unique_pairs, parse_constant=_reject_json_constant)
 HEADING = re.compile(r"(#{1,6})(?:[ \t]+(.*))?$")
@@ -234,10 +244,10 @@ def _member_at(manifest, filename, digest):
     member_id = matches[0]["member_id"]
     if sum(row.get("member_id") == member_id for row in members) != 1:
         raise ValueError("Resolve duplicate published member identities in the active manifest.")
-    return member_id
+    return matches[0]
 
 
-def _published_transition(root, operation):
+def _published_transition(root, operation, grant, config):
     release = operation.manifest.path.rsplit("/", 1)[0]
     active = _evidence(root, operation.manifest.path, operation.manifest.sha256, json_document=True)
     artifact = operation.member.artifact
@@ -259,11 +269,18 @@ def _published_transition(root, operation):
     elif (not isinstance(approval.get("limitations"), list)
           or not all(isinstance(item, str) for item in approval["limitations"])):
         raise ValueError("The inline approval must declare a limitations list.")
-    member_id = _member_at(active, filename, artifact.sha256)
+    member = _member_at(active, filename, artifact.sha256)
+    member_id = member["member_id"]
     _evidence(root, artifact.path, artifact.sha256)
+    policy = manifest_policy(active, config)
+    if policy:
+        expected = require_asset_id(policy, member.get("asset_id"), artifact.sha256, artifact.path)
+        grant_id(grant, operation.target, artifact.path, expected)
+        if operation.member.asset_id != expected:
+            raise ValueError(f"Use published asset ID {expected!r} for {artifact.path!r}.")
     archive = active.get("supersedes")
     if archive is None:
-        if operation.previous:
+        if operation.previous or (policy and member.get("prior_member") is not None):
             raise ValueError("The publication manifest has no previous release.")
         return active, None
     if not isinstance(archive, dict) or not isinstance(archive.get("archived_files"), dict):
@@ -277,8 +294,10 @@ def _published_transition(root, operation):
     old_members = old_manifest.get("members")
     if not isinstance(old_members, list) or not all(isinstance(row, dict) for row in old_members):
         raise ValueError("The archived manifest must identify its prior members.")
-    matches = [row for row in old_members if row.get("member_id", row.get("view", row.get("member"))) == member_id]
+    matches = [row for row in old_members if logical_member_id(row) == member_id]
     if not matches and operation.previous is None:
+        if policy and member.get("prior_member") is not None:
+            raise ValueError("The published predecessor evidence has no matching archived member.")
         return active, None
     if len(matches) != 1:
         raise ValueError("Resolve the exact previous member identity in the archived manifest.")
@@ -294,27 +313,43 @@ def _published_transition(root, operation):
     if not isinstance(archive_path, str) or not archive_path.startswith(archive_base + "/"):
         raise ValueError("The previous artifact must resolve inside its declared release archive.")
     _evidence(root, archive_path, archived["sha256"])
+    if policy and member.get("prior_member") != predecessor_record(release, {**old, "published_filename": old_name}, archive):
+        raise ValueError("The published predecessor evidence differs from the exact archived member.")
     if old["sha256"] == artifact.sha256:
         if operation.previous:
-            raise ValueError("A carry-forward updates the same canonical asset row. Omit previous.")
+            raise ValueError("Identical encoded bytes update the same canonical asset row. Omit previous.")
         return active, old_path
     if (not operation.previous
             or (operation.previous.artifact.path, operation.previous.artifact.sha256) != (archive_path, old["sha256"])):
         raise ValueError(f"Supply the exact prior registry asset ID and archive pin at {archive_path!r}.")
+    if policy:
+        historical = manifest_policy(old_manifest, config, historical=True)
+        old_id = old.get("asset_id")
+        if historical:
+            old_id = require_asset_id(historical, old_id, old["sha256"], archive_path)
+        expected = grant_id(grant, operation.target, archive_path, old_id)
+        if operation.previous.asset_id != expected:
+            raise ValueError(f"Use predecessor asset ID {expected!r} at {archive_path!r}.")
     return active, old_path
 
 
-def _registry(root, before, operation, grant):
-    active, old_path = _published_transition(root, operation)
+def _registry(root, before, operation, grant, config):
+    active, old_path = _published_transition(root, operation, grant, config)
     document = before.decode("utf-8")
     rows, spans = _array(document)
     required = {"asset_id", "filename", "relative_path", "sha256", "version", "approval_status",
                 "approved_scope", "approval_evidence", "approved_applications", "supersedes", "superseded_by"}
 
     def find(member, *, allow_missing=False):
-        indices = [index for index, row in enumerate(rows)
-                   if (isinstance(row.get("asset_id"), str) and _name_key(row["asset_id"]) == _name_key(member.asset_id))
-                   or row.get("sha256") == member.artifact.sha256]
+        if "asset_id_policy" in active:
+            match = registry_member(rows, operation.target, member.asset_id, member.artifact.path,
+                                    member.artifact.sha256)
+            indices = [index for index, row in enumerate(rows) if row is match]
+        else:
+            indices = [index for index, row in enumerate(rows)
+                       if (isinstance(row.get("asset_id"), str)
+                           and _name_key(row["asset_id"]) == _name_key(member.asset_id))
+                       or row.get("sha256") == member.artifact.sha256]
         if not indices and allow_missing:
             return None, None
         if len(indices) != 1:
@@ -337,11 +372,11 @@ def _registry(root, before, operation, grant):
     index, row = find(operation.member, allow_missing=new_grant is not None and prior_path is None)
     if row is None:
         row = _new_row(root, operation.member, new_grant, active["approval"].get("limitations", []))
-    existing_approval = row["approval_status"] in {"APPROVED", "APPROVED_WITH_LIMITATIONS", "APPROVED_REGIONAL_ONLY"}
+    existing_approval = row["approval_status"] in APPROVED_REGISTRY_STATES
     if prior_path:
         if not existing_approval or row["relative_path"] != prior_path:
             raise ValueError("Carry-forward must use the existing approved row at its prior published path.")
-    elif (row["approval_status"] not in {"CANDIDATE", "PROVISIONAL", "QC", "PENDING_APPROVAL"}
+    elif (row["approval_status"] not in WORKING_REGISTRY_STATES
           or any(row[key] for key in ("approved_scope", "approval_evidence", "approved_applications", "supersedes"))):
         raise ValueError("Use an existing working successor row with empty approval and relationship fields.")
     approval = active["approval"]
@@ -364,7 +399,7 @@ def _registry(root, before, operation, grant):
         archived_path = operation.previous.artifact.path
         if (previous_index == index or previous["relative_path"] != old_path or not previous["approved_scope"]
                 or not previous["approval_evidence"]
-                or previous["approval_status"] not in {"APPROVED", "APPROVED_WITH_LIMITATIONS", "APPROVED_REGIONAL_ONLY"}
+                or previous["approval_status"] not in APPROVED_REGISTRY_STATES
                 or operation.member.asset_id in previous["supersedes"]):
             raise ValueError("Use distinct canonical successor and previously approved predecessor rows.")
         patches[previous_index] = {
@@ -552,5 +587,5 @@ def document_change(root, before, operation, grant, *, config):
     if isinstance(operation, ChecksumUpdate):
         return _checksum(root, before, operation)
     if isinstance(operation, ReleaseTransition):
-        return _registry(root, before, operation, grant)
+        return _registry(root, before, operation, grant, config)
     raise ValueError("Unsupported controlled document operation.")
