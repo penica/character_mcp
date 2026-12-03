@@ -10,6 +10,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Changed
 
+- Native image analysis supports full pinned PNGs with exact tiled coverage, global components across tile edges, and optional pinned JSON reports.
 - Add an opt-in r03 validation fixture and runbook for disposable 1024 × 1536 MCP verification.
 
 - Publication writes require a caller-attested owner decision for the exact `publication_review_sha256` returned by a read-only plan. The digest binds destinations, sealed bytes, prior archive and retirement, and applicable policy. Completed legacy receipts remain replayable, and unfinished legacy journals support explicit owner-reviewed recovery.
