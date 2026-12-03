@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from PIL import Image
 from pydantic import TypeAdapter, ValidationError
 
 import project_governance as governance
@@ -326,6 +327,174 @@ class GovernanceHTTPTest(unittest.IsolatedAsyncioTestCase):
             async with self.session("--edit-root", job, "--project-config", binding) as session:
                 retry = (await session.call_tool("govern_project", plan["write_arguments"])).structured_content
                 self.assertEqual(retry, result)
+
+    async def test_manifest_backed_first_release_registry_over_http(self):
+        async def call(tool, args):
+            reply = await session.call_tool(tool, args)
+            self.assertFalse(reply.is_error, reply.content)
+            return reply.structured_content
+
+        with TemporaryDirectory() as temporary:
+            fixture = Path(temporary)
+            provision_lifecycle_fixture(fixture, fixture, "manifest-grants")
+            config_path, project = fixture / "project.json", fixture / "project"
+            config = json.loads(config_path.read_bytes())
+            datasets = json.loads((fixture / "fixture.json").read_bytes())["sets"]
+            kit = datasets["kit"]
+            review = kit["review"]
+            release = review["release_root"]
+            registry = kit["registry"]["path"]
+            metadata = {"category": "regional_master", "companion_documentation": [kit["status"]["path"]]}
+            destinations = {}
+            for row in review["selection"]:
+                row["published_filename"] = row["published_filename"].replace("v.1.0", "v.1.2")
+                destinations[f"{release}/{row['published_filename']}"] = metadata
+            review["release_version"] = "v1.2"
+            grant = config["governance"]["release_registries"][registry]
+            grant.clear()
+            grant.update(release_root=release, manifest_release_version="v1.2", manifest_new_rows=destinations)
+            config_path.write_text(json.dumps(config))
+            registry_file = project / registry
+            legacy_path = f"{release}/Legacy_v.1.1.png"
+            legacy_png = project / legacy_path
+            Image.new("RGB", (4, 4), (5, 6, 7)).save(legacy_png)
+            legacy_bytes = legacy_png.read_bytes()
+            legacy = {"asset_id": "legacy", "sha256": sha256(legacy_bytes).hexdigest(),
+                      "relative_path": legacy_path, "approval_status": "APPROVED"}
+            original = json.dumps([legacy], indent=2).encode()
+            registry_file.write_bytes(original)
+
+            def config_rejected(edit, message):
+                invalid = deepcopy(config)
+                edit(invalid)
+                invalid_path = fixture / "invalid.json"
+                invalid_path.write_text(json.dumps(invalid))
+                with self.assertRaisesRegex(ValueError, message):
+                    load_project_config(invalid_path, fixture / "job")
+
+            target_path = next(iter(destinations))
+            config_rejected(lambda invalid: invalid.pop("publication_asset_id_policy"), "asset ID policy")
+            alias = f"{release}/{Path(target_path).name.upper()}"
+            config_rejected(lambda invalid: invalid["governance"]["release_registries"][registry].update(
+                rows={"static": [alias]},
+            ), "overlapping static")
+            config_rejected(lambda invalid: invalid["governance"]["release_registries"][registry].update(
+                manifest_new_rows={target_path.replace("v.1.2", "v.1.3"): metadata},
+            ), "canonical")
+
+            async with self.session("--edit-root", fixture / "job", "--project-config", config_path) as session:
+                sealed_plan = await call("prepare_approval_set", review)
+                sealed = await call("prepare_approval_set", sealed_plan["write_arguments"])
+                selector = {"project_id": config["project_id"], "release_root": release}
+                publication = {key: sealed[key] for key in ("review_manifest_path", "review_manifest_sha256")}
+                publication.update(release_version="v1.2", publication_kind="first")
+                intent_args = {**selector, "publication": publication}
+                smaller_review = {**review, "selection": review["selection"][:1],
+                                  "expected_member_ids": review["expected_member_ids"][:1],
+                                  "overview": [], "native_overview_member_ids": None}
+                foreign_review = {**review, "candidates_path": datasets["turnaround"]["review"]["candidates_path"],
+                                  "overview": [], "native_overview_member_ids": None, "selection": []}
+                for row in review["selection"]:
+                    source_path = f"{foreign_review['candidates_path']}/{Path(row['source_path']).name}"
+                    (project / source_path).write_bytes((project / row["source_path"]).read_bytes())
+                    foreign_review["selection"].append({**row, "source_path": source_path})
+                for invalid_review, message in (
+                    (smaller_review, "every configured manifest-backed registry destination"),
+                    (foreign_review, "own working directory"),
+                ):
+                    invalid_plan = await call("prepare_approval_set", invalid_review)
+                    invalid_packet = await call("prepare_approval_set", invalid_plan["write_arguments"])
+                    bad_publication = {**publication, **{key: invalid_packet[key] for key in
+                                       ("review_manifest_path", "review_manifest_sha256")}}
+                    denied = await session.call_tool("plan_publication_intent", {
+                        **selector, "publication": bad_publication,
+                    })
+                    self.assertTrue(denied.is_error)
+                    self.assertIn(message, denied.content[0].text)
+                intent = await call("plan_publication_intent", intent_args)
+                decision = await call("record_project_owner_decision", {
+                    **intent_args, "request_id": "regional",
+                    "publication_intent_sha256": intent["publication_intent_sha256"],
+                    "attestation": {"mode": "caller_attested", "decision": "approve", "owner": "Fixture owner",
+                                    "scope": "release", "date": "2026-01-03",
+                                    "instruction": "Synthetic approval for these exact bytes."},
+                })
+                publish = {**selector, **publication, "decision_ref": decision["decision_ref"]}
+                planned = await call("publish_approved_set", publish)
+                member = planned["members"][0]
+                path = f"{release}/{member['published_filename']}"
+                asset_id = config["publication_asset_id_policy"]["prefix"] + member["sha256"]
+                self.assertEqual(member["asset_id"], asset_id)
+                self.assertEqual(intent["publication_intent"]["policy"]["registry_grants"][registry][path], {
+                    "asset_id": asset_id, "manifest_new_row": metadata,
+                })
+                manifest_path = project / planned["manifest_path"]
+                for conflict in (
+                    {"asset_id": asset_id, "sha256": member["sha256"], "relative_path": review["selection"][0]["source_path"]},
+                    {**legacy, "relative_path": path.upper()},
+                ):
+                    registry_file.write_text(json.dumps([legacy, conflict]))
+                    reply = await session.call_tool("publish_approved_set", planned["write_arguments"])
+                    self.assertTrue(reply.is_error, reply.content)
+                    self.assertFalse(manifest_path.exists())
+                    self.assertFalse((project / path).exists())
+                registry_file.write_bytes(original)
+                source = project / member["source_candidate_path"]
+                source_bytes = source.read_bytes()
+                source.write_bytes(legacy_bytes)
+                reply = await session.call_tool("publish_approved_set", planned["write_arguments"])
+                self.assertTrue(reply.is_error, reply.content)
+                self.assertFalse(manifest_path.exists())
+                source.write_bytes(source_bytes)
+
+                operation = {
+                    "kind": "record_release_transition", "target": registry,
+                    "manifest": {"path": planned["manifest_path"], "sha256": planned["new_manifest_sha256"]},
+                    "member": {"asset_id": asset_id, "artifact": {"path": path, "sha256": member["sha256"]}},
+                    "publication_plan_sha256": planned["plan_sha256"],
+                }
+                governance = {"project_id": config["project_id"], "job_id": config["job_id"],
+                              "expected_before_sha256": sha256(original).hexdigest()}
+
+                async def govern(**changes):
+                    return await call("govern_project", {**governance, "operation": {**operation, **changes}})
+
+                self.assertEqual((await govern())["status"], "blocked")
+                completed = await call("publish_approved_set", planned["write_arguments"])
+                self.assertEqual(completed["state"], "completed")
+                self.assertEqual(await call("publish_approved_set", planned["write_arguments"]), completed)
+                receipt = project / completed["receipt_path"]
+                receipt_bytes = receipt.read_bytes()
+                receipt.unlink()
+                self.assertEqual((await govern())["status"], "blocked")
+                receipt.write_bytes(receipt_bytes)
+
+                async def validate():
+                    result = await call("validate_project", {**kit["validation"], "persist": False})
+                    return [entry["code"] for entry in result["findings"]]
+
+                self.assertIn("registry_registration_pending", await validate())
+                for changes in ({"publication_plan_sha256": None}, {"publication_plan_sha256": "0" * 64},
+                                {"manifest": {**operation["manifest"], "path": "Other/SET_MANIFEST.json"}},
+                                {"member": {**operation["member"], "asset_id": "wrong"}},
+                                {"member": {**operation["member"], "artifact": {"path": path, "sha256": "0" * 64}}}):
+                    self.assertEqual((await govern(**changes))["status"], "blocked")
+                self.assertEqual(registry_file.read_bytes(), original)
+                plan = await govern()
+                self.assertEqual(plan["status"], "planned", plan)
+                appended = plan["change"]["append_record"]
+                self.assertEqual(appended["category"], metadata["category"])
+                self.assertEqual(appended["companion_documentation"], metadata["companion_documentation"])
+                result = await call("govern_project", plan["write_arguments"])
+                self.assertEqual(await call("govern_project", plan["write_arguments"]), result)
+                self.assertEqual(json.loads(registry_file.read_bytes()), [legacy, appended])
+                self.assertEqual(legacy_png.read_bytes(), legacy_bytes)
+                duplicate = {**governance, "expected_before_sha256": sha256(registry_file.read_bytes()).hexdigest(),
+                             "operation": operation}
+                self.assertEqual((await call("govern_project", duplicate))["status"], "blocked")
+                self.assertNotIn("registry_identity_conflict", await validate())
+                registry_file.write_text(json.dumps([legacy, {**appended, "approval_evidence": []}]))
+                self.assertIn("registry_identity_conflict", await validate())
 
     async def test_publication_backed_governance_over_http(self):
         def digest(data):

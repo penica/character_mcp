@@ -54,7 +54,6 @@ from png_snapshot import SIGNATURE, png_header
 from project_governance import MAX_DOCUMENT
 from protected_edit import ActionableToolError
 from publication_identity import (
-    grant_id,
     identity_policy,
     logical_member_id,
     manifest_policy,
@@ -63,9 +62,11 @@ from publication_identity import (
     registry_rows,
     registry_state,
     release_grants,
+    release_registry_mapping,
     require_asset_id,
     require_configured_identity_policy,
     verify_predecessor,
+    verify_registry_companions,
 )
 
 CONTROL = ".publication"
@@ -467,13 +468,13 @@ def _identity_grants(intent, scope, *, root=None):
         mappings = {}
         for member in manifest["members"]:
             path = f"{release}/{member['published_filename']}"
-            asset_id = require_asset_id(policy, member.get("asset_id"), member["sha256"], path)
-            grant_id(grant, target, path, asset_id)
-            mapping = {"asset_id": asset_id}
-            if new_row := grant.new_rows.get(asset_id):
-                mapping["new_row"] = new_row.model_dump()
+            mapping = release_registry_mapping(grant, target, manifest, member, path, policy)
+            if "manifest_new_row" in mapping and intent["arguments"]["owner_approval"] is not None:
+                raise ValueError("Use a pinned project owner decision for manifest-backed registry destinations.")
             if rows is not None:
                 registry_state(rows, target, grant, member, path)
+                if "manifest_new_row" in mapping:
+                    verify_registry_companions(root, mapping["manifest_new_row"]["companion_documentation"])
             previous = member.get("prior_member")
             if previous and previous["sha256"] != member["sha256"]:
                 predecessor = predecessor_grant(grant, target, previous)
@@ -481,6 +482,8 @@ def _identity_grants(intent, scope, *, root=None):
                 if rows is not None:
                     verify_predecessor(rows, target, member, path, previous, predecessor, registered=False)
             mappings[path] = mapping
+        if manifest["release_version"] == grant.manifest_release_version and not grant.manifest_new_rows.keys() <= mappings.keys():
+            raise ValueError(f"Use member PNGs for every configured manifest-backed registry destination in {target!r}.")
         evidence[target] = mappings
     return evidence
 

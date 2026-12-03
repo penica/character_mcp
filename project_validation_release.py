@@ -5,18 +5,18 @@ from pathlib import PurePosixPath
 
 from PIL import Image
 
-from approval_set import CURRENT_MANIFEST, _basename, _path_parts
+from approval_set import CURRENT_MANIFEST, OWNER_DECISION_DIR, _basename, _path_parts
 from artifact_io import _validate_sha256
 from lifecycle_scope import authorize_release_file
 from native_image import NATIVE_MODES
 from project_governance import MAX_DOCUMENT
+from project_owner_decision import DECISION_LIMIT, DecisionRef, _decision_name, verify_publication_decision
 from project_validation_checks import (
     ARCHIVE_VERSION, BudgetExhausted, DATA_ERRORS, TEXT_LIMIT, attempt, json_value, verify_zip,
 )
 from publication_identity import (
     MissingRegistryGrant,
     MissingRegistryMember,
-    grant_id,
     logical_member_id,
     manifest_policy,
     predecessor_grant,
@@ -24,10 +24,12 @@ from publication_identity import (
     registry_rows,
     registry_state,
     release_grants,
+    release_registry_mapping,
     require_asset_id,
+    verify_manifest_registry_review,
     verify_predecessor,
 )
-from publish_approved_set import ARCHIVE_INDEX, _archive_spec, _prior_files
+from publish_approved_set import ARCHIVE_INDEX, _archive_spec, _prior_files, _root_binding
 
 MAX_ARCHIVES = 32
 MAX_RELEASE_FILES = 512
@@ -130,8 +132,11 @@ def verify_payloads(reader, report, config, release, state, check, archive=None)
 
 
 def verify_identities(reader, report, config, release, state, verified, locations, *, historical):
-    manifest, version, members, _, _ = state
+    manifest, version, members, _, manifest_pin = state
+    grants = {} if historical else release_grants(config, release)
     if "asset_id_policy" not in manifest:
+        if any(grant.manifest_new_rows for grant in grants.values()):
+            report.add("release_asset_identity", f"{release}/{CURRENT_MANIFEST}", "asset_id_policy_mismatch")
         return
     check = "archive_asset_identity" if historical else "release_asset_identity"
     manifest_path = f"{release}/{CURRENT_MANIFEST}"
@@ -143,11 +148,15 @@ def verify_identities(reader, report, config, release, state, verified, location
         return
     seen = set()
     registries = {}
-    if not historical:
-        for target, grant in release_grants(config, release).items():
-            rows = attempt(report, check, target, "registry_unreadable", lambda: registry_rows(reader.raw(target, MAX_DOCUMENT)))
-            if rows is not None:
-                registries[target] = grant, rows
+    member_paths = {f"{release}/{row['published_filename']}" for row in members}
+    for target, grant in grants.items():
+        if version == grant.manifest_release_version and not grant.manifest_new_rows.keys() <= member_paths:
+            report.add(check, target, "registry_grant_missing",
+                       detail="The active release is missing configured manifest-backed member destinations.")
+        rows = attempt(report, check, target, "registry_unreadable", lambda: registry_rows(reader.raw(target, MAX_DOCUMENT)))
+        if rows is not None:
+            registries[target] = grant, rows
+    decision = None
     for member in members:
         path = f"{release}/{member['published_filename']}"
         if path not in verified:
@@ -165,8 +174,26 @@ def verify_identities(reader, report, config, release, state, verified, location
             continue
         for target, (grant, rows) in registries.items():
             try:
-                grant_id(grant, target, path, asset_id)
-                status = registry_state(rows, target, grant, member, path, version)
+                mapping = release_registry_mapping(grant, target, manifest, member, path, policy)
+                evidence = None
+                if "manifest_new_row" in mapping:
+                    if decision is None:
+                        ref = DecisionRef.model_validate(manifest.get("decision_ref"))
+                        decision_path = f"{release}/{OWNER_DECISION_DIR}/{_decision_name(ref.request_id)}"
+                        decision = verify_publication_decision(
+                            reader.raw(decision_path, DECISION_LIMIT), config.project_id, release, ref,
+                        )
+                        if decision["publication_intent"]["policy"]["root_binding_sha256"] != _root_binding(
+                            reader.fd, config.project_root.path,
+                        ):
+                            decision = None
+                            raise ValueError("The owner decision belongs to a different project directory binding.")
+                    if decision["attestation"] != manifest.get("approval"):
+                        raise ValueError("The manifest approval differs from the pinned owner decision.")
+                    verify_manifest_registry_review(decision["publication_intent"], target, manifest, member, path, mapping)
+                    evidence = {"relative_path": manifest_path, "manifest_sha256": manifest_pin, "record": version,
+                                "statement": decision["attestation"]["scope"]}
+                status = registry_state(rows, target, grant, member, path, version, manifest_evidence=evidence)
                 prior = member.get("prior_member")
                 if prior:
                     archived = manifest["supersedes"]["archived_files"][prior["published_path"]]
@@ -181,7 +208,7 @@ def verify_identities(reader, report, config, release, state, verified, location
             except MissingRegistryMember as exc:
                 report.add(check, path, "registry_registration_missing", detail=str(exc))
                 continue
-            except (ValueError, KeyError, TypeError) as exc:
+            except (OSError, ValueError, KeyError, TypeError) as exc:
                 report.add(check, path, "registry_identity_conflict", detail=str(exc))
                 continue
             if status == "pending":

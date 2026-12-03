@@ -11,10 +11,10 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing_extensions import NotRequired, TypedDict
 
-from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
+from approval_set import VERSION, _check_alias, _checked_directory, _name_key, _path_parts, _validate_version_token
 from artifact_io import _directory, _read_file, _rename_new, canonical_json, hash_snapshot, plan_sha256
 
 MAX_DOCUMENT = 8 * 1024 * 1024
@@ -55,8 +55,16 @@ class NewRegistryRow(StrictModel):
 
 class RegistryGrant(StrictModel):
     release_root: PathText
-    rows: dict[Key, list[PathText]] = Field(min_length=1)
+    rows: dict[Key, list[PathText]] = Field(default_factory=dict)
     new_rows: dict[Key, NewRegistryRow] = Field(default_factory=dict)
+    manifest_release_version: str | None = None
+    manifest_new_rows: dict[PathText, NewRegistryRow] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def require_destinations(self):
+        if not (self.rows or self.manifest_new_rows):
+            raise ValueError("Supply exact registry destination grants.")
+        return self
 
 
 class MappingPaths(StrictModel):
@@ -146,6 +154,7 @@ class ReleaseTransition(Targeted):
     manifest: Pin
     member: TransitionMember
     previous: TransitionMember | None = None
+    publication_plan_sha256: Digest | None = None
 
 
 class HistoricalMapping(Targeted, MappingPaths):
@@ -297,7 +306,21 @@ def validate_governance(config):
                     _validate_paths(paths, target, within=grant.release_root)
                 if not grant.new_rows.keys() <= grant.rows.keys():
                     raise ValueError("Grant exact row paths for every new registry row.")
-                for row in grant.new_rows.values():
+                if grant.manifest_new_rows:
+                    version = grant.manifest_release_version
+                    if version is None or not VERSION.fullmatch(version):
+                        raise ValueError("Configure a canonical manifest_release_version for manifest_new_rows.")
+                    if config.publication_asset_id_policy is None or config.publication_version_token != "dotted":
+                        raise ValueError("Manifest-backed registry grants require an asset ID policy and dotted versions.")
+                    static_paths = {_name_key(path) for paths in grant.rows.values() for path in paths}
+                    _validate_paths(grant.manifest_new_rows, target, within=grant.release_root)
+                    for path in grant.manifest_new_rows:
+                        parts = _path_parts(path)
+                        if ("/".join(parts[:-1]) != grant.release_root or not path.endswith(".png")
+                                or _name_key(path) in static_paths):
+                            raise ValueError("Grant distinct direct release PNG paths without overlapping static grants.")
+                        _validate_version_token(parts[-1], version, "dotted")
+                for row in (*grant.new_rows.values(), *grant.manifest_new_rows.values()):
                     _validate_paths(row.companion_documentation, target)
                     if any(PurePosixPath(path).suffix != ".md" for path in row.companion_documentation):
                         raise ValueError("Grant exact Markdown companion paths for new registry rows.")
@@ -348,9 +371,15 @@ def _authorize(policy, operation):
         grant = policy.release_registries[operation.target]
         if operation.manifest.path != f"{grant.release_root}/SET_MANIFEST.json":
             raise ValueError("Use the configured release root's active SET_MANIFEST.json pin.")
-        for member in filter(None, (operation.member, operation.previous)):
-            if member.artifact.path not in grant.rows.get(member.asset_id, []):
-                raise ValueError("Use an exact allowlisted registry asset ID and destination path.")
+        if operation.member.artifact.path in grant.manifest_new_rows:
+            if operation.previous or not operation.publication_plan_sha256:
+                raise ValueError("Supply the completed first publication plan SHA-256 and omit the predecessor.")
+        else:
+            if operation.publication_plan_sha256:
+                raise ValueError("Use the publication plan SHA-256 only for manifest-backed new registry rows.")
+            for member in filter(None, (operation.member, operation.previous)):
+                if member.artifact.path not in grant.rows.get(member.asset_id, []):
+                    raise ValueError("Use an exact allowlisted registry asset ID and destination path.")
     if isinstance(operation, HistoricalMapping):
         if not any((row.source_path, row.archived_path) == (operation.source_path, operation.archived_path)
                    for row in policy.historical_mappings[operation.target]):
@@ -676,7 +705,12 @@ def run_governance(config, project_id, job_id, operation, execution="plan", revi
             ):
                 raise ValueError("Use the exact write_arguments returned by planning.")
             hashes = review.model_dump(exclude={"plan_sha256"})
-        args = {"project_id": project_id, "job_id": job_id, "operation": operation.model_dump(mode="json")}
+        excluded = (
+            {"publication_plan_sha256"}
+            if isinstance(operation, ReleaseTransition) and operation.publication_plan_sha256 is None else None
+        )
+        args = {"project_id": project_id, "job_id": job_id,
+                "operation": operation.model_dump(mode="json", exclude=excluded)}
         plan = {"schema_version": "1.0", **args, **hashes}
         digest = plan_sha256({"plan": plan, "binding": [config.project_root.identity, config.job_root.identity]})
         if execution == "plan":

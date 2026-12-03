@@ -177,15 +177,21 @@ def _decision_result(raw, project_id, release_root, request_id):
 
 def require_publication_decision(release_fd, project_id, release_root, decision_ref, publication_intent):
     """Verify a pinned record against the exact shared preflight result under the publication locks."""
-    _validate_sha256(decision_ref.sha256)
     raw = _read_decision(release_fd, decision_ref.request_id)
+    record = verify_publication_decision(raw, project_id, release_root, decision_ref)
+    if record["publication_intent_sha256"] != plan_sha256(publication_intent):
+        raise ValueError("The owner decision binds a different publication intent. Obtain a fresh decision.")
+    return record
+
+
+def verify_publication_decision(raw, project_id, release_root, decision_ref):
+    """Verify the encoded approval record and its bound review."""
+    _validate_sha256(decision_ref.sha256)
     if raw is None or _digest(raw) != decision_ref.sha256:
         raise ValueError("Supply the exact pinned project owner decision.")
     record = _decision_result(raw, project_id, release_root, decision_ref.request_id)["record"]
-    if record["publication_intent_sha256"] != plan_sha256(publication_intent):
-        raise ValueError("The owner decision binds a different publication intent. Obtain a fresh decision.")
     attestation = DecisionAttestation.model_validate(record["attestation"])
-    derivatives = publication_intent["inputs"]["derived_files"]
+    derivatives = record["publication_intent"]["inputs"]["derived_files"]
     if attestation.decision != "approve" or attestation.scope == "art_only":
         raise ValueError("This owner decision does not authorize publication.")
     if derivatives and attestation.scope != "release_and_derivatives":
