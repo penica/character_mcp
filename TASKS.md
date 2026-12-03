@@ -22,6 +22,33 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 - `[]` P3: Evaluate an interactive Character MCP owner-review app. [Issue #31](https://github.com/penica/character_mcp/issues/31)
   - Begin discovery after the plugin works for intended reviewers. Confirm MCP App UI support on the target client and a concrete gap with chat-based review. Code a prototype only after both checks pass. Use synthetic data to validate a native-scale before/after slider, mask toggle, and approval tied to the exact reviewed digest using existing authorization. Keep the existing image response usable for clients without the UI.
 
+## Production protected-edit pilot follow-up
+
+[Issue #33](https://github.com/penica/character_mcp/issues/33) · [Plan and T01–T20 acceptance matrix](docs/handoffs/production-pilot-improvements.md).
+
+- `[]` P0 · Add production-style read-only inspection.
+  - Ready now. Review the archived pilot evidence before implementation.
+- `[]` P0 · Preview the exact protected composite.
+  - Ready after the read-only evidence review.
+- `[]` P1 · Verify numeric schemas and preview retrieval.
+  - Start alongside Phase 1 and correct reproduced discrepancies.
+- `[]` P0 · Measure incoming and outgoing feature coverage.
+  - Start after the exact-preview contract is stable.
+- `[]` P0 · Prepare donors and restore older silhouettes.
+  - Start after the coverage regions and matte semantics are specified.
+- `[]` P1 · Refine existing edit masks and add inward feathering.
+  - Start after Phase 2 permission and opacity conventions are locked.
+- `[]` P1 · Extend diagnostic review and replay protected alpha composites.
+  - Start after the Phase 2 outputs stabilize.
+- `[]` P1 · Persist edit records and export organized evidence.
+  - Start after the replay and artifact contracts stabilize.
+- `[]` P1 · Discover authoritative production assets and report capabilities.
+  - Start when inspection and record capabilities can be advertised accurately.
+- `[]` P2 · Connect exported project candidates to approval and publication.
+  - Start after production path discovery and independent export readback.
+- `[]` P2 · Deliver public guides and full deployed fixture acceptance.
+  - Update guides with each phase. Run the independent workflow after integration.
+
 ## Task Log
 
 - `[x]` Verify the opt-in SEP-2640 Skills over MCP prototype. [Issue #16](https://github.com/penica/character_mcp/issues/16) · [Prototype plan](docs/skills-over-mcp.md)
