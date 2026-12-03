@@ -12,10 +12,11 @@ from uuid import uuid4
 
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import NotRequired
 
 from approval_set import VERSION, _check_alias, _checked_directory, _name_key, _path_parts, _validate_version_token
 from artifact_io import _directory, _read_file, _rename_new, canonical_json, hash_snapshot, plan_sha256
+from guide_ack import GuideBlockerFields, GuideToken, write_blocker
 
 MAX_DOCUMENT = 8 * 1024 * 1024
 MAX_ARTIFACT = 32 * 1024 * 1024
@@ -591,15 +592,12 @@ def _optional_read(folder, name):
         return None
 
 
-def _completed_receipt(state, receipt, pending, evidence, intent):
+def _completed_receipt(state, receipt, evidence):
     saved = _optional_read(state, receipt)
     if saved is None:
         return False
     if saved != evidence:
         raise ValueError("The governance receipt conflicts with this write. Ask the operator to inspect it.")
-    if _optional_read(state, pending) == intent:
-        os.unlink(pending, dir_fd=state)
-    os.fsync(state)
     return True
 
 
@@ -618,7 +616,7 @@ def _active_intent(state, pending, intent):
     return None
 
 
-def _apply(root, parts, job, operation, pins, review, plan, config):
+def _apply(root, parts, job, operation, pins, review, plan, config, guide_ack):
     digest = review.plan_sha256
     record = {"status": "verified", "verified": True, **plan, "plan_sha256": digest}
     evidence = canonical_json(record)
@@ -636,7 +634,8 @@ def _apply(root, parts, job, operation, pins, review, plan, config):
             state = stack.enter_context(_directory(job, [STATE_DIR]))
         except FileNotFoundError:
             state = None
-        if state is not None and _completed_receipt(state, receipt, pending, evidence, intent):
+        if state is not None and _completed_receipt(state, receipt, evidence):
+            os.fsync(state)
             return result
         active = None if state is None else _active_intent(state, pending, intent)
         folder = stack.enter_context(_checked_directory(root, parts[:-1]))
@@ -644,6 +643,9 @@ def _apply(root, parts, job, operation, pins, review, plan, config):
         allow_missing = isinstance(operation, CreateMarkdown)
         before, mode = _read_target(folder, name, allow_missing=allow_missing)
         actual = _byte_pin(before)
+        blocker = write_blocker(config, "govern_project", digest, guide_ack)
+        if blocker is not None:
+            return blocker
         if actual == review.before_sha256:
             _verify_evidence(root, pins)
             after, _ = _candidate_bytes(root, before, operation, config)
@@ -667,8 +669,11 @@ def _apply(root, parts, job, operation, pins, review, plan, config):
             raise ValueError("Saved governance bytes differ. Restore the reviewed bytes and retry.")
         os.fsync(folder)
         _save(state, receipt, evidence)
-        if not _completed_receipt(state, receipt, pending, evidence, intent):
+        if not _completed_receipt(state, receipt, evidence):
             raise ValueError("The governance receipt could not be verified. Retry the same arguments.")
+        if _optional_read(state, pending) == intent:
+            os.unlink(pending, dir_fd=state)
+        os.fsync(state)
     return result
 
 
@@ -677,7 +682,7 @@ def _byte_pin(data):
 
 
 def run_governance(config, project_id, job_id, operation, execution="plan", review=None,
-                   expected_before_sha256=None):
+                   expected_before_sha256=None, guide_ack=None):
     """Execute only the typed transformation and its reviewed byte delta."""
     from project_export import project_directory_lock
 
@@ -719,10 +724,10 @@ def run_governance(config, project_id, job_id, operation, execution="plan", revi
             }}
         if digest != review.plan_sha256:
             raise ValueError("The arguments differ from the reviewed governance plan. Plan again.")
-        return _apply(root, parts, job, operation, pins, review, plan, config)
+        return _apply(root, parts, job, operation, pins, review, plan, config, guide_ack)
 
 
-class GovernanceResult(TypedDict):
+class GovernanceResult(GuideBlockerFields):
     status: Literal["planned", "verified", "blocked"]
     message: NotRequired[str]
     verified: NotRequired[bool]
@@ -754,10 +759,16 @@ def register_project_governance(mcp, config):
         execution: Literal["plan", "write"] = "plan",
         review: Review | None = None,
         expected_before_sha256: Digest | None = None,
+        guide_ack: GuideToken | None = None,
     ) -> GovernanceResult:
-        """Plan or apply one operator-granted documentation or registry operation."""
+        """Plan or apply one operator-granted documentation or registry operation.
+
+        If a write asks for guide acknowledgment, follow next_call and add guide_ack to the exact write.
+        """
         try:
-            return run_governance(config, project_id, job_id, operation, execution, review, expected_before_sha256)
+            return run_governance(
+                config, project_id, job_id, operation, execution, review, expected_before_sha256, guide_ack,
+            )
         except (ValueError, RecursionError) as exc:
             return {"status": "blocked", "message": str(exc)}
         except OSError:

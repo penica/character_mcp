@@ -1,0 +1,398 @@
+{
+  "schema_sha256": "af3fde7344fa3bb9c99b91038510cb4d1a2b5f78fe16260a307782f2dcb09800",
+  "schema_bytes": 165906,
+  "tools": {
+    "align_reference": {
+      "input": {
+        "bytes": 1718,
+        "sha256": "530c36f2fb659b5bc3a53e41698ac009ca30fb97b924b1822543e2e55e7f7d8e"
+      },
+      "output": {
+        "bytes": 1628,
+        "sha256": "6bc8bd3aacc6b303baf04b6f57bd59b87839b23f100d67d2135911b276802463"
+      },
+      "annotations": {}
+    },
+    "analyze_image_region": {
+      "input": {
+        "bytes": 1088,
+        "sha256": "517762985b55b267e30499bc214d358696ae08955a88afff9dd5fa89a01e3b86"
+      },
+      "output": {
+        "bytes": 3875,
+        "sha256": "39e1d2ef8b7ae07968a97cfff59625a2d429fea41a75ab6212048069578e6d0e"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    "artifact_source_packet": {
+      "input": {
+        "bytes": 2031,
+        "sha256": "ccaf4d62d4ce1480aa2e9c20e3f5837092b320145774dad966af8567bd11c6a3"
+      },
+      "output": {
+        "bytes": 845,
+        "sha256": "5c1baf9c7a7400ad23328b736291e79d2c82beb53595e16bb09ee0ecde3f4500"
+      },
+      "annotations": {}
+    },
+    "artifact_stage_packet": {
+      "input": {
+        "bytes": 2542,
+        "sha256": "41029588ba87cd635e8e914346c363d1084b2ce1d19a56ee3584397b03f95c01"
+      },
+      "output": {
+        "bytes": 901,
+        "sha256": "9551b0968a2a2229fdbbed77f992c46f713acd6fbc0f37160863f823f84cbffb"
+      },
+      "annotations": {}
+    },
+    "artifact_verify_replay": {
+      "input": {
+        "bytes": 2010,
+        "sha256": "548d74d16223bdb07b308c73cbe78adaf7defbef55030e28f04695bfbc2839bc"
+      },
+      "output": {
+        "bytes": 903,
+        "sha256": "7309a7cfbb5910ad224002d2fe6af15b561e7fff5293b80448e8728d91d60add"
+      },
+      "annotations": {}
+    },
+    "build_edit_mask": {
+      "input": {
+        "bytes": 7290,
+        "sha256": "3e905ba80858cd54d0850aac2f85d3e96288343ef4987956635840c54351fd66"
+      },
+      "output": {
+        "bytes": 1536,
+        "sha256": "52e15bcde56a63ae233630db064c225e5933d149d850d6ab6efbdea96971c101"
+      },
+      "annotations": {}
+    },
+    "canvas_geometry": {
+      "input": {
+        "bytes": 1765,
+        "sha256": "aa643c09ad958e7f8de99620919fb8f570a4086f9823cc6221368cc1ef8ae7a8"
+      },
+      "output": {
+        "bytes": 1995,
+        "sha256": "dffef8a59b2002e22154d6c9b22ceb5e3de5de15f426429e81ebd6f3e04f912b"
+      },
+      "annotations": {}
+    },
+    "comfy_generate": {
+      "input": {
+        "bytes": 3292,
+        "sha256": "1b5013f2f7ed453ac77efbc0ecf4cb479f659bb3a78d0aa22c702cc3f8095cf2"
+      },
+      "output": {
+        "bytes": 7111,
+        "sha256": "e87a86a7dc0a225b057c44295f54cf71d084189bd664a7060d31a6a382a99526"
+      },
+      "annotations": {}
+    },
+    "discover_artifacts": {
+      "input": {
+        "bytes": 399,
+        "sha256": "04341d6c2f2400539ba75dc8631cec8dc5ccc14f2e49d5a3b856e0afa67f45e2"
+      },
+      "output": {
+        "bytes": 1390,
+        "sha256": "898d4f634ffd24ee31513c6c54d7a571bf3b9f86d0303c52b0591fc1addb754f"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    "discover_project_reviews": {
+      "input": {
+        "bytes": 550,
+        "sha256": "de4dbca0f8d036ddaca581425c04a2cf7b4d10b63814167396cdbd902f2532ce"
+      },
+      "output": {
+        "bytes": 699,
+        "sha256": "f56135fee164552969ece6d151e7e299fa2d3227fbe410a3b0f5fdf830cc0c66"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "export_job_results": {
+      "input": {
+        "bytes": 2483,
+        "sha256": "184e672f1ea68c23dd1ddce1525b95ea141116416a3c1f186ed418fad9adc020"
+      },
+      "output": {
+        "bytes": 1608,
+        "sha256": "9b113df3fc0753c35dded41d98e4418630e2398d9af211b521dad3fd65058c52"
+      },
+      "annotations": {}
+    },
+    "generate_variations": {
+      "input": {
+        "bytes": 1166,
+        "sha256": "b775857658b2d3772df45ec6b0a2262a5f1c67d6d590384987f3f0d3dbf2950c"
+      },
+      "output": {
+        "bytes": 7860,
+        "sha256": "a72904e9091c7fcfc7be956fbbdec86c4ee9a30ffbb5d96d52f0ae05fc1a8b80"
+      },
+      "annotations": {}
+    },
+    "get_context": {
+      "input": {
+        "bytes": 203,
+        "sha256": "55fcb8aa1315074dabd9ab12a35fe56a9dae038cfdb6b0fbd2946389d5903bca"
+      },
+      "output": {
+        "bytes": 9659,
+        "sha256": "5ac523cce5aaee408f5068309abef94ec33418b376a56113d73aefd96c0b57d9"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "get_project_owner_decision": {
+      "input": {
+        "bytes": 226,
+        "sha256": "dd61edae2a267183fbc62f6556e8e5ded18510bdbcbf5f0a68f266c4442a0c72"
+      },
+      "output": {
+        "bytes": 490,
+        "sha256": "30d938eb9740ccefc4324ea927d1d0192590de3f9a4c42cb80f5b9514325a11f"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "get_tool_guide": {
+      "input": {
+        "bytes": 268,
+        "sha256": "dc8f9618713916fd40b1f3aa49895f0498ead3486a2089d38729b74157879e0f"
+      },
+      "output": {
+        "bytes": 344,
+        "sha256": "bb868971cfabbce5ecf810e46d94b256b3cfd60823be0f7226e577986e02f6f9"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "govern_project": {
+      "input": {
+        "bytes": 8975,
+        "sha256": "63730a968fbdb55e80f6a8c6de884035c88870cf2e944c60c31e2a5a4822aa48"
+      },
+      "output": {
+        "bytes": 953,
+        "sha256": "1675b03a8f55bac2e24cb1e14e5799c3a09dd79afabdf85210fef70baaa60912"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "inspect_file": {
+      "input": {
+        "bytes": 769,
+        "sha256": "ed2c4f92b697f8fb81ca39b20cd68896a20602bd56a818c5671fc985c3cc726f"
+      },
+      "output": {
+        "bytes": 3501,
+        "sha256": "648453b8d6d48cd5823f6594daf7618fe358d83b9f50ca58bb17e810e2b99537"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "normalize_image_color": {
+      "input": {
+        "bytes": 704,
+        "sha256": "c8a68c35df9b993639412fcdce1d0d54ac0b1d6809562cd22e35e79398543670"
+      },
+      "output": {
+        "bytes": 3927,
+        "sha256": "1cf2e8de9bf6a393d9b9976d17a1b837900ef3d8769977a092081fd202fa61ea"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    "plan_publication_intent": {
+      "input": {
+        "bytes": 1427,
+        "sha256": "1c51c9ec6c0515df97f831cd4d5e993fdc3f01540f1ab3ecbfa5f8ae538740a1"
+      },
+      "output": {
+        "bytes": 241,
+        "sha256": "505a11a6d27b0589344cf40688aaa1a29a9f0c46b202732f8cc6540b4c987f2b"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "prepare_approval_set": {
+      "input": {
+        "bytes": 1646,
+        "sha256": "d6610b2331b8a28994ea35b57f6d8502903f9937b1e800aca036626eaa30473a"
+      },
+      "output": {
+        "bytes": 560,
+        "sha256": "088ffed7d0c263e70d4a93a515b8f53d823be8d66d10d52356bd70b35c8123dc"
+      },
+      "annotations": {}
+    },
+    "prepare_candidates": {
+      "input": {
+        "bytes": 1162,
+        "sha256": "f10d9c8303134bb10036624bdd3b43665a0bddbf22d5d416f55cd378f6ea527b"
+      },
+      "output": {
+        "bytes": 1335,
+        "sha256": "3acd5c7111db42dfc57a3be9c49b13ff5d387af5aa032655f5f5ed6d8e738efc"
+      },
+      "annotations": {}
+    },
+    "prepare_donor": {
+      "input": {
+        "bytes": 1843,
+        "sha256": "9c484ff696da8f9403c18c251729e25e354a4c054777746fa01a041f22f53ba2"
+      },
+      "output": {
+        "bytes": 3989,
+        "sha256": "68826c9a82a92b339b7f08cf6a8e2193e466e0591d73e28261365ff7ab47ad25"
+      },
+      "annotations": {}
+    },
+    "protected_edit": {
+      "input": {
+        "bytes": 5324,
+        "sha256": "75374e0873874534f6d604fc0215fe3ceda8282faccc844c0c8435b09f11d2cc"
+      },
+      "output": {
+        "bytes": 7159,
+        "sha256": "15a890555e81c9b4ae01a2b5cc5f9080a083d28a90d666606bb41a22e4fa977c"
+      },
+      "annotations": {}
+    },
+    "publish_approved_set": {
+      "input": {
+        "bytes": 2849,
+        "sha256": "db30f29cfc246864957e54300591f3c7d21f1fc9e9ea5d397ca03cceda9b5ffc"
+      },
+      "output": {
+        "bytes": 1669,
+        "sha256": "21b40efebd90da90fdc0963cef0401b2f4dd906d121aa404801c25156ccb9f1b"
+      },
+      "annotations": {}
+    },
+    "record_edit": {
+      "input": {
+        "bytes": 7349,
+        "sha256": "a3f90f864764c769e72de99c11e08735203f8e63e7bcd9233c5502d05eaaaa75"
+      },
+      "output": {
+        "bytes": 678,
+        "sha256": "b714fba572e044450c4dffc40ba2379d2bec659077fe635d13030de1035f2ffe"
+      },
+      "annotations": {}
+    },
+    "record_project_owner_decision": {
+      "input": {
+        "bytes": 2128,
+        "sha256": "81ef91a82ec1bd5a7956a9066af1fc9e73000ecfcd4a49ad554ad78a8914af4f"
+      },
+      "output": {
+        "bytes": 491,
+        "sha256": "72f5c57ee647963a46a3c00fd2c47189e32b41955fdc284837fb34c7f188aecb"
+      },
+      "annotations": {}
+    },
+    "regional_generation": {
+      "input": {
+        "bytes": 1984,
+        "sha256": "703a0a49f7d8dda80dcf51c51c49148d713a40e058f2479a54ec8b17911dc66b"
+      },
+      "output": {
+        "bytes": 1994,
+        "sha256": "f35e42644abe5dcdfd3a370c83bcc182736dcd8b40c71f7c9e5e78a81405ea36"
+      },
+      "annotations": {}
+    },
+    "resume_protected_workflow": {
+      "input": {
+        "bytes": 1904,
+        "sha256": "f393da6f967df4b2336ae9daf7033b1fd413f61e4b72b888c247f128c4a35158"
+      },
+      "output": {
+        "bytes": 921,
+        "sha256": "6b3e3b3ba86668924c9aebdfc5a96e48d9d6cf9bd844cf5cc0cda1ad7af7af0f"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "review_images": {
+      "input": {
+        "bytes": 3843,
+        "sha256": "06dcf7991ffd9d41ae11522dcf4ffe6b8f00b0865aff4e9a4258c0494416796b"
+      },
+      "output": {
+        "bytes": 10507,
+        "sha256": "c402c08a99c720c050dbff0654f47f3013e949f9ef73e44c771a97d0dd47a055"
+      },
+      "annotations": {}
+    },
+    "select_native_feature": {
+      "input": {
+        "bytes": 5700,
+        "sha256": "8cf13c250bfd831b14e69a2a7ffb52749ec52ae44e7b0e25c218fa4fd6150a35"
+      },
+      "output": {
+        "bytes": 7409,
+        "sha256": "44a485b7a0ac2dc18affceddf70662f0105db37fff3c972273593f33dc8c57bb"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    "stage_project_inputs": {
+      "input": {
+        "bytes": 712,
+        "sha256": "1e8b7b94f0e1e17ba85250177411325046683272212be270221283793dbfcede"
+      },
+      "output": {
+        "bytes": 624,
+        "sha256": "3687286a4e18c62729905f975c2d8edfc81d71989a715007a893728a101e97d3"
+      },
+      "annotations": {}
+    },
+    "validate_project": {
+      "input": {
+        "bytes": 1105,
+        "sha256": "02193a39fcf9d4b8561ed7968db853f57a1a7cb8cf781f5eeb79d1320d6200b8"
+      },
+      "output": {
+        "bytes": 2649,
+        "sha256": "156f13bc1addea89a03ee22a8912b1c2c0ee4ad8847f0d12cd3786e2b284f28b"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    }
+  }
+}

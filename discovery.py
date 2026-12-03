@@ -5,7 +5,9 @@ import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from pydantic import ConfigDict, Field, RootModel
 from typing_extensions import NotRequired, TypedDict
 
 from comfy_generation import (
@@ -13,8 +15,10 @@ from comfy_generation import (
 )
 from discovery_capabilities import describe_capabilities
 from discovery_policies import PublicPolicies, describe_policies, tool_schema_sha256
+from discovery_summaries import ToolSummary, summarize_tool
 import flux_image_recipes as flux_images
 from flux_text_to_image import describe_recipe
+from guide_ack import GUIDE_SELECTORS, GuideToken, guide_policy, issue_ack, read_guide
 from upscale_detail import WORKFLOW as UPSCALE_WORKFLOW, ModelPin, describe_recipe as describe_upscale
 from z_image_structure import WORKFLOW as STRUCTURE_WORKFLOW, describe_recipe as describe_structure_recipe
 from qwen_masked_graph import WORKFLOWS as NATIVE_INPAINT_WORKFLOWS, describe_recipe as describe_inpaint
@@ -150,6 +154,7 @@ class ContextResult(TypedDict):
     workflows: NotRequired[dict[str, Workflow]]
     tool_schema_sha256: NotRequired[str]
     policies: NotRequired[PublicPolicies]
+    guide_acknowledgment: NotRequired[dict[str, str]]
     guides: NotRequired[dict[str, Guide]]
     capabilities: NotRequired[dict[str, dict[str, object]]]
     job_retention: NotRequired[dict[str, object]]
@@ -159,10 +164,16 @@ class ContextResult(TypedDict):
     first_call: NotRequired[ToolCall]
 
 
+class DiscoveryResult(RootModel[ContextResult | ToolSummary]):
+    # Keep both response shapes as top-level objects on the wire.
+    model_config = ConfigDict(json_schema_extra={"type": "object"})
+
+
 class GuideResult(TypedDict):
     status: Literal["available", "unavailable"]
     tool_name: str
     markdown: str | None
+    guide_ack: NotRequired[str]
     message: str | None
 
 
@@ -199,12 +210,23 @@ def register_discovery(
     r03_validation: bool = False, lifecycle_validation: bool = False,
 ):
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
-    async def get_context(detail: Literal["full", "compact"] = "compact") -> ContextResult:
+    async def get_context(
+        detail: Literal["full", "compact", "summary"] = "compact",
+        tool_name: Annotated[str | None, Field(max_length=64)] = None,
+    ) -> DiscoveryResult:
         """Call first to discover the binding, path bases, tools, guides, and validation entry.
 
         Use detail="full" for exact grants, capabilities, policies, and limits.
+        Use detail="summary" with one exact registered tool_name for a short schema summary and guide call.
         """
+        if (detail == "summary") != (tool_name is not None):
+            raise ToolError('Supply one exact tool_name with detail="summary". Call get_context({}) for tool names.')
         inventory = await mcp.list_tools()
+        if detail == "summary":
+            tool = next((entry for entry in inventory if entry.name == tool_name), None)
+            if tool is None:
+                raise ToolError("Tool is unavailable on this binding. Call get_context({}) for registered tool names.")
+            return DiscoveryResult(summarize_tool(tool))
         tools = sorted(tool.name for tool in inventory)
         job_base = "job_root" if has_job_root else None
         project_base = "project_root" if config is not None else None
@@ -302,7 +324,7 @@ def register_discovery(
                 elif convention and (name in {"job_paths", "project_paths"} or name.split(".")[0] in tools):
                     if not name.endswith(".with_project_id") or name in operations:
                         compact_bases[name] = convention
-            return {
+            return DiscoveryResult({
                 "detail": "compact",
                 "server_version": server_version,
                 "contract_version": CONTRACT_VERSION,
@@ -328,7 +350,7 @@ def register_discovery(
                         "No validation bootstrap is configured. Ask the operator for its Streamable HTTP URL."
                     ),
                 },
-            }
+            })
         destinations = None if config is None else {
             "candidate_dirs": config.candidate_dirs,
             "qc_dirs": config.qc_dirs,
@@ -343,7 +365,7 @@ def register_discovery(
             destinations.update(bundle_destinations)
         solid_enabled = "solid_color" in enabled_workflows
         qwen_enabled = "qwen_reference" in enabled_workflows
-        return {
+        return DiscoveryResult({
             "server_version": server_version,
             "contract_version": CONTRACT_VERSION,
             "environment": environment,
@@ -411,6 +433,7 @@ def register_discovery(
             "tools": tools,
             "tool_schema_sha256": tool_schema_sha256(inventory),
             "policies": describe_policies(tools, config),
+            "guide_acknowledgment": {name: guide for name, guide in guide_policy(config).items() if name in tools},
             "guide_calls": guide_calls,
             "guides": {name: {"call": call} for name, call in guide_calls.items()},
             "validation": {
@@ -420,17 +443,21 @@ def register_discovery(
                 "url": validation_url,
                 "call": validation_call,
             },
-        }
+        })
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
-    def get_tool_guide(tool_name: str) -> Annotated[CallToolResult, GuideResult]:
-        """Read packaged Markdown using an exact selector from get_context."""
+    def get_tool_guide(
+        tool_name: str, acknowledgment_challenge: GuideToken | None = None,
+    ) -> Annotated[CallToolResult, GuideResult]:
+        """Read packaged Markdown. Pass a write blocker's challenge to obtain guide_ack."""
         markdown = None
         try:
             if tool_name in WORKFLOW_GUIDES:
                 markdown = read_packaged_file(REPO_ROOT, WORKFLOW_GUIDES[tool_name]).decode("utf-8")
             elif tool_name in PROJECT_OWNER_TOOLS:
                 markdown = read_packaged_file(GUIDE_DIRECTORY, "project_owner_decision.md").decode("utf-8")
+            elif tool_name in GUIDE_SELECTORS:
+                markdown = read_guide(tool_name)
             elif re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool_name) and (
                 (tool_name != "r02_validation" or r02_validation)
                 and (tool_name != "r03_validation" or r03_validation)
@@ -440,12 +467,18 @@ def register_discovery(
         except (OSError, ValueError):
             pass
         message = None if markdown is not None else "No packaged guide for that name. Get guide calls from get_context."
+        acknowledgment = None
+        if acknowledgment_challenge is not None:
+            acknowledgment = issue_ack(config, tool_name, acknowledgment_challenge, markdown)
+            if markdown is not None and acknowledgment is None:
+                message = "Acknowledgment challenge is invalid or expired. Retry the exact reviewed write for a new one."
         return CallToolResult(
             content=[TextContent(type="text", text=markdown if markdown is not None else message)],
             structured_content={
                 "status": "available" if markdown is not None else "unavailable",
                 "tool_name": tool_name,
                 "markdown": markdown,
+                **({"guide_ack": acknowledgment} if acknowledgment else {}),
                 "message": message,
             },
         )

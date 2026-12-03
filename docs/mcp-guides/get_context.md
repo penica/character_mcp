@@ -26,6 +26,18 @@ Send `first_call` on the same connection. It opens the lifecycle runbook on a li
 
 In both response modes, send `guide_calls[selector]` on this connection. The `character-protected-edit` entry opens the workflow. The `character-protected-edit/references/protected-edit.md` entry opens its protected-edit reference. Disposable endpoints also advertise guides for their configured validation mode.
 
+## Scoped tool summary
+
+After identifying a callable tool, request its summary by exact registered name.
+
+```json
+{"name":"get_context","arguments":{"detail":"summary","tool_name":"publish_approved_set"}}
+```
+
+The response covers one tool from this binding. Each argument shows its top-level name, whether the schema lists it as required, and its simple JSON type when available. `schema_choices` shows small string enums declared by the schema. For a tagged union with verifiable branches, `discriminator` identifies the nested selector that takes those values. Conditional requirements, nested fields, and effective grants come from the full contract and workflow. For an unresolved or complex type, the summary shows `see_contract`. If the argument list reaches its bounds, `arguments_omitted` is true.
+
+Send `guide_call` for the packaged guide, and use the registered `tools/list` schema for the full input contract. Use full context to check the binding's grants. Summary lookup requires one exact name from `tools` and returns an error for an unavailable tool.
+
 ## Disposable validation routing
 
 If `validation.available` is true, add a **separate Streamable HTTP MCP connection** using `validation.connection.url`. Initialize that connection with the MCP `initialize` request and `notifications/initialized`, then send `validation.call` on it as the `tools/call` parameters:

@@ -7,6 +7,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 ### Added
 
 - Allow exact manifest-backed registry destinations for the first regional v1.2 release. Publication binds the computed IDs and configured row metadata to the pinned owner decision. [Issue #115](https://github.com/penica/character_mcp/issues/115)
+- Add an opt-in, schema-derived summary for one registered tool through `get_context`. [Issue #110](https://github.com/penica/character_mcp/issues/110)
 
 - Add an optional local post-merge housekeeping report for primary-main fast-forwards. [Issue #112](https://github.com/penica/character_mcp/issues/112) · [Host installation](docs/local-housekeeping.md)
 - Let operators opt into all qualified generation workflows on disposable validation runs, including an exact Real-ESRGAN model path. [Issue #87](https://github.com/penica/character_mcp/issues/87)
