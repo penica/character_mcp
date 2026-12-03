@@ -60,4 +60,10 @@ The [tool guide](../mcp-guides/protected_edit.md#bidirectional-feature-coverage)
 
 `get_context` reads the configured binding and tool inventory. `get_tool_guide` reads bounded packaged Markdown. Both advertise `readOnlyHint: true` through MCP, and the guide selector and protected-edit confirmation checks still apply.
 
-The reported isolated Codex test loaded the workflow when its test client explicitly trusted those two calls. Default noninteractive approval policy can reject them. The hints describe tool behavior and client policy still determines approval. Fresh authenticated Codex workflow acceptance, including rendered preview and the owner-approval pause, remains tracked in [issue #29](https://github.com/penica/character_mcp/issues/29).
+A fresh authenticated Codex CLI session followed the server-hosted workflow
+through a native PNG preview and paused for explicit owner approval.
+The default noninteractive policy accepted the discovery calls and rejected
+the fixture manifest call. The disposable acceptance run allowed the fixture
+calls through a server-specific client setting. See the
+[MCP-only Codex acceptance runbook](../mcp-guides/codex-discovery-validation.md)
+for the isolated configuration and observed evidence.

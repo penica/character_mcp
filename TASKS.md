@@ -18,8 +18,11 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Implemented initialize instructions and exact calls under `guides` and `guide_calls`. Use `character-protected-edit` for the canonical workflow and `character-protected-edit/references/<name>.md` for its allowlisted references. The existing guide tool serves one bounded packaged file per call.
   - Verified real Streamable HTTP on released MCP SDK 2.3.0 and upstream pin `77001c96f9507be0f4d009b83210a384a5e08bda`. Both runs passed 151 tests with one SDK-specific skip, including exact canonical Markdown and rejection of unknown and traversal selectors. A separate TCP comparison against `d5a0c9e` matched all input and output schemas for the two default and 15 fully configured tools on both SDKs. The pin also preserved those 15 schemas with `--serve-skills`. Ruff and Git whitespace checks passed.
   - Finishing notes: The coordinator verified MCP-only guide discovery on public HTTPS validation build `a5faabc` with a fresh authenticated Codex CLI 0.173.0 session. With user configuration ignored, only the validation endpoint configured, and no per-tool approval overrides, Codex called `get_context` and fetched the canonical workflow with `get_tool_guide`. GitHub issue #28 is closed as completed. Broader preview and owner-approval acceptance remains tracked in issue #29.
-- `[]` P1: Verify fresh Codex discovery with only the MCP connection. [Issue #29](https://github.com/penica/character_mcp/issues/29)
+- `[x]` P1: Verify fresh Codex discovery with only the MCP connection. [Issue #29](https://github.com/penica/character_mcp/issues/29)
   - Start after the guidance change is available on an isolated validation endpoint. With a fresh authenticated Codex session, no Character MCP plugin or installed skill, and a plain-language protected edit request, verify context discovery, guide loading, fixture tool handoffs, rendered preview, and pause for explicit owner approval. Record client version and observed call sequence. Add a repeatable harness or runbook where useful; write harness code only for gaps in existing tests.
+  - Observed that the default noninteractive client called context and guide tools but rejected the fixture manifest request. Retested with a tool approval override scoped to the disposable server and disabled project instructions after detecting inherited repository guidance in a preliminary run.
+  - Finishing notes: Fresh authenticated Codex CLI 0.173.0 discovered the guides and resolved fixture inputs over synthetic HTTPS. The native PNGs matched their pins, the proposal matched the fixture oracle, and the turn ended at the exact review ID awaiting explicit owner approval. Ruff and the 209-test suite passed with one skip. [Runbook and redacted evidence](docs/mcp-guides/codex-discovery-validation.md#observed-acceptance-for-issue-29)
+  - Lesson learned: Verify the native image blocks and the final approval pause separately from Codex's tool permission settings.
 - `[]` P2: Package the production Codex plugin for Git-backed distribution. [Issue #30](https://github.com/penica/character_mcp/issues/30)
   - Start after the MCP-only acceptance test passes. Publish a Git-backed marketplace entry for the existing plugin and package the canonical skill with the authenticated production HTTPS connection. Preserve local development support, keep credentials outside the package, and document install, upgrade, and invocation. Verify clean installation, authentication, get_context, skill invocation, and update in a fresh Codex profile.
 - `[]` P3: Evaluate an interactive Character MCP owner-review app. [Issue #31](https://github.com/penica/character_mcp/issues/31)
@@ -228,17 +231,32 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 [Issue #53](https://github.com/penica/character_mcp/issues/53) · [Evidence and implementation gates](docs/handoffs/daisy-back-r03-tooling.md).
 
-- `[]` P0 Recoverable previews. See gate 1 in the linked plan.
-- `[]` P0 Full-image tiled analysis. See gate 2 in the linked plan.
-- `[]` P1 Compact editable masks. See gate 3 in the linked plan.
+- `[x]` P0 Recoverable previews. See gate 1 in the linked plan.
+  - Extended `protected_edit` and `protected_receipts` with a job-scoped request reservation, per-request lock, and atomic review and PNG seal. Recovery reopens the existing receipt and exposes exact `inspect_file` calls.
+  - Finishing notes: Disposable fixture checks covered TCP disconnect after seal, fresh-session recovery, interruption before seal, concurrent requests, changed inputs, metadata and selected delivery, compact fallback, base64 budgeting, legacy receipts, and explicit approval. The existing CI discovery command includes the new regression suite.
+  - Lesson learned: Persist the review and its artifact pins before building the MCP response so a client can recover the same review through a fresh session. Integrated real-size HTTPS acceptance stays in gate 8.
+- `[x]` P0 Full-image tiled analysis. See gate 2 in the linked plan.
+  - Extend the existing MCP call with an optional full-image default, bounded tiles, complete coverage evidence, and optional sealed JSON. Preserve native statistics and row-major findings across tile edges.
+  - The independent 1024 × 1536 loopback fixture checks the 1,572,864-pixel partition, masked selections, global metrics, cross-seam components and read-back pins. The existing suite also checks a clipped, offset box above the former region limit.
+  - Finishing notes: Ruff, Git whitespace checks and loopback tool discovery passed. Python 3.11 and 3.14 each ran 210 tests with one optional Skills SDK skip. A separate comparison against the previous analyzer matched the metrics and bitmap in all six native modes. The shared mismatch bitmap preserves four-way connectivity and row-major component order across tiles. Integrated HTTPS acceptance remains under gate 8.
+- `[x]` P1 Compact editable masks. See gate 3 in the linked plan.
+  - Add an opt-in definition format with directional opacity, curved tapered strokes, feature feathering, pinned imports and stable component revisions. Verify exact synthetic neck and taper output, measure recipe reduction, and preserve legacy rendering and hard exclusions.
+  - The 16×14 fixture oracles matched every pixel. The neck used two compact features for 95 legacy marks including the hard exclusion, and the taper used one compact feature for 12 legacy strokes. See the [compact mask contract and recipes](docs/mcp-guides/build_edit_mask.md#compact-editable-masks).
+  - Finishing notes: Python 3.11 ran 215 tests with one SDK-specific skip. Ruff and both Git whitespace checks passed. Local Streamable HTTP verified tool discovery, the guide recipe and a named taper revision with zero opacity outside permission. Apply hard exclusions before feature feathering so the cut boundary participates in the distance calculation.
 - `[]` P1 Strand and opacity diagnostics. See gate 4 in the linked plan.
 - `[x]` P1 Portable evidence recovery. See gate 5 in the linked plan.
   - Extended records with compact pinned bundle references and exported exact project-relative dependency mappings in portable v2 indexes. Historical v1 indexes retain member verification.
   - Finishing notes: Verified 64 synthetic outputs, receipt and predecessor mapping, project-only readback in a fresh MCP session, immutable record versions, changed and absent files, identical retries, and Markdown opt-in. Loopback discovery confirmed the existing tool inventory and the additive schemas. Keep the plan's index pin for recovery after an interrupted export.
   - The [proposed Daisy configuration](docs/handoffs/daisy-back-r03-portable-evidence.md) awaits operator review. Integrated HTTPS acceptance is tracked in gate 8.
-- `[]` P1 Scoped governance. See gate 6 in the linked plan.
+- `[x]` P1 Scoped governance. See gate 6 in the linked plan.
+  - Scope: exact per-operation project grants for candidate and QC registration, development status, decision entries, and known-limitations updates to explicitly granted non-approved registry rows.
+  - Acceptance: read-only plans pin existing targets and evidence. Writes verify the reviewed bytes under the project lock and recover through durable receipts. Disposable tests cover stale pins, duplicates, interruption, path escapes, and preservation of approval, historical and unrelated files.
+  - Added `govern_project`, exact operator grants in the bound configuration, and a [disposable fixture and guide](docs/mcp-guides/govern_project.md). Working status and technical QC carry no approval authority.
+  - Finishing notes: Nine governance tests passed on Python 3.11. Loopback MCP verified default and opt-in tool lists, all five operations, and receipt readback after restart. Fault injection verified recovery before installation, after installation, and after receipt creation. Keep one writable binding per target and keep its job journal available for retry. The integrated HTTPS run remains gate 8.
 - `[]` P1 Workflow resumption. See gate 7 in the linked plan.
-- `[]` P1 Real-size HTTPS acceptance. See gate 8 in the linked plan.
+- `[o]` P1 Real-size HTTPS acceptance. See gate 8 in the linked plan.
+  - Added an opt-in disposable r03 fixture with native oracle, controlled omissions, and pinned staging and evidence inputs.
+  - The [r03 runbook and measurement matrix](docs/mcp-guides/r03_validation.md) record the local smoke checks. Integrated developer and HTTPS verification await gates 1–7.
 
 ## Task Log
 

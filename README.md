@@ -32,11 +32,11 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | `stage_project_inputs` | Bound project and job IDs, ordered pinned project paths or mapped Asset MCP IDs. | A sealed job packet and verified job-relative input references. |
 | `record_edit` | Bound IDs, record version, and structured provenance with pinned evidence. | Reviewed write arguments or an immutable job record with a file pin. |
 | `export_job_results` | Bound IDs, job-relative outputs, and exact project-relative destinations. | A pinned export plan or verified batch receipt with an optional inline PNG preview. |
-| `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. For refinements, include a pinned prior definition. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
+| [`build_edit_mask`](docs/mcp-guides/build_edit_mask.md) | Source PNG and editable marks or compact components, with optional exclusions and opacity. For refinements, include a pinned prior definition. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
 | [`prepare_donor`](docs/mcp-guides/prepare_donor.md) | Pinned aligned donor, native feature and permission masks, and optional restoration source. | Prepared RGBA donor, restoration diagnostics, and protected preview arguments. |
-| [`protected_edit`](docs/mcp-guides/protected_edit.md) | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. Optional pinned review and apply receipts support durable retries. |
+| [`protected_edit`](docs/mcp-guides/protected_edit.md) | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. Project-bound request IDs recover sealed previews with bounded image delivery. Pinned review and apply receipts support durable retries. |
 | `align_reference` | Source, target canvas dimensions, and either a crop placement or corresponding landmarks. | Aligned transparent PNG path, transform, residuals, hashes, and placement geometry when used. |
-| [`analyze_image_region`](docs/mcp-guides/analyze_image_region.md) | Pinned job PNG, native box, optional aligned comparison and binary mask. | Native statistics, bounded differences and components, and an optional pinned mismatch PNG. |
+| [`analyze_image_region`](docs/mcp-guides/analyze_image_region.md) | Pinned job PNG, optional native box, aligned comparison and binary mask. | Exact native statistics, tiled coverage, global differences and components, and optional pinned JSON and mismatch PNG evidence. |
 | `review_images` | Base and result, with optional crop boxes, mask, ordered panels, or named pixel checks. | Comparison and diagnostic images, artifact pins, and JSON evidence. |
 | `comfy_generate` | A submission UUID and settings for the selected workflow. | A job record and status, with the executed graph and raw output hash when the job completes. |
 | `artifact_source_packet` | Pinned originals, piece IDs, and observations. | Source inventory, native crops, a contact sheet, and provenance. |
@@ -141,6 +141,10 @@ With a project binding, use `record_edit` to plan and write immutable JSON versi
 
 With an operator-configured `evidence_bundles` policy, `export_job_results` can group QC files, copy the exact record, generate a controlled Markdown summary, index member hashes, and return up to four named PNG previews. [Bundle configuration, readback and retry calls](docs/mcp-guides/export_job_results.md#indexed-evidence-bundles)
 
+### Record scoped project governance
+
+An operator binding can opt in to `govern_project` with exact targets, working evidence paths, and registry row grants. Use a read-only plan to review candidate or QC registration, development status, decision entries, or working registry limitations before applying the pinned change. [Operator grants, disposable fixture, and recovery](docs/mcp-guides/govern_project.md)
+
 ### Plan and write artifact packets
 
 Give each call a portable `task_id` of 1–64 characters, such as `rear-check`. Each pinned file reference is an object with `path` (relative to the job root) and `sha256` (64 lowercase hex characters from hashing the file bytes). Use `schema_version: "1.0"` and `execution: "plan"` or omit both to use those defaults. Review `blockers`, `metrics`, and `artifacts` from the read-only plan. To publish a successful plan, repeat the same inputs with `execution: "write"` and set `expected_plan_sha256` to the returned `plan_sha256`.
@@ -226,6 +230,8 @@ codex
 Use `$character-protected-edit` and check `/mcp` in the session. Restart Codex after installing the plugin or changing MCP configuration. For a slow endpoint, add `startup_timeout_sec = 30` to `[mcp_servers.character-mcp]` in the isolated `$CODEX_HOME/config.toml`. [Codex MCP configuration](https://developers.openai.com/codex/mcp)
 
 For plugin distribution, the [Codex manifest](.codex-plugin/plugin.json) points to the canonical `skills/` directory and the shared URL-only `.mcp.json`. A local marketplace can install this plugin with `codex plugin add character-mcp@<marketplace>`. Invoke the installed plugin skill as `$character-mcp:character-protected-edit`. Use one configuration path per session. [Codex plugin packaging](https://developers.openai.com/plugins/build/plugins)
+
+To verify discovery with just the MCP connection and a disposable synthetic job, use the [MCP-only Codex acceptance runbook](docs/mcp-guides/codex-discovery-validation.md).
 
 ### Pi 1.7.0
 

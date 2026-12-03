@@ -124,6 +124,181 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         self.assertIn("call get_context first", info.instructions)
                         yield session
 
+    async def test_full_image_region_analysis_against_independent_oracle(self):
+        size = (1024, 1536)
+        area = 1_572_864
+        background = (11, 22, 33, 0)
+        changed = (11, 22, 44, 0)
+        close = (13, 22, 33, 0)
+        # The main component crosses both 256-pixel seams. The diagonal point
+        # touches its lower right corner and must form a separate component.
+        main = {(x, y) for x in range(510, 514) for y in range(510, 514)}
+        diagonal = {(514, 514)}
+        strip = {(x, 900) for x in range(766, 771)}
+        isolated = {(900, 12), (10, 13), (1023, 1535)}
+        strong = main | diagonal | strip | isolated
+        small = {(100, 100), (800, 1400)}
+        excluded = {(768, 900)}
+        masked_tile = (0, 0, 256, 256)
+
+        def selected(point):
+            x, y = point
+            return point not in excluded and (x >= 256 or y >= 256)
+
+        def bounds(points):
+            if points:
+                xs, ys = zip(*points)
+                return [min(xs), min(ys), max(xs) + 1, max(ys) + 1]
+            return None
+
+        def component(points):
+            return {"count": len(points), "bbox": bounds(points)}
+
+        def native_digest(image):
+            header = b"character-mcp-pixels-v1\0" + image.mode.encode("ascii") + b"\0"
+            return sha256(header + pack(">II", *image.size) + image.tobytes()).hexdigest()
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = Image.new("RGBA", size, background)
+            comparison = base.copy()
+            mask = Image.new("L", size, 255)
+            mask.paste(0, masked_tile)
+            for point in excluded:
+                mask.putpixel(point, 0)
+            for point in strong:
+                comparison.putpixel(point, changed)
+            for point in small:
+                comparison.putpixel(point, close)
+            refs = {}
+            images = {"source": base, "comparison": comparison, "mask": mask}
+            for role, image in images.items():
+                path = root / f"{role}.png"
+                image.save(path)
+                refs[role] = {"path": path.name, "sha256": sha256(path.read_bytes()).hexdigest()}
+
+            for masked in (False, True):
+                with self.subTest(masked=masked):
+                    matches = {point for point in strong if not masked or selected(point)}
+                    near = {point for point in small if not masked or selected(point)}
+                    selected_count = area - (256 * 256 + len(excluded) if masked else 0)
+                    args = {
+                        "source": refs["source"], "comparison": refs["comparison"],
+                        "tolerance": 2, "component_limit": 6 if masked else 4, "sample_limit": 5,
+                        "diagnostic": masked, "save_report": masked,
+                    }
+                    if masked:
+                        args["mask"] = refs["mask"]
+                    async with self.session("--edit-root", directory) as session:
+                        result = await session.call_tool("analyze_image_region", args)
+                        self.assertFalse(result.is_error, result)
+                        data = result.structured_content
+                        if masked:
+                            retry = await session.call_tool("analyze_image_region", args)
+                            self.assertFalse(retry.is_error, retry)
+                            self.assertEqual(retry.structured_content, data)
+                    self.assertEqual(data["box"], [0, 0, *size])
+                    self.assertEqual(data["covered_pixels"], area)
+                    self.assertEqual(data["analyzed_pixels"], selected_count)
+                    for role in images if masked else ("source", "comparison"):
+                        self.assertEqual(data[role], {
+                            **refs[role], "pixel_sha256": native_digest(images[role]),
+                            "pixel_digest_version": "character-mcp-pixels-v1",
+                            "mode": images[role].mode, "width": size[0], "height": size[1],
+                        })
+                    self.assertEqual(data["source_stats"]["dominant_colors"], [
+                        {"value": list(background), "count": selected_count},
+                    ])
+                    self.assertEqual(data["comparison_stats"]["dominant_colors"], [
+                        {"value": list(background), "count": selected_count - len(matches) - len(near)},
+                        {"value": list(changed), "count": len(matches)},
+                        {"value": list(close), "count": len(near)},
+                    ])
+                    self.assertEqual(data["comparison_stats"]["channels"], {
+                        "R": {"min": 11, "max": 13, "mean": (11 * selected_count + 2 * len(near)) / selected_count},
+                        "G": {"min": 22, "max": 22, "mean": 22},
+                        "B": {"min": 33, "max": 44, "mean": (33 * selected_count + 11 * len(matches)) / selected_count},
+                        "A": {"min": 0, "max": 0, "mean": 0},
+                    })
+                    self.assertEqual(data["source_stats"]["alpha"], {"min": 0, "max": 0, "mean": 0})
+                    def samples(points):
+                        ordered = sorted(points, key=lambda point: (point[1], point[0]))
+                        return [
+                            {"x": x, "y": y, "source": list(background),
+                             "comparison": list(changed), "max_delta": 11}
+                            for x, y in ordered[:5]
+                        ]
+
+                    self.assertEqual(data["difference"], {
+                        "exact_mismatch_count": len(matches) + len(near),
+                        "within_tolerance_count": selected_count - len(matches),
+                        "mismatch_count": len(matches), "max_delta": 11, "bbox": bounds(matches),
+                        "samples": samples(matches),
+                    })
+                    first_components = [{(900, 12)}]
+                    if not masked:
+                        first_components.append({(10, 13)})
+                    first_components.extend([main, diagonal])
+                    if masked:
+                        first_components.extend([{(766, 900), (767, 900)}, {(769, 900), (770, 900)}])
+                        first_components.append({(1023, 1535)})
+                    self.assertEqual(data["components"], {
+                        "connectivity": 4, "items": [component(points) for points in first_components],
+                        "truncated": not masked,
+                    })
+
+                    coverage = Image.new("L", size)
+                    self.assertGreater(len(data["tiles"]), 1)
+                    origins = [(tile["box"][1], tile["box"][0]) for tile in data["tiles"]]
+                    self.assertEqual(origins, sorted(origins))
+                    for tile in data["tiles"]:
+                        left, top, right, bottom = box = tile["box"]
+                        self.assertTrue(0 <= left < right <= size[0] and 0 <= top < bottom <= size[1])
+                        self.assertIsNone(coverage.crop(box).getbbox(), box)
+                        coverage.paste(255, box)
+                        covered = (right - left) * (bottom - top)
+                        self.assertLessEqual(covered, 65_536)
+                        self.assertEqual(tile["covered_pixels"], covered)
+                        tile_count = mask.crop(box).histogram()[255] if masked else covered
+                        self.assertEqual(tile["analyzed_pixels"], tile_count)
+
+                        def inside(point):
+                            x, y = point
+                            return left <= x < right and top <= y < bottom
+
+                        local_matches = set(filter(inside, matches))
+                        local_near = set(filter(inside, near))
+                        local_max = 11 if local_matches else 2 if local_near else 0 if tile_count else None
+                        self.assertEqual(tile["difference"], {
+                            "mismatch_count": len(local_matches),
+                            "exact_mismatch_count": len(local_matches) + len(local_near),
+                            "within_tolerance_count": tile_count - len(local_matches),
+                            "max_delta": local_max,
+                            "bbox": bounds(local_matches),
+                            "samples": samples(local_matches),
+                        })
+                    self.assertEqual(coverage.histogram()[255], area)
+
+                    if masked:
+                        report_pin = data["report"]
+                        raw_report = (root / report_pin["path"]).read_bytes()
+                        self.assertEqual(sha256(raw_report).hexdigest(), report_pin["sha256"])
+                        self.assertEqual(json.loads(raw_report), {key: value for key, value in data.items() if key != "report"})
+                        diagnostic = data["diagnostic"]
+                        raw_png = (root / diagnostic["path"]).read_bytes()
+                        self.assertEqual(sha256(raw_png).hexdigest(), diagnostic["sha256"])
+                        expected = Image.new("L", size)
+                        for point in matches:
+                            expected.putpixel(point, 255)
+                        with Image.open(BytesIO(raw_png)) as actual:
+                            self.assertEqual((actual.size, actual.mode), (size, "L"))
+                            self.assertEqual(actual.tobytes(), expected.tobytes())
+                        self.assertEqual(diagnostic["pixel_sha256"], native_digest(expected))
+                    else:
+                        self.assertNotIn("report", data)
+                        self.assertNotIn("diagnostic", data)
+                        self.assertFalse((root / "artifact-packets").exists())
+
     async def test_coordinate_schemas_publish_numeric_items_and_enforce_exact_sizes(self):
         with TemporaryDirectory() as directory:
             workspace = Path(directory)
@@ -295,7 +470,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     scattered.putpixel((x, y), 255)
             many = save("many.png", scattered)
             invalid_mask = save("invalid.png", Image.new("L", (4, 2), 127))
-            oversize = save("oversize.png", Image.new("L", (1025, 1024)))
+            wide = save("wide.png", Image.new("L", (1026, 1026)))
             oversized_decode = save("oversized-decode.png", Image.new("L", (2049, 2048)))
             (root / "alias.png").symlink_to(root / "gray.png")
 
@@ -310,6 +485,12 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(large["source_stats"]["dominant_colors"], [{"value": [5, 6, 7], "count": 1024 ** 2}])
                 self.assertEqual(large["difference"]["bbox"], [1023, 1023, 1024, 1024])
                 self.assertEqual(large["difference"]["max_delta"], 23)
+                clipped = await call(source=wide, box=[1, 1, 1026, 1025])
+                self.assertEqual(clipped["covered_pixels"], 1025 * 1024)
+                self.assertEqual(sum(tile["covered_pixels"] for tile in clipped["tiles"]), 1025 * 1024)
+                self.assertEqual(clipped["tiles"][-1], {
+                    "box": [1025, 769, 1026, 1025], "covered_pixels": 256, "analyzed_pixels": 256,
+                })
                 gray_args = {"source": gray, "comparison": gray_changed, "box": [0, 0, 4, 2]}
                 gray_report = await call(**gray_args)
                 self.assertEqual(gray_report["difference"]["max_delta"], 65035)
@@ -330,7 +511,6 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     {"source": {**gray, "path": "alias.png"}}, {"source": {**gray, "path": "../gray.png"}},
                     {"mask": invalid_mask}, {"mask": empty}, {"comparison": rgb_ref},
                     {"comparison": None}, {"component_limit": 257}, {"tolerance": -1},
-                    {"source": oversize, "comparison": None, "box": [0, 0, 1025, 1024], "diagnostic": False},
                     {"source": oversized_decode, "comparison": None, "diagnostic": False},
                 ):
                     with self.subTest(invalid=invalid):
@@ -2773,7 +2953,14 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 tools = {tool.name: tool for tool in (await session.list_tools()).tools}
                 self.assertEqual(set(tools), ROOT_TOOLS | BOUND_TOOLS)
                 schema = tools["protected_edit"].input_schema
-                self.assertEqual(set(schema["required"]), {"stage", "base_path", "mask_path"})
+                self.assertEqual(set(schema["required"]), {"stage"})
+                for stage in ("preview", "apply"):
+                    for path in ("base_path", "mask_path"):
+                        incomplete = {"stage": stage, "base_path": "base.png", "mask_path": "mask.png"}
+                        del incomplete[path]
+                        error = await session.call_tool("protected_edit", incomplete)
+                        self.assertTrue(error.is_error)
+                        self.assertIn("Supply base_path and mask_path", error.content[0].text)
                 self.assertFalse(schema["properties"]["include_proposed"]["default"])
                 args = dict(stage="preview", base_path="base.png", mask_path="mask.png",
                             donor_path="donor.png", exclusions_path="exclusions.png",

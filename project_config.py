@@ -6,13 +6,14 @@ import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _DIRECTORY, _parts, _read_file, _validate_sha256
 from artifact_source import _check_evidence_text
+from project_governance import GovernancePolicy, validate_governance
 
 CONFIG_LIMIT = 1024 * 1024
 PORTABLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -49,6 +50,12 @@ class EvidenceBundles(BaseModel):
     automatic: StrictBool | None = None
 
 
+class ProtectedPreviewPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_response_bytes: Annotated[int, Field(strict=True, ge=4096, le=8 * 1024 * 1024)] = 2 * 1024 * 1024
+    max_image_blocks: Annotated[int, Field(strict=True, ge=0, le=32)] = 8
+
 class ConfigFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -64,6 +71,8 @@ class ConfigFields(BaseModel):
     publication_version_token: Literal["legacy", "dotted", "undotted"] = "legacy"
     external_release_derivatives: dict[str, dict[str, str]] = Field(default_factory=dict)
     evidence_bundles: EvidenceBundles | None = None
+    governance: GovernancePolicy | None = None
+    protected_preview: ProtectedPreviewPolicy = Field(default_factory=ProtectedPreviewPolicy)
 
 
 @dataclass(frozen=True)
@@ -95,6 +104,8 @@ class ProjectConfig:
     publication_version_token: str = "legacy"
     external_release_derivatives: dict[str, dict[str, str]] = field(default_factory=dict)
     evidence_bundles: EvidenceBundles | None = None
+    governance: GovernancePolicy | None = None
+    protected_preview: ProtectedPreviewPolicy = field(default_factory=ProtectedPreviewPolicy)
 
 
 def _directory_identity(fd):
@@ -243,7 +254,7 @@ def load_project_config(config_path, edit_root):
             _validate_sha256(asset.sha256)
             for metadata in (asset.authority, asset.authority_scope, asset.authority_status):
                 _check_evidence_text(metadata)
-        return ProjectConfig(
+        config = ProjectConfig(
             project_id=fields.project_id,
             job_id=fields.job_id,
             project_root=project_root,
@@ -257,6 +268,10 @@ def load_project_config(config_path, edit_root):
             publication_version_token=fields.publication_version_token,
             external_release_derivatives=fields.external_release_derivatives,
             evidence_bundles=bundles,
+            governance=fields.governance,
+            protected_preview=fields.protected_preview,
         )
+        validate_governance(config)
+        return config
     except (OSError, UnicodeError) as exc:
         raise ValueError("Choose readable operator directories without aliases or symlinks.") from exc

@@ -24,3 +24,14 @@ Pass `mask_path` to [protected edit](protected-edit.md). When returned, also pas
 Pass the earlier `definition_ref` as `prior_definition`, or use the earlier `evidence_path` and `evidence_sha256` as its `path` and `sha256`. Keep the same source bytes. Supplied geometry groups replace their inherited groups. The `refinement` settings support add and subtract marks, morphology, and inward feathering. Exclusions win after all geometry operations. Explicit opacity marks override feather weights where painted, and the final opacity remains zero outside effective permission. Pass the returned `opacity_path` once to protected edit.
 
 Open `difference_path` with its `difference_sha256` to inspect native changes in permission, opacity and exclusions. Retain the new `definition_ref` for later revisions. Call `get_tool_guide` with `{"tool_name":"build_edit_mask"}` for the full input contract, precedence and example.
+
+## Use compact features
+
+Set `recipe_version` to 3 and supply `compact_recipe.features` to use
+directional opacity stops, quadratic strokes with variable width, per-feature
+feathering or a pinned binary mask. Give each feature a stable ID and choose
+its editable or hard exclusion role. Reopen the returned version 3
+`definition_ref` with the same source and version, then pass
+`compact_revisions` to replace or remove a named feature. Use
+`get_tool_guide` with `{"tool_name":"build_edit_mask"}` for runnable compact
+recipes and compositing precedence.
