@@ -20,3 +20,30 @@ Reuse the current tab for up to four worker panes in the right column. For a lar
 Use Semantic Versioning, starting with `0.1.0` for the first release. During `0.x`, use patch releases for compatible fixes and minor releases for features or breaking changes. Call out breaking changes and migration steps. Once the API is stable at `1.0.0`, use major releases for breaking changes, minor releases for compatible features, and patch releases for compatible fixes.
 
 For a release, move the relevant `Unreleased` entries to a dated version section through a pull request. Verify the merged revision, create an annotated `vMAJOR.MINOR.PATCH` tag on that commit, and publish GitHub release notes from the corresponding changelog section. Link issues and PRs where useful. Use a new version for follow-up fixes.
+
+## Disposable lifecycle acceptance
+
+The **Disposable Lifecycle Acceptance** workflow runs for pull requests to
+`main` when root Python or dependency files, tests and fixtures, skills, MCP
+guides, acceptance handoffs, the README, contributing guide, task record, or
+the workflow and its entry point change.
+It checks out the event SHA, which is the PR test merge commit for a pull request.
+The workflow uses a GitHub-hosted runner and a synthetic project in temporary
+directories on a loopback Streamable HTTP server. Any approval exercised by the
+test is limited to that disposable project.
+
+Once the workflow is on the default branch, open **Actions → Disposable
+Lifecycle Acceptance → Run workflow** and select a branch or tag for a manual
+dispatch. To repeat the same event SHA, use **Re-run jobs** on the original run.
+
+Open the run's **Summary** for the outcome, event SHA, PR head SHA (if applicable),
+and attempt number. Download the `lifecycle-acceptance-<sha>-<attempt>` artifact
+from **Artifacts** for `summary.md` and the available `install.log` and
+`acceptance.log`. The latter records the actual checkout SHA before the test
+starts. Failed tests fail the job and retain their logs. If setup prevents the
+test from starting, the summary reports **NOT RUN** and the job log shows the
+setup error.
+
+To run the same fixture locally, activate the development environment and run
+`bash scripts/run-disposable-lifecycle-acceptance.sh` from the repository root.
+Extend that entry point with the fresh-client fixture once it is accepted.
