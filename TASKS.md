@@ -321,6 +321,14 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Added the separate workflow and a local entry point for the existing decision-backed Streamable HTTP lifecycle fixture. The [contributing guide](CONTRIBUTING.md#disposable-lifecycle-acceptance) describes triggers, reruns, and artifact retrieval.
   - Local execution passed. Running the workflow shell steps locally also verified PASS, FAIL with a forced assertion in a temporary fixture copy, and NOT RUN with a skipped test step. Finishing notes: PR #78 ran the new workflow successfully and uploaded the acceptance artifact. The HP Z4 Git hook automatically ran the same two tests from merged main `5a04e27` and recorded PASS. The separate required CI check remains intact.
 
+## Daisy production lifecycle readiness
+
+[Issue #80](https://github.com/penica/character_mcp/issues/80) · [Readiness and verification plan](docs/handoffs/daisy-production-lifecycle-readiness.md).
+
+- `[o]` Enable scoped Master Body derivative, documentation, registry and validation grants. Verify current pins, preflight the exact configuration, and verify live read-only discovery and plans.
+- `[o]` Record publication-backed approval registry entries. Preserve protected-document boundaries and derive append-only records from the exact committed release and owner decision. Verify shortened or stale pins, unrelated release grants, retry, and absence of unauthorized changes using disposable MCP.
+- `[]` Finish Daisy-shaped registry and checksum compatibility and complete the disposable end-to-end readiness exercise. Consider recurring derivative grants using a constrained policy that keeps both an approved, pinned intent and a safe retirement check.
+
 ## Task Log
 
 - `[x]` Define Zellij pane and tab placement for coding workers. [Issue #74](https://github.com/penica/character_mcp/issues/74)
