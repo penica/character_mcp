@@ -11,6 +11,17 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[x]` | Work is complete. Keep progress bullets and append finishing notes with the result, verification, and lessons learned. |
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
+## Planned Codex integration
+
+- `[]` P1: Serve canonical workflow guidance through Character MCP. [Issue #28](https://github.com/penica/character_mcp/issues/28)
+  - Ready to code first. Add concise MCP initialization instructions to direct relevant requests to get_context. Return a callable workflow entry from context and extend get_tool_guide to serve the canonical character-protected-edit SKILL.md and its named references on demand. Preserve existing guide selectors and tool contracts, enforce a fixed catalog, and expose no host paths. Verify over Streamable HTTP that instructions arrive, the returned call works, canonical content matches, and unknown references are rejected.
+- `[]` P1: Verify fresh Codex discovery with only the MCP connection. [Issue #29](https://github.com/penica/character_mcp/issues/29)
+  - Start after the guidance change is available on an isolated validation endpoint. With a fresh authenticated Codex session, no Character MCP plugin or installed skill, and a plain-language protected edit request, verify context discovery, guide loading, fixture tool handoffs, rendered preview, and pause for explicit owner approval. Record client version and observed call sequence. Add a repeatable harness or runbook where useful; write harness code only for gaps in existing tests.
+- `[]` P2: Package the production Codex plugin for Git-backed distribution. [Issue #30](https://github.com/penica/character_mcp/issues/30)
+  - Start after the MCP-only acceptance test passes. Publish a Git-backed marketplace entry for the existing plugin and package the canonical skill with the authenticated production HTTPS connection. Preserve local development support, keep credentials outside the package, and document install, upgrade, and invocation. Verify clean installation, authentication, get_context, skill invocation, and update in a fresh Codex profile.
+- `[]` P3: Evaluate an interactive Character MCP owner-review app. [Issue #31](https://github.com/penica/character_mcp/issues/31)
+  - Begin discovery after the plugin works for intended reviewers. Confirm MCP App UI support on the target client and a concrete gap with chat-based review. Code a prototype only after both checks pass. Use synthetic data to validate a native-scale before/after slider, mask toggle, and approval tied to the exact reviewed digest using existing authorization. Keep the existing image response usable for clients without the UI.
+
 ## Task Log
 
 - `[x]` Verify the opt-in SEP-2640 Skills over MCP prototype. [Issue #16](https://github.com/penica/character_mcp/issues/16) · [Prototype plan](docs/skills-over-mcp.md)
