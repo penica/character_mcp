@@ -37,6 +37,7 @@ from approval_set import (
     _snapshot,
     _unique,
     _validate_text,
+    _validate_version_token,
 )
 from artifact_io import (
     _packet_entries,
@@ -68,6 +69,7 @@ class OwnerApproval(BaseModel):
     intended_use: str
     limitations: list[str]
     evidence_reference: str
+    publication_review_sha256: str | None = None
 
 
 class DerivedFile(BaseModel):
@@ -180,7 +182,7 @@ def _review_packet(root, spec, release):
     selection = [SelectionItem.model_validate({k: row[k] for k in fields if k in row}) for row in members]
     normalized, _, working_parts = _normalize(
         spec["release_root"], working, spec["release_version"], ids, selection, review_prior,
-        [OverviewPanel.model_validate(panel) for panel in overview["panels"]] if overview else [],
+        [OverviewPanel.model_validate(panel) for panel in overview["panels"]] if overview else [], version_token=None,
     )
     if review.get("project_id") != spec.get("project_id"):
         raise ValueError("The review packet belongs to a different lifecycle route.")
@@ -336,10 +338,14 @@ def _new_manifest(spec, review, prior, prior_members, archive):
             member["carry_forward_proof"] = row["carry_forward_proof"]
         members.append(member)
     approval = spec["owner_approval"]
+    if approval is not None:
+        manifest.update(
+            release_date=approval["date"], scope=approval["scope"], approval=approval,
+            limitations=approval["limitations"], intended_applications=[approval["intended_use"]],
+        )
     manifest.update(
         schema_version=1, release_root=spec["release_root"], release_version=spec["release_version"],
-        status="approved_active", release_date=approval["date"], scope=approval["scope"],
-        approval=approval, limitations=approval["limitations"], intended_applications=[approval["intended_use"]],
+        status="approved_active",
         members=members, derived_files=spec["derived_files"], supersedes=archive,
         review_packet={"path": spec["review_manifest_path"], "sha256": spec["review_manifest_sha256"],
                        "selection_id": review["selection_id"]},
@@ -365,13 +371,16 @@ def _archive_spec(release, version, old, prior_pin):
             "archived_files": files}
 
 
-def _plan(root, release, spec, active, scope=None):
+def _plan(root, release, spec, active, scope, root_binding):
     from lifecycle_scope import authorize_publication_file
 
     pin = spec["expected_current_manifest_sha256"]
     if _manifest_pin(active) != pin:
         raise ValueError("The active manifest changed or already exists. Reconcile the current release.")
     review, new, files, working = _review_packet(root, spec, release)
+    style = scope.publication_version_token if scope else "legacy"
+    for row in review["members"]:
+        _validate_version_token(row["published_filename"], spec["release_version"], style)
     prior = _object(active) if active is not None else {}
     archive = None
     prior_members = []
@@ -386,6 +395,10 @@ def _plan(root, release, spec, active, scope=None):
         archive = _archive_spec(release, version, old, pin)
     elif spec["prior_derived_pins"]:
         raise ValueError("First publication has no prior derived pins.")
+    if style != "legacy":
+        for row in spec["derived_files"]:
+            if old.get(row["published_path"]) != row["sha256"]:
+                _validate_version_token(_path_parts(row["published_path"])[-1], spec["release_version"], style)
     for row in review["members"]:
         if row["carry_forward"]:
             proof = _carry_proof(row, _path_parts(row["source_path"]), release, prior_members, pin)
@@ -413,7 +426,46 @@ def _plan(root, release, spec, active, scope=None):
     manifest = _new_manifest(spec, review, prior, prior_members, archive)
     if len(canonical_json(manifest)) > MANIFEST_LIMIT:
         raise ValueError("The new release manifest exceeds the size limit.")
-    return {"arguments": spec, "manifest": manifest, "files": new, "archive": archive}, files
+    intent = {"arguments": spec, "manifest": manifest, "files": new, "archive": archive}
+    intent["publication_review"] = _publication_review(intent, scope, root_binding)
+    return intent, files
+
+
+def _publication_review(intent, scope, root_binding, *, legacy_recovery=False):
+    spec = intent["arguments"]
+    archived = _records(intent["archive"])
+    policy = {
+        "path_rules_version": 1,
+        "path_base": "project_root" if scope else "lifecycle_root",
+        "root_binding_sha256": root_binding,
+        "version_token": scope.publication_version_token if scope else "legacy",
+    }
+    if scope is not None:
+        grants = scope.external_release_derivatives.get(spec["release_root"], {})
+        policy.update(
+            candidate_dirs=sorted(scope.candidate_dirs),
+            qc_dirs=sorted(scope.qc_dirs),
+            revision_roots=sorted(scope.revision_roots),
+            external_release_derivatives={
+                path: grants[path] for path in intent["files"].keys() | archived.keys() if path in grants
+            },
+        )
+    if legacy_recovery:
+        policy["legacy_recovery"] = True
+    return {
+        "schema_version": 1,
+        "inputs": {key: value for key, value in spec.items() if key != "owner_approval"},
+        "members": intent["manifest"]["members"],
+        "destinations": intent["files"],
+        "manifest_path": "/".join([*_release_parts(spec), CURRENT_MANIFEST]),
+        "archive": intent["archive"],
+        "retire": {path: archived[path]["sha256"] for path in archived.keys() - intent["files"].keys()},
+        "policy": policy,
+    }
+
+
+def _release_parts(spec):
+    return [] if spec["release_root"] == "." else _path_parts(spec["release_root"])
 
 
 def _check_archive_absent(root, archive):
@@ -590,25 +642,37 @@ def _remove_stage(root, path, transaction):
         os.fsync(folder)
 
 
-def _result(intent, transaction, state):
+def _result(intent, transaction, state, *, review=None, approval=None):
     spec = intent["arguments"]
-    return {
+    if review is None:
+        review = intent.get("publication_review")
+    if approval is None:
+        approval = spec["owner_approval"]
+    review_pin = plan_sha256(review) if review is not None else None
+    authorized = approval is not None and approval.get("publication_review_sha256") == review_pin
+    result = {
         "state": state,
-        "plan_sha256": transaction,
-        "write_arguments": {**spec, "execution": "write", "expected_plan_sha256": transaction},
-        "manifest_path": "/".join([*([] if spec["release_root"] == "." else
-                                      _path_parts(spec["release_root"])), CURRENT_MANIFEST]),
+        "plan_sha256": transaction if authorized or review is None else None,
+        "write_arguments": (
+            {**spec, "owner_approval": approval, "execution": "write", "expected_plan_sha256": transaction}
+            if authorized or review is None else None
+        ),
+        "manifest_path": "/".join([*_release_parts(spec), CURRENT_MANIFEST]),
         "previous_manifest_sha256": spec["expected_current_manifest_sha256"],
-        "new_manifest_sha256": plan_sha256(intent["manifest"]),
+        "new_manifest_sha256": plan_sha256(intent["manifest"]) if authorized or review is None else None,
         "members": intent["manifest"]["members"],
         "derived_files": intent["manifest"]["derived_files"],
         "archive": intent["archive"],
         "review_packet": intent["manifest"]["review_packet"],
-        "owner_approval": spec["owner_approval"],
+        "owner_approval": approval,
         "verification": ({"active_files": True, "prior_archive": True if intent["archive"] else None,
                           "retirement": True} if state == "completed" else None),
         "project_record_updates": ["registry", "decision log", "changelog", "project status"],
     }
+
+    if review is not None:
+        result.update(publication_review=review, publication_review_sha256=review_pin)
+    return result
 
 
 def _complete(root, release_fd, control, transaction, intent, active, files):
@@ -674,7 +738,10 @@ def _check_pending(control, transaction):
             continue
         pending = name.split(".", 1)[0]
         if pending != transaction and _optional(control, [f"{pending}.receipt.json"], JOURNAL_LIMIT) is None:
-            raise ValueError(f"An unfinished publication {pending} holds durable intent. Retry its exact write.")
+            raise ValueError(
+                f"An unfinished publication {pending} holds durable intent. Retry its exact write. "
+                "For a legacy intent, obtain a recovery plan using its saved arguments and transaction pin."
+            )
 
 
 def _spec(release_root, review_manifest_path, review_manifest_sha256, release_version,
@@ -689,12 +756,19 @@ def _spec(release_root, review_manifest_path, review_manifest_sha256, release_ve
         _validate_sha256(expected_current_manifest_sha256)
     elif expected_current_manifest_sha256 is not None:
         raise ValueError("First publication requires an absent active manifest and no prior pin.")
-    if owner_approval.review_manifest_sha256 != review_manifest_sha256 or owner_approval.release_version != release_version:
+    if owner_approval is not None and (
+        owner_approval.review_manifest_sha256 != review_manifest_sha256 or owner_approval.release_version != release_version
+    ):
         raise ValueError("Owner approval must bind the exact review manifest digest and release version.")
-    for field in ("scope", "intended_use", "evidence_reference"):
-        _validate_text(getattr(owner_approval, field), field, 2048)
-    for limitation in owner_approval.limitations:
-        _validate_text(limitation, "limitation", 2048)
+    approval = None
+    if owner_approval is not None:
+        for field in ("scope", "intended_use", "evidence_reference"):
+            _validate_text(getattr(owner_approval, field), field, 2048)
+        for limitation in owner_approval.limitations:
+            _validate_text(limitation, "limitation", 2048)
+        approval = owner_approval.model_dump(mode="json", exclude_none=True)
+        if owner_approval.publication_review_sha256 is not None:
+            _validate_sha256(owner_approval.publication_review_sha256)
     for row in derived_files:
         sources = [path for path in (row.review_path, row.project_path) if path is not None]
         if len(sources) != 1:
@@ -709,7 +783,7 @@ def _spec(release_root, review_manifest_path, review_manifest_sha256, release_ve
     spec = {
         "release_root": release_root, "review_manifest_path": review_manifest_path,
         "review_manifest_sha256": review_manifest_sha256, "release_version": release_version,
-        "publication_kind": publication_kind, "owner_approval": owner_approval.model_dump(mode="json"),
+        "publication_kind": publication_kind, "owner_approval": approval,
         "expected_current_manifest_sha256": expected_current_manifest_sha256,
         "derived_files": [row.model_dump(exclude_none=True) for row in derived_files],
         "prior_derived_pins": [row.model_dump() for row in prior_derived_pins],
@@ -717,13 +791,77 @@ def _spec(release_root, review_manifest_path, review_manifest_sha256, release_ve
     return release, spec
 
 
-def _write(root, release_fd, release, spec, active, transaction, scope=None):
+def _require_review_pin(spec, review):
+    approval = spec["owner_approval"] or {}
+    if approval.get("publication_review_sha256") != plan_sha256(review):
+        raise ValueError(
+            "The publication plan changed. Owner approval must bind the exact publication_review_sha256. "
+            "Run a fresh read-only plan and obtain owner approval for that digest."
+        )
+
+
+def _saved_intent(release_fd, transaction, spec):
+    raw = _optional(release_fd, [CONTROL, f"{transaction}.intent.json"], JOURNAL_LIMIT)
+    if raw is None:
+        return None
+    intent = _object(raw)
+    expected = intent.get("arguments")
+    supplied = spec
+    if isinstance(expected, dict) and "publication_review" not in intent and (
+        (spec["owner_approval"] or {}).get("publication_review_sha256")
+    ):
+        # A new recovery decision may have different evidence from the frozen legacy decision.
+        supplied = {**spec, "owner_approval": expected.get("owner_approval")}
+    if plan_sha256(intent) != transaction or expected != supplied:
+        raise ValueError("The durable publication intent conflicts with the supplied write arguments.")
+    return intent
+
+
+def _authorize_intent(intent, scope, release):
     from lifecycle_scope import authorize_publication_file
 
+    archived = {path: row["sha256"] for path, row in _records(intent["archive"]).items()}
+    for records in (intent["files"], archived):
+        for path, digest in records.items():
+            _publication_path_parts(path)
+            if scope is not None:
+                authorize_publication_file(scope, release, path, digest)
+
+
+def _legacy_evidence_name(transaction, review_pin):
+    return f"{transaction}.{review_pin}.review.json"
+
+
+def _legacy_receipt(release_fd, intent, transaction, spec):
+    name = f"{transaction}.receipt.json"
+    raw = _optional(release_fd, [CONTROL, name], JOURNAL_LIMIT)
+    if raw is None:
+        return None
+    result = _result(intent, transaction, "completed")
+    if raw != canonical_json(result):
+        raise ValueError("The historical receipt conflicts with durable publication intent.")
+    approval = spec["owner_approval"] or {}
+    if review_pin := approval.get("publication_review_sha256"):
+        evidence = _optional(release_fd, [CONTROL, _legacy_evidence_name(transaction, review_pin)], JOURNAL_LIMIT)
+        if evidence is None or _object(evidence).get("owner_approval") != approval:
+            raise ValueError("The recovery attestation differs from the completed legacy publication evidence.")
+    return {**result, "receipt_path": "/".join([*_release_parts(intent["arguments"]), CONTROL, name])}
+
+
+def _write(root, release_fd, release, spec, active, transaction, scope, root_binding):
     intent_name = f"{transaction}.intent.json"
-    saved = _optional(release_fd, [CONTROL, intent_name], JOURNAL_LIMIT)
-    if saved is None:
-        intent, files = _plan(root, release, spec, active, scope)
+    intent = _saved_intent(release_fd, transaction, spec)
+    new = intent is None
+    legacy = not new and "publication_review" not in intent
+    if legacy:
+        receipt = _legacy_receipt(release_fd, intent, transaction, spec)
+        if receipt is not None:
+            return receipt
+    if new:
+        if not (spec["owner_approval"] or {}).get("publication_review_sha256"):
+            raise ValueError("Owner approval with publication_review_sha256 is required for a new write.")
+        intent, files = _plan(root, release, spec, active, scope, root_binding)
+        _require_review_pin(spec, intent["publication_review"])
         if transaction != plan_sha256(intent):
             raise ValueError("The plan changed. Run a fresh plan before writing.")
         if len(canonical_json(intent)) > JOURNAL_LIMIT:
@@ -734,24 +872,33 @@ def _write(root, release_fd, release, spec, active, transaction, scope=None):
             if _optional(root, staging, FILE_LIMIT) is not None:
                 raise ValueError(f"Unowned staging path for {path!r} is already occupied.")
     else:
-        intent = _object(saved)
-        if plan_sha256(intent) != transaction or intent.get("arguments") != spec:
-            raise ValueError("The durable publication intent conflicts with the supplied write arguments.")
-        archived = {path: row["sha256"] for path, row in _records(intent["archive"]).items()}
-        for records in (intent["files"], archived):
-            for path, digest in records.items():
-                _publication_path_parts(path)
-                if scope is not None:
-                    authorize_publication_file(scope, release, path, digest)
+        _authorize_intent(intent, scope, release)
+        review = _publication_review(intent, scope, root_binding, legacy_recovery=legacy)
+        _require_review_pin(spec, review)
+        active_pin = _manifest_pin(active)
+        previous = spec["expected_current_manifest_sha256"]
+        if active_pin not in (previous, plan_sha256(intent["manifest"])):
+            raise ValueError("A different active manifest conflicts with this publication transaction.")
         files = {}
-        if _manifest_pin(active) == spec["expected_current_manifest_sha256"]:
+        if active_pin == previous:
             _, pins, files, _ = _review_packet(root, spec, release)
             if pins != intent["files"]:
                 raise ValueError("The reviewed files differ from durable publication intent.")
     with _checked_directory(release_fd, [CONTROL], create=True) as control:
         _check_pending(control, transaction)
-        if saved is None:
+        if new:
             _atomic_file(control, intent_name, canonical_json(intent))
+        elif legacy:
+            # Preserve the frozen manifest, archive index, stage names and legacy receipt format.
+            evidence_name = _legacy_evidence_name(transaction, plan_sha256(review))
+            evidence = canonical_json({"publication_review": review, "owner_approval": spec["owner_approval"]})
+            saved = _optional(control, [evidence_name], JOURNAL_LIMIT)
+            if saved is None:
+                _atomic_file(control, evidence_name, evidence)
+            elif saved != evidence:
+                raise ValueError("The legacy recovery approval conflicts with durable evidence.")
+            else:
+                os.fsync(control)
         else:
             os.fsync(control)
         return _complete(root, release_fd, control, transaction, intent, active, files)
@@ -759,16 +906,18 @@ def _write(root, release_fd, release, spec, active, transaction, scope=None):
 
 class PublicationResult(TypedDict):
     state: Literal["planned", "completed"]
-    plan_sha256: str
-    write_arguments: dict[str, Any]
+    plan_sha256: str | None
+    write_arguments: dict[str, Any] | None
+    publication_review: NotRequired[dict[str, Any]]
+    publication_review_sha256: NotRequired[str]
     manifest_path: str
     previous_manifest_sha256: str | None
-    new_manifest_sha256: str
+    new_manifest_sha256: str | None
     members: list[dict[str, Any]]
     derived_files: list[dict[str, Any]]
     archive: dict[str, Any] | None
     review_packet: dict[str, str]
-    owner_approval: dict[str, Any]
+    owner_approval: dict[str, Any] | None
     verification: dict[str, bool | None] | None
     project_record_updates: list[str]
     receipt_path: NotRequired[str]
@@ -788,7 +937,7 @@ def register_publish_approved_set(mcp, root: Path, *, config=None):
         publication_kind: Annotated[Literal["first", "supersession"], Field(
             description="First requires an absent active manifest. Supersession requires the current manifest SHA-256."
         )],
-        owner_approval: OwnerApproval,
+        owner_approval: OwnerApproval | None = None,
         expected_current_manifest_sha256: str | None = None,
         derived_files: list[DerivedFile] | None = None,
         prior_derived_pins: list[PriorDerivedPin] | None = None,
@@ -800,9 +949,10 @@ def register_publish_approved_set(mcp, root: Path, *, config=None):
 
         Supply project_id to use an operator-authorized project binding.
 
-        Supply a sealed review manifest pin and actual owner approval for its digest,
-        version and scope. Supersession also requires the active manifest pin.
-        Use exact write_arguments to publish or retry.
+        Plan without owner_approval to get publication_review and its SHA-256.
+        Show both to the owner, then plan again with their attestation binding the
+        exact publication_review_sha256. Use the resulting write_arguments to
+        publish or retry. Supersession also requires the original active manifest pin.
 
         Caller-attested evidence records the caller's account of an owner instruction.
         A write retries the same durable transaction and commits by switching SET_MANIFEST.json.
@@ -821,13 +971,35 @@ def register_publish_approved_set(mcp, root: Path, *, config=None):
                         raise ValueError("Use a sealed review_path for project publication derivatives.")
                 spec["project_id"] = project_id
             with open_lifecycle_root(root, scope, execution) as root_fd:
+                identity = os.fstat(root_fd)
+                path = scope.project_root.path if scope else root.resolve()
+                root_binding = plan_sha256([str(path), identity.st_dev, identity.st_ino])
                 with _checked_directory(root_fd, release) as release_fd:
                     with _release_lock(release_fd) if execution == "write" else nullcontext():
                         active = _optional(release_fd, [CURRENT_MANIFEST], MANIFEST_LIMIT)
                         if execution == "write":
                             _validate_sha256(expected_plan_sha256)
-                            return _write(root_fd, release_fd, release, spec, active, expected_plan_sha256, scope)
-                        intent, _ = _plan(root_fd, release, spec, active, scope)
+                            return _write(
+                                root_fd, release_fd, release, spec, active, expected_plan_sha256, scope, root_binding,
+                            )
+                        if expected_plan_sha256 is not None:
+                            _validate_sha256(expected_plan_sha256)
+                            intent = _saved_intent(release_fd, expected_plan_sha256, spec)
+                            if intent is None or "publication_review" in intent:
+                                raise ValueError("A recovery plan requires an exact saved legacy intent and arguments.")
+                            receipt = _legacy_receipt(release_fd, intent, expected_plan_sha256, spec)
+                            if receipt is not None:
+                                return receipt
+                            _authorize_intent(intent, scope, release)
+                            review = _publication_review(intent, scope, root_binding, legacy_recovery=True)
+                            if (spec["owner_approval"] or {}).get("publication_review_sha256"):
+                                _require_review_pin(spec, review)
+                            return _result(
+                                intent, expected_plan_sha256, "planned", review=review, approval=spec["owner_approval"],
+                            )
+                        intent, _ = _plan(root_fd, release, spec, active, scope, root_binding)
+                        if (spec["owner_approval"] or {}).get("publication_review_sha256"):
+                            _require_review_pin(spec, intent["publication_review"])
                         return _result(intent, plan_sha256(intent), "planned")
         except ValueError as exc:
             raise ActionableToolError(str(exc)) from exc

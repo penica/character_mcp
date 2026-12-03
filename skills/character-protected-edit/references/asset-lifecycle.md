@@ -143,7 +143,7 @@ From the checkout, `.venv/bin/python -m unittest discover -s tests -p test_strea
 
 ## Publish the approved set
 
-Give the owner the sealed packet and obtain an explicit publication decision for its exact digest and release version. Record the decision under `owner_approval` with `mode: "caller_attested"`, the reviewed digest and release version, decision date (`YYYY-MM-DD`), scope, intended use, limitations, and a reference to the owner's instruction. The tool records the caller's account and checks that its digest and version match. The caller verifies who gave the instruction and what it authorizes.
+Call `publish_approved_set` in plan mode before requesting the owner decision. Present the sealed packet, exact `publication_review`, and `publication_review_sha256`. Record the decision under `owner_approval` with `mode: "caller_attested"`, the exact publication review digest, sealed review manifest digest, release version, decision date (`YYYY-MM-DD`), scope, intended use, limitations, and a reference to the owner's instruction. Repeat the plan with the attestation, then submit its complete `write_arguments`.
 
 Use `publication_kind: "first"` when `SET_MANIFEST.json` is absent and omit `expected_current_manifest_sha256` or pass null. For `"supersession"`, provide the SHA-256 of the current manifest's exact bytes and a newer release version. Use the same prior pin for review packets with carry-forwards. Provide the review manifest path and digest returned by the completed `prepare_approval_set` call.
 
@@ -153,7 +153,7 @@ Publication reserves `.publication` and every component beginning with `.publica
 
 ### Supersession plan and write
 
-For the disposable fixture above, use this plan after sealing the mesh packet. The attestation represents a simulated owner decision for this fixture.
+For the disposable fixture above, use this read-only plan after sealing the mesh packet.
 
 ```json
 {
@@ -163,56 +163,19 @@ For the disposable fixture above, use this plan after sealing the mesh packet. T
   "release_version": "v1.2",
   "publication_kind": "supersession",
   "expected_current_manifest_sha256": "7a45e99b1029c23b57411b6bc7d248414a757d83ca4bd6a72353395618b7acff",
-  "owner_approval": {
-    "mode": "caller_attested",
-    "review_manifest_sha256": "8778e2944d3f09f5061498cdd6a6af2bd3a10c4e7b4605839dee84acfe5f1942",
-    "release_version": "v1.2",
-    "date": "2026-12-03",
-    "scope": "Selected mesh only",
-    "intended_use": "Disposable lifecycle fixture",
-    "limitations": [
-      "Fixture only"
-    ],
-    "evidence_reference": "synthetic-owner-decision/v1.2"
-  },
   "execution": "plan"
 }
 ```
 
-Check `state: "planned"`, the prior and predicted new manifest hashes, publication and archive paths, member and derivative pins, and the approval record. Save and send the entire returned `write_arguments` to `publish_approved_set`. The fixture produces the following write arguments.
-
-```json
-{
-  "release_root": "Release",
-  "review_manifest_path": "Release/Candidates/_For_Approval/v1.2/f54c9eb56ea0240c301ed9241ccffecb86db145259488c1ea8f6a62217d421af/REVIEW_MANIFEST.json",
-  "review_manifest_sha256": "8778e2944d3f09f5061498cdd6a6af2bd3a10c4e7b4605839dee84acfe5f1942",
-  "release_version": "v1.2",
-  "publication_kind": "supersession",
-  "owner_approval": {
-    "mode": "caller_attested",
-    "review_manifest_sha256": "8778e2944d3f09f5061498cdd6a6af2bd3a10c4e7b4605839dee84acfe5f1942",
-    "release_version": "v1.2",
-    "date": "2026-12-03",
-    "scope": "Selected mesh only",
-    "intended_use": "Disposable lifecycle fixture",
-    "limitations": [
-      "Fixture only"
-    ],
-    "evidence_reference": "synthetic-owner-decision/v1.2"
-  },
-  "expected_current_manifest_sha256": "7a45e99b1029c23b57411b6bc7d248414a757d83ca4bd6a72353395618b7acff",
-  "derived_files": [],
-  "prior_derived_pins": [],
-  "execution": "write",
-  "expected_plan_sha256": "4fed05b7cf754952faa90f7d82820483ac6b470431751514a2569cb8d5433fb3"
-}
-```
+Check the prior pin, sealed members, destinations, archive, retirement and naming policy in `publication_review`. Repeat the call with `owner_approval` after obtaining approval for the exact `publication_review_sha256`. Save and send the entire returned `write_arguments` to `publish_approved_set`.
 
 On `state: "completed"`, hash the active file at `manifest_path` and compare it with `new_manifest_sha256`. Check the member and derivative hashes and, on supersession, the archive mapping and archived manifest pin. Keep `receipt_path` and the manifest and packet pins with the handoff. The response lists project records for the operator to update.
 
 ### Recover an interrupted publication
 
-If the fixture write disconnects after the manifest switch and before retirement, the active manifest already identifies v1.2 and `Release/mesh_v.1.1.glb` may still exist. Reconnect and call `publish_approved_set` with the identical write JSON above, including the original **v1.1** manifest pin and `expected_plan_sha256`. The retry uses durable intent, verifies the active v1.2 release and v1.1 archive, finishes retirement, and returns the completed receipt. Use the same retry if the disconnect occurred before the switch or after the receipt was written. Preserve the journal and staged or archived files during recovery. If a different manifest has become active, reconcile the conflict with the operator before any new publication.
+If the fixture write disconnects after the manifest switch and before retirement, the active manifest already identifies v1.2 and `Release/mesh_v.1.1.glb` may still exist. Reconnect and call `publish_approved_set` with the identical saved write arguments, including the original **v1.1** manifest pin and `expected_plan_sha256`. The retry uses durable intent, verifies the active v1.2 release and v1.1 archive, finishes retirement, and returns the completed receipt. Use the same retry if the disconnect occurred before the switch or after the receipt was written. Preserve the journal and staged or archived files during recovery. If a different manifest has become active, reconcile the conflict with the operator before any new publication.
+
+For migration of older receipts and unfinished journals, follow the [legacy recovery procedure](../../../docs/mcp-guides/publish_approved_set.md#migrate-saved-callers-and-journals).
 
 ### Reader consistency and filesystem requirements
 
@@ -251,7 +214,7 @@ Use the first-publication fixture below with an empty release. Replace the illus
 
 Send the entire `prepare_approval_set.write_arguments` back to that tool and save the completed result as `Seal`. Reopen `Seal.review_manifest_path` and the PNG at `Seal.packet_path` plus `Seal.manifest.overview.path` with `inspect_file` on the project root and their returned pins. Show the owner the sealed selection.
 
-After the owner explicitly approves the exact review manifest, use these `publish_approved_set` arguments with the actual values substituted. Supply an attestation containing the digest and version and the owner's actual date, scope, intended use, limitations and evidence reference.
+Use these `publish_approved_set` arguments to produce the draft. After the owner approves its exact digest, repeat the plan with the actual attestation.
 
 ```json
 {
@@ -260,11 +223,10 @@ After the owner explicitly approves the exact review manifest, use these `publis
   "release_version": "v1.0",
   "review_manifest_path": "$Seal.review_manifest_path",
   "review_manifest_sha256": "$Seal.review_manifest_sha256",
-  "publication_kind": "first",
-  "owner_approval": "$owner.attestation"
+  "publication_kind": "first"
 }
 ```
 
 For supersession, use `publication_kind: "supersession"` and the original `expected_current_manifest_sha256`. Project publication accepts derivatives from a sealed `review_path`. An operator can grant exact external derivative paths and SHA-256 pins for the selected release. An out-of-scope legacy derivative blocks the plan. Follow the [external overview setup and calls](../../../docs/mcp-guides/publish_approved_set.md#external-overview-on-a-configured-project).
 
-Send the complete publication `write_arguments` and keep that object for retry. Project writes share the export lock, and the active manifest switch commits publication. After completion, independently reopen the active manifest, members, and any `archive.archived_manifest_path` and `archive.archived_files` entries on the project root using their receipt pins.
+For operator-configured version tokens, see the [filename policy](../../../docs/mcp-guides/publish_approved_set.md#configure-filename-version-tokens). Send the complete publication `write_arguments` and keep that object for retry. Project writes share the export lock, and the active manifest switch commits publication. After completion, independently reopen the active manifest, members, and any `archive.archived_manifest_path` and `archive.archived_files` entries on the project root using their receipt pins.

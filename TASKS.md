@@ -142,6 +142,16 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## Task Log
 
+- `[x]` Bind publication approval to exact destinations and support project filename policy. [Issue #43](https://github.com/penica/character_mcp/issues/43)
+  - Coordinator verification: the pinned Skills SDK suite reported 181 passes and one complementary skip. A disposable copy of both completed releases returned identical historical publication receipts. The corrected server started with the existing production binding and a temporary dotted-policy config, with project lifecycle disabled. Only read-only calls were made against the Daisy binding.
+  - Scope: publication plans and receipts. Bind approval to the exact release root/version, selected hashes and names, derived hashes and destinations, prior archive and external retirement. A changed publication destination or any approved parameter requires a new owner-reviewed plan digest. Preserve historical completed receipts and files.
+  - Add operator-configurable version-token rules including Daisy lowercase v.X.Y for new member and derived destinations. Preserve existing legacy names by configuration and never normalize an approved destination. Verify stale and repinned decisions over disposable Streamable HTTP and document the contract.
+  - Started from the saved caller destinations `overview_v1.2.png` and `overview_v1.0.png`. Publication used those exact paths.
+  - Added read-only publication review and required its exact digest in each new write's owner attestation. Kept historical receipt retries and added explicit recovery approval for unfinished legacy journals. Documented the API, migration and `publication_version_token` settings in the [publication guide](docs/mcp-guides/publish_approved_set.md).
+  - Finishing notes: Ruff and Git whitespace checks passed. The full suite ran 182 tests with one optional Skills SDK skip. Loopback Streamable HTTP verified exact tool discovery, changed and reapproved derivative destinations, changed policy, external archive and retirement, and retry after restart. Legacy fixtures exercised recovery before and after the manifest switch and original receipt readback after supersession. The CI workflow already runs those tests. Work stayed on the local topic branch.
+  - Lesson learned: Show the exact destination and retirement plan before approval, and preserve both the owner-reviewed digest and transaction arguments across reconnects.
+
+
 - `[x]` Verify the opt-in SEP-2640 Skills over MCP prototype. [Issue #16](https://github.com/penica/character_mcp/issues/16) · [Prototype plan](docs/skills-over-mcp.md)
   - Reviewed the published plan and local prototype. The pinned compatible SDK install did not complete in the coder sandbox, and the isolated Claude Code profile had no authenticated session.
   - Ported the prototype from `feat/16-skills-coder` onto the discoverability baseline. The catalog includes the project job and asset lifecycle references. The protocol regression checks exact bytes and pins and compares all 15 fully configured tool schemas.

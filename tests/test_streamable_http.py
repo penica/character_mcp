@@ -729,7 +729,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     "publication_kind": "supersession",
                     "expected_current_manifest_sha256": sha256(prior_bytes).hexdigest(),
                 }
-                await reject(session, publish, publication, "owner_approval")
+                await reject(session, publish, {**publication, "execution": "write",
+                                                "expected_plan_sha256": "0" * 64}, "Owner approval")
                 publication["owner_approval"] = approval
                 await reject(session, publish, {
                     **publication, "review_manifest_path": "Originals/" + "/".join(
@@ -756,7 +757,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(preview.size, (512, 288))
 
                 # Model a legacy overview under a sibling project directory.
-                outside = "Turnarounds/overview-v1.0.png"
+                outside = "Turnarounds/overview_v1.0.png"
                 outside_bytes = (project / "Originals/reference-a.png").read_bytes()
                 (project / outside).parent.mkdir()
                 (project / outside).write_bytes(outside_bytes)
@@ -786,7 +787,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             prior_files[outside] = outside_bytes
             packet = external_packet
             approval = publication["owner_approval"]
-            new_overview = "Turnarounds/overview-next.png"
+            new_overview = "Turnarounds/overview_v." + review["release_version"][1:] + ".png"
+            alternate_overview = "Turnarounds/alternate_v." + review["release_version"][1:] + ".png"
             other_overview = "Turnarounds/other-overview.png"
             derivative = {
                 "review_path": overview["path"], "published_path": new_overview,
@@ -795,7 +797,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             publication["derived_files"] = [derivative]
             fields["revision_roots"].append("Other Release")
             fields["external_release_derivatives"] = {
-                release: {new_overview: overview["sha256"]},
+                release: {new_overview: overview["sha256"], alternate_overview: overview["sha256"]},
                 "Other Release": {outside: outside_pin, other_overview: overview["sha256"]},
             }
             config.write_text(json.dumps(fields))
@@ -820,6 +822,53 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 await reject(session, publish, publication, "symbolic links")
                 old_overview.unlink()
                 old_overview.write_bytes(outside_bytes)
+                legacy_draft = await call(session, publish, {
+                    k: v for k, v in publication.items() if k != "owner_approval"
+                })
+
+            fields["publication_version_token"] = "dotted"
+            undotted_overview = f"Turnarounds/overview_{review['release_version']}.png"
+            fields["external_release_derivatives"][release][undotted_overview] = overview["sha256"]
+            config.write_text(json.dumps(fields))
+            async with self.session(*args) as session:
+                await reject(session, publish, {**publication, "owner_approval": {
+                    **approval, "publication_review_sha256": legacy_draft["publication_review_sha256"],
+                }}, "publication plan changed")
+                await reject(session, publish, {**publication, "derived_files": [
+                    {**derivative, "published_path": undotted_overview},
+                ]}, "one canonical v.")
+                await reject(session, prepare, {
+                    **review, **selector, "expected_current_manifest_sha256": external_pin,
+                    "selection": [
+                        {**candidate, "published_filename": candidate["published_filename"].replace("v.", "v")},
+                        carry,
+                    ],
+                }, "one canonical v.")
+                draft_args = {k: v for k, v in publication.items() if k != "owner_approval"}
+                draft = await call(session, publish, draft_args)
+                self.assertEqual(draft["publication_review"]["retire"][outside], outside_pin)
+                self.assertEqual(draft["publication_review"]["policy"]["version_token"], "dotted")
+                alternate = {**derivative, "published_path": alternate_overview}
+                alternate_draft = await call(session, publish, {**draft_args, "derived_files": [alternate]})
+                self.assertNotEqual(alternate_draft["publication_review_sha256"], draft["publication_review_sha256"])
+                alternate_plan = await call(session, publish, {
+                    **draft_args, "derived_files": [alternate], "owner_approval": {
+                        **approval, "publication_review_sha256": alternate_draft["publication_review_sha256"],
+                    },
+                })
+                for changed in (
+                    {"derived_files": [derivative]},
+                    {"derived_files": [{**alternate, "role": "alternate role"}]},
+                    {"derived_files": []},
+                ):
+                    await reject(session, publish, {
+                        **alternate_plan["write_arguments"], **changed,
+                    }, "publication plan changed")
+                self.assertFalse((project / release / ".publication").exists())
+                self.assertFalse((project / alternate_overview).exists())
+                self.assertFalse((project / new_overview).exists())
+                self.assertEqual((project / prior_path).read_bytes(), prior_bytes)
+                approval["publication_review_sha256"] = draft["publication_review_sha256"]
                 pub = await call(session, publish, publication)
                 project_fd = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
                 try:
@@ -1724,12 +1773,15 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 "scope": "Disposable Travel Kit fixture", "intended_use": "Synthetic acceptance",
                 "limitations": ["Fixture only"], "evidence_reference": "Synthetic Travel Kit approval",
             }
-            plan = await call("publish_approved_set", {
+            publication = {
                 **release, "publication_kind": "supersession",
                 "expected_current_manifest_sha256": prior["sha256"],
                 "review_manifest_path": packet["review_manifest_path"],
-                "review_manifest_sha256": packet["review_manifest_sha256"], "owner_approval": approval,
-            })
+                "review_manifest_sha256": packet["review_manifest_sha256"],
+            }
+            draft = await call("publish_approved_set", publication)
+            approval["publication_review_sha256"] = draft["publication_review_sha256"]
+            plan = await call("publish_approved_set", {**publication, "owner_approval": approval})
             self.assertEqual(plan["state"], "planned")
             result = await call("publish_approved_set", plan["write_arguments"])
             self.assertEqual(result["state"], "completed")
@@ -1881,7 +1933,9 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         "review_manifest_path": sealed_ref["path"], "review_manifest_sha256": sealed_ref["sha256"],
                         "expected_current_manifest_sha256": previous["sha256"], "derived_files": [replacement],
                     }
-                    await call("publish_approved_set", publish, error="owner_approval")
+                    await call("publish_approved_set", {
+                        **publish, "execution": "write", "expected_plan_sha256": "0" * 64,
+                    }, error="Owner approval")
                     publish["owner_approval"] = {
                         "mode": "caller_attested", "review_manifest_sha256": sealed_ref["sha256"],
                         "release_version": review["release_version"], "date": "2026-01-01",
@@ -1901,6 +1955,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     await absent(ungranted)
                     await absent(destination)
 
+                    draft = await call("publish_approved_set", {k: v for k, v in publish.items() if k != "owner_approval"})
+                    publish["owner_approval"]["publication_review_sha256"] = draft["publication_review_sha256"]
                     plan = await call("publish_approved_set", publish)
                     self.assertEqual(plan["state"], "planned")
                     archive = plan["archive"]
@@ -2787,30 +2843,61 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     review_digest = sha256(review_bytes).hexdigest()
                     self.assertEqual(review_digest, review["review_manifest_sha256"])
                     before_plan = sorted(root.rglob("*"))
-                    plan = await call(session, tool, {
+                    publication = {
                         "release_root": "Release",
                         "review_manifest_path": review["review_manifest_path"],
                         "review_manifest_sha256": review_digest,
                         "release_version": version,
                         "publication_kind": "first" if minor == 1 else "supersession",
                         "expected_current_manifest_sha256": previous_digest,
-                        "owner_approval": {
-                            "mode": "caller_attested",
-                            "review_manifest_sha256": review_digest,
-                            "release_version": version,
-                            "date": "2026-12-03",
-                            "scope": "Front fixture",
-                            "intended_use": "Disposable test release",
-                            "limitations": ["Fixture only"],
-                            "evidence_reference": f"synthetic-owner-decision/{version}",
-                        },
-                    })
+                    }
+                    draft = await call(session, tool, publication)
+                    self.assertIsNone(draft["write_arguments"])
+                    self.assertIsNone(draft["new_manifest_sha256"])
+                    approval = {
+                        "mode": "caller_attested",
+                        "review_manifest_sha256": review_digest,
+                        "publication_review_sha256": draft["publication_review_sha256"],
+                        "release_version": version,
+                        "date": "2026-12-03",
+                        "scope": "Front fixture",
+                        "intended_use": "Disposable test release",
+                        "limitations": ["Fixture only"],
+                        "evidence_reference": f"synthetic-owner-decision/{version}",
+                    }
+                    plan = await call(session, tool, {**publication, "owner_approval": approval})
+                    canonical_review = json.dumps(
+                        draft["publication_review"], ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                    ).encode("utf-8")
+                    self.assertEqual(sha256(canonical_review).hexdigest(), draft["publication_review_sha256"])
+                    amended = await call(session, tool, {**publication, "owner_approval": {
+                        **approval, "evidence_reference": "same decision, updated recording location",
+                    }})
+                    self.assertEqual(draft["publication_review_sha256"], amended["publication_review_sha256"])
+                    self.assertNotEqual(plan["plan_sha256"], amended["plan_sha256"])
+                    self.assertEqual(draft["publication_review"], plan["publication_review"])
+                    self.assertEqual(draft["publication_review_sha256"], plan["publication_review_sha256"])
                     self.assertEqual(plan["state"], "planned")
                     self.assertEqual(plan["previous_manifest_sha256"], previous_digest)
                     self.assertEqual(sorted(root.rglob("*")), before_plan)
                     self.assertEqual(active.read_bytes() if active.exists() else None, previous_bytes)
                     write = plan["write_arguments"]
                     self.assertEqual(write["expected_plan_sha256"], plan["plan_sha256"])
+                    if minor == 1:
+                        legacy_approval = {key: value for key, value in approval.items()
+                                           if key != "publication_review_sha256"}
+                        blocked = await session.call_tool(tool, {**write, "owner_approval": legacy_approval})
+                        self.assertTrue(blocked.is_error, blocked)
+                        self.assertIn("publication_review_sha256", blocked.content[0].text)
+                        for change in (
+                            {"derived_files": [{"review_path": review["manifest"]["members"][0]["review_copy_path"],
+                                                "published_path": "Release/extra.png", "role": "copy",
+                                                "sha256": digest}]},
+                            {"release_version": "v1.9", "owner_approval": {**approval, "release_version": "v1.9"}},
+                        ):
+                            blocked = await session.call_tool(tool, {**write, **change})
+                            self.assertTrue(blocked.is_error, blocked)
+                        self.assertEqual(sorted(root.rglob("*")), before_plan)
                     result = await call(session, tool, write)
 
                 async with self.session("--edit-root", directory) as session:

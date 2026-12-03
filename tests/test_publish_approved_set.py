@@ -16,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 import publish_approved_set as publisher
 from approval_set import register_prepare_approval_set
 from artifact_io import read_pinned
+from lifecycle_scope import open_lifecycle_root
 
 
 def digest(data):
@@ -48,6 +49,13 @@ class PublishApprovedSetTests(unittest.TestCase):
         return reply.structured_content
 
     def publish(self, arguments):
+        if arguments.get("execution", "plan") == "plan" and arguments.get("owner_approval"):
+            draft = self.call("publish_approved_set", arguments)
+            return self.call("publish_approved_set", {
+                **arguments, "owner_approval": {
+                    **arguments["owner_approval"], "publication_review_sha256": draft["publication_review_sha256"],
+                },
+            })
         return self.call("publish_approved_set", arguments)
 
     def error(self, match, arguments):
@@ -306,6 +314,58 @@ class PublishApprovedSetTests(unittest.TestCase):
         self.assertEqual(receipt.read_bytes(), receipt_bytes)
         self.assertEqual(digest(self.active.read_bytes()), first["new_manifest_sha256"])
         self.assertFalse((self.release / "Approved").exists())
+
+    def test_legacy_intent_requires_review_before_recovery_and_receipt_stays_readable(self):
+        for switched in (False, True):
+            with self.subTest(switched=switched):
+                self.fixture()
+                args = self.packet()
+                draft = self.call("publish_approved_set", args)
+                self.assertIsNone(draft["write_arguments"])
+                with open_lifecycle_root(self.root, None, "plan") as root:
+                    legacy, files = publisher._plan(root, ["release"], {
+                        **args, "derived_files": [], "prior_derived_pins": [],
+                    }, None, None, "test")
+                legacy.pop("publication_review")
+                transaction = publisher.plan_sha256(legacy)
+                control = self.release / publisher.CONTROL
+                control.mkdir()
+                journal = control / f"{transaction}.intent.json"
+                journal.write_bytes(publisher.canonical_json(legacy))
+                original_intent = journal.read_bytes()
+                if switched:
+                    for path, data in files.items():
+                        self.put(path, data)
+                    self.active.write_bytes(publisher.canonical_json(legacy["manifest"]))
+                original_active = self.active.read_bytes() if switched else None
+                legacy_write = {**args, "execution": "write", "expected_plan_sha256": transaction}
+                self.error("exact publication_review_sha256", legacy_write)
+                recovery_args = {**legacy_write, "execution": "plan"}
+                review = self.call("publish_approved_set", recovery_args)
+                self.assertTrue(review["publication_review"]["policy"]["legacy_recovery"])
+                if not switched:
+                    self.error("unfinished publication", self.publish(args)["write_arguments"])
+                self.assertIsNone(review["write_arguments"])
+                self.assertEqual(self.active.read_bytes() if self.active.exists() else None, original_active)
+                self.assertEqual(journal.read_bytes(), original_intent)
+                approval = {
+                    **args["owner_approval"], "evidence_reference": "New recovery decision",
+                    "publication_review_sha256": review["publication_review_sha256"],
+                }
+                recovery = self.call("publish_approved_set", {**recovery_args, "owner_approval": approval})
+                completed = self.publish(recovery["write_arguments"])
+                self.assertEqual(completed["new_manifest_sha256"], publisher.plan_sha256(legacy["manifest"]))
+                self.assertEqual(journal.read_bytes(), original_intent)
+                evidence, = control.glob("*.review.json")
+                self.assertEqual(json.loads(evidence.read_bytes())["owner_approval"], approval)
+                receipt = self.root / completed["receipt_path"]
+                receipt_bytes = receipt.read_bytes()
+                self.assertEqual(completed, self.publish(recovery["write_arguments"]))
+                self.assertEqual(completed, self.publish(legacy_write))
+                successor = self.packet("v1.1", completed["new_manifest_sha256"])
+                self.publish(self.publish(successor)["write_arguments"])
+                self.assertEqual(completed, self.publish(legacy_write))
+                self.assertEqual(receipt.read_bytes(), receipt_bytes)
 
     def test_occupied_archive_and_third_manifest_conflict(self):
         first = self.publish_first()

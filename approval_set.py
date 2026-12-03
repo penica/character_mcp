@@ -213,8 +213,17 @@ def _carry_proof(item, source, release, members, manifest_pin):
     }
 
 
+def _validate_version_token(name, version, style):
+    tokens = VERSION_TOKEN.findall(name)
+    dotted = "v." + version[1:]
+    allowed = {"legacy": (dotted,), "dotted": (dotted,), "undotted": (version,),
+               None: (dotted, version)}[style]
+    if len(tokens) != 1 or tokens[0] not in allowed:
+        raise ValueError(f"Use one canonical {' or '.join(allowed)} version token in {name!r}.")
+
+
 def _normalize(release_root, candidates_path, release_version, expected_member_ids, selection,
-               expected_current_manifest_sha256, overview):
+               expected_current_manifest_sha256, overview, *, version_token="legacy"):
     release = [] if release_root == "." else _path_parts(release_root)
     working = (
         [*release, "Candidates"] if candidates_path is None else _path_parts(candidates_path)
@@ -238,14 +247,12 @@ def _normalize(release_root, candidates_path, release_version, expected_member_i
 
     review_names = []
     published_names = []
-    target_version = "v." + release_version[1:]
     for row in selection:
         _validate_text(row.source_revision, "source_revision", 160)
         source = _path_parts(row.source_path)
         published = _basename(row.published_filename)
         # Match across the entire name so a second token cannot hide in the extension.
-        if VERSION_TOKEN.findall(published) != [target_version]:
-            raise ValueError(f"Use one canonical {target_version} version token in {published!r}.")
+        _validate_version_token(published, release_version, version_token)
         if not row.carry_forward and (
             source[:len(working)] != working
             or len(source) <= len(working)
@@ -523,7 +530,7 @@ def register_prepare_approval_set(mcp, root: Path, *, config=None):
             scope = project_scope(config, project_id, release_root)
             spec, release, working = _normalize(
                 release_root, candidates_path, release_version, expected_member_ids, selection,
-                expected_current_manifest_sha256, overview,
+                expected_current_manifest_sha256, overview, version_token=None,
             )
             if scope is not None:
                 authorize_working(scope, working)
@@ -539,6 +546,11 @@ def register_prepare_approval_set(mcp, root: Path, *, config=None):
                                 work_fd, destination, selection_id, spec, expected_plan_sha256,
                             )
                         if manifest is None:
+                            for row in selection:
+                                _validate_version_token(
+                                    row.published_filename, release_version,
+                                    scope.publication_version_token if scope else "legacy",
+                                )
                             with _checked_directory(root_fd, release):
                                 manifest, files = _build_packet(root_fd, spec, release)
                             digest = sha256(files[REVIEW_MANIFEST]).hexdigest()

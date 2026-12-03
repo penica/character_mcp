@@ -4,6 +4,11 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ## Unreleased
 
+### Changed
+
+- Publication writes require a caller-attested owner decision for the exact `publication_review_sha256` returned by a read-only plan. The digest binds destinations, sealed bytes, prior archive and retirement, and applicable policy. Completed legacy receipts remain replayable, and unfinished legacy journals support explicit owner-reviewed recovery.
+- Operator project configuration can require lowercase dotted `v.X.Y` or undotted `vX.Y` filename tokens for selected members and new derivatives. The legacy defaults and historical filenames are preserved.
+
 ### Fixed
 
 - Verify exact archived AppleDouble and XMP sidecars through project `inspect_file` with `preview: false`, returning byte count and SHA-256 against the completed candidate archive index.
