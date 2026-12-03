@@ -13,6 +13,12 @@ Implement a discoverable guide acknowledgment for high-consequence writes, prove
 
 The four lanes may start independently. Give each a topic worktree. Keep shared discovery edits disjoint where practical. The guide lane owns policy discovery and guide issuance. The summary lane owns its renderer and focused tests. Reconcile discovery together before merging. Land baseline concurrency and schema tests early where ready, then replay them against the final gate and summary branches. Treat deferred tool catalogs and blanket enforcement on all writes as follow-up decisions informed by measured client traces.
 
+## Cross-cutting baseline review
+
+Before changing the contracts, audit current tool annotations, client-visible schemas, discovery cost, error handoffs, and existing approval and recovery flows against the `mcp-builder` guidance. Record the observed build, transport, tool or field, expected behavior, actual result and reproduction for each finding. Keep the report portable so workers can use it without the skill installed.
+
+The production P1–P3 checks provide starting evidence. Raw Streamable HTTP schemas contain shared references, and a no-argument context call is compact. Explicit full detail retains the compatibility alias. Carry the remaining tester-rendered schema comparison into #108 and the fresh disposable protected edit and publication recovery check into #109. Share findings with #107 before finalizing the acknowledgment contract.
+
 ## Source patterns and decisions
 
 - [Home Assistant strict gate](https://github.com/homeassistant-ai/ha-mcp/blob/71724f2281c5d6daa5fc9f7b664e60077af4cae5/src/ha_mcp/strict_bps.py) maps guarded tools to specific guides, advertises the acknowledgment parameter, and keeps it out of semantic argument hashes. Character MCP should use guide- and operation-scoped receipts and block a new guarded write if configured guide issuance is unavailable.
