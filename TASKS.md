@@ -13,10 +13,10 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## Local housekeeping
 
-- `[o]` Add opt-in post-merge housekeeping. [Issue #112](https://github.com/penica/character_mcp/issues/112)
+- `[x]` Add opt-in post-merge housekeeping. [Issue #112](https://github.com/penica/character_mcp/issues/112)
   - Queue a bounded read-only report after primary main fast-forwards to origin/main and local acceptance is queued. Use the existing coordinator wake-up. Retain pending work if the configured Zellij target has no safe right split.
   - Synthetic tests cover the review reproductions, including enqueue during a drain, invalid handoff output, a misleading Codex command argument, and acceptance scheduling failure. The runbook installs a helper from a reviewed commit and takes the optional production endpoint from host configuration. [Installation and retry](docs/local-housekeeping.md)
-  - Next step: the coordinator owns host installation, live verification of the acceptance gate, pane targeting, wake-up and production probe, and PR publication.
+  - Finishing notes. Merged in PR #113 after independent review and fixes. The installed host hook preserved the acceptance guard. Live runs verified safe pane dispatch, a complete report, the production build probe, and coordinator wake-up. Post-merge acceptance passed on `1f41516`. Issue #112 is closed.
 
 ## Planned Codex integration
 
@@ -442,16 +442,16 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 [Worker implementation plan and examples](docs/handoffs/guide-acknowledgment-plan.md)
 
-- `[]` P1 · Review the existing Character MCP against the `mcp-builder` guidance before the client-contract changes.
+- `[o]` P1 · Review the existing Character MCP against the `mcp-builder` guidance before the client-contract changes.
   - Audit tool annotations and schemas, discovery and response size, actionable errors, and existing approval and retry flows. Record confirmed gaps and what already works.
   - Reuse the live P1–P3 checks as baseline evidence. Validate tester-rendered schemas through [#108](https://github.com/penica/character_mcp/issues/108) and a fresh disposable protected-edit and publication recovery run through [#109](https://github.com/penica/character_mcp/issues/109). Keep the findings linked to the guide acknowledgment pilot in [#107](https://github.com/penica/character_mcp/issues/107).
-- `[]` P1 · Require a guide acknowledgment for scoped lifecycle writes. [Issue #107](https://github.com/penica/character_mcp/issues/107)
+- `[o]` P1 · Require a guide acknowledgment for scoped lifecycle writes. [Issue #107](https://github.com/penica/character_mcp/issues/107)
   - Pilot on publication and governance. Verify the guide round trip, exact-write binding, approval separation, retry, and default-disabled compatibility.
-- `[]` P1 · Verify concurrent approved writes and receipt recovery. [Issue #109](https://github.com/penica/character_mcp/issues/109)
+- `[o]` P1 · Verify concurrent approved writes and receipt recovery. [Issue #109](https://github.com/penica/character_mcp/issues/109)
   - Baseline independently, then rerun the same race and recovery checks on the strict-mode candidate.
-- `[]` P2 · Add compact schema-derived tool summaries. [Issue #110](https://github.com/penica/character_mcp/issues/110)
+- `[o]` P2 · Add compact schema-derived tool summaries. [Issue #110](https://github.com/penica/character_mcp/issues/110)
   - Measure fresh-client discovery and response size without changing the existing default catalogue.
-- `[]` P2 · Baseline MCP schema size and verify rendered client contracts. [Issue #108](https://github.com/penica/character_mcp/issues/108)
+- `[o]` P2 · Baseline MCP schema size and verify rendered client contracts. [Issue #108](https://github.com/penica/character_mcp/issues/108)
   - Pin existing contracts first, then verify the additive acknowledgment field and integrated discovery.
 
 ## Task Log
