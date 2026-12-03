@@ -233,7 +233,11 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[]` P1 Compact editable masks. See gate 3 in the linked plan.
 - `[]` P1 Strand and opacity diagnostics. See gate 4 in the linked plan.
 - `[]` P1 Portable evidence recovery. See gate 5 in the linked plan.
-- `[]` P1 Scoped governance. See gate 6 in the linked plan.
+- `[x]` P1 Scoped governance. See gate 6 in the linked plan.
+  - Scope: exact per-operation project grants for candidate and QC registration, development status, decision entries, and known-limitations updates to explicitly granted non-approved registry rows.
+  - Acceptance: read-only plans pin existing targets and evidence. Writes verify the reviewed bytes under the project lock and recover through durable receipts. Disposable tests cover stale pins, duplicates, interruption, path escapes, and preservation of approval, historical and unrelated files.
+  - Added `govern_project`, exact operator grants in the bound configuration, and a [disposable fixture and guide](docs/mcp-guides/govern_project.md). Working status and technical QC carry no approval authority.
+  - Finishing notes: Nine governance tests passed on Python 3.11. Loopback MCP verified default and opt-in tool lists, all five operations, and receipt readback after restart. Fault injection verified recovery before installation, after installation, and after receipt creation. Keep one writable binding per target and keep its job journal available for retry. The integrated HTTPS run remains gate 8.
 - `[]` P1 Workflow resumption. See gate 7 in the linked plan.
 - `[]` P1 Real-size HTTPS acceptance. See gate 8 in the linked plan.
 
