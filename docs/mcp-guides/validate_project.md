@@ -154,3 +154,13 @@ extracts no files. A checksum-only ZIP gets a byte digest check.
 Other fixed limits include 4 MiB for text, 64 MiB and 32 Mi pixels per PNG,
 512 files per release, 32 panels per derivative, and 32 linked archives.
 Results include counts for findings omitted by the response limit.
+
+Release validation checks the encoded-content IDs of reopened published members
+when their manifest declares an asset ID policy. For the active release it also
+checks policy agreement and exact registry grants. A compatible working row, a
+granted new row awaiting registration, or an approved identical predecessor
+awaiting a path update produces `registry_registration_pending`. Missing
+registration without an authorized row, conflicting identity or paths, and
+inconsistent predecessor links are errors. Archived releases with an identity
+policy use the policy recorded in their archived manifest. Legacy manifests
+continue through the existing byte, archive and derivative checks.

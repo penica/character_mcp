@@ -50,7 +50,23 @@ from artifact_io import (
     plan_sha256,
 )
 from native_overview import MAX_STRIP_BYTES, NATIVE_OVERVIEW_NAME, verify_native_overview
+from png_snapshot import SIGNATURE, png_header
+from project_governance import MAX_DOCUMENT
 from protected_edit import ActionableToolError
+from publication_identity import (
+    grant_id,
+    identity_policy,
+    logical_member_id,
+    manifest_policy,
+    predecessor_grant,
+    predecessor_record,
+    registry_rows,
+    registry_state,
+    release_grants,
+    require_asset_id,
+    require_configured_identity_policy,
+    verify_predecessor,
+)
 
 CONTROL = ".publication"
 ARCHIVE_INDEX = "PUBLICATION_ARCHIVE.json"
@@ -344,38 +360,52 @@ def _prior_files(prior, release, pins):
     return version.replace("v.", "v"), rows, old
 
 
-def _new_manifest(spec, review, prior, prior_members, archive):
-    # Release-specific facts are replaced. Set descriptors and unknown metadata survive.
-    replaced = {
-        "schema_version", "status", "state", "approval_status", "approval", "active", "is_active",
-        "members", "derived_files", "overview", "derived_overview", "package", "supersedes",
-        "prior_release", "prior_active_release", "source", "release_verification", "evidence_paths",
-        "decision_ref",
-    }
-    manifest = {key: value for key, value in prior.items() if key not in replaced}
+def _new_manifest(spec, review, prior, prior_members, archive, policy, files):
+    # Only logical descriptors transfer to a new release. Evidence belongs to the reviewed selection.
+    manifest = {key: prior[key] for key in ("set", "set_id", "set_name", "character", "character_id", "backdrop")
+                if key in prior}
+    by_id = {}
+    for previous in prior_members:
+        member_id = logical_member_id(previous)
+        if member_id is None:
+            continue
+        if not isinstance(member_id, str) or _name_key(member_id) in by_id:
+            raise ValueError("Resolve ambiguous logical member IDs in the prior manifest.")
+        by_id[_name_key(member_id)] = previous
     members = []
+    used_ids = set()
     for row in review["members"]:
-        old = next((member for member in prior_members if
-                    member.get("member_id", member.get("view", member.get("member"))) == row["member_id"]), {})
-        identity = {"view", "member", "angle", "angle_degrees", "asset_id"}
-        prior_evidence = {
-            "approval_evidence", "candidate_version", "candidate_revision", "source_role",
-            "source_qc_path", "source_qc_sha256", "prior_published_path", "prior_sha256",
-            "immutable_provenance_path", "carry_forward_proof",
-        }
-        member = {
-            key: value for key, value in old.items()
-            if key in identity or (old.get("sha256") == row["sha256"] and key not in prior_evidence)
-        }
+        old = by_id.get(_name_key(row["member_id"]), {})
+        if old and logical_member_id(old) != row["member_id"]:
+            raise ValueError(f"Use the exact logical member ID {row['member_id']!r} from the prior manifest.")
+        member = {key: old[key] for key in ("view", "member", "angle", "angle_degrees") if key in old}
         member.update(
             member_id=row["member_id"], published_filename=row["published_filename"],
             release_version=spec["release_version"], sha256=row["sha256"], size_bytes=row["size_bytes"],
-            source_candidate_path=row["source_path"], source_candidate_revision=row["source_revision"],
-            review_copy_path=row["review_copy_path"], carry_forward=row["carry_forward"],
+            source_revision=row["source_revision"], review_copy_path=row["review_copy_path"],
+            carry_forward=row["carry_forward"],
         )
+        data = files[f"{spec['release_root']}/{row['published_filename']}"]
+        if row["published_filename"].lower().endswith(".png") and (policy or data.startswith(SIGNATURE)):
+            header = png_header(data)
+            member.update(width=header["width"], height=header["height"])
         if row["carry_forward"]:
             member["carry_forward_proof"] = row["carry_forward_proof"]
+        else:
+            member.update(source_candidate_path=row["source_path"], source_candidate_revision=row["source_revision"])
+        if policy:
+            asset_id = policy.asset_id(row["sha256"])
+            if asset_id in used_ids:
+                raise ValueError(f"Ambiguous duplicate encoded content for {asset_id!r} in the selected members.")
+            used_ids.add(asset_id)
+            member["asset_id"] = asset_id
+            if old:
+                member["prior_member"] = predecessor_record(spec["release_root"], old, archive)
+        elif old.get("sha256") == row["sha256"] and "asset_id" in old:
+            member["asset_id"] = old["asset_id"]
         members.append(member)
+    if policy:
+        manifest["asset_id_policy"] = policy.model_dump()
     approval = spec["owner_approval"]
     if approval is not None:
         manifest.update(
@@ -417,6 +447,42 @@ def _archive_spec(release, version, old, prior_pin):
     return {"release_version": version, "archive_path": "/".join(parent),
             "archived_manifest_path": manifest_path, "archived_manifest_sha256": prior_pin,
             "archived_files": files}
+
+
+def _identity_grants(intent, scope, *, root=None):
+    """Bind the applicable exact grants, optionally checking pre-publication registry state."""
+    policy = identity_policy(scope)
+    manifest = intent["manifest"]
+    if policy is None or manifest.get("asset_id_policy") != policy.model_dump():
+        raise ValueError("The publication asset ID policy changed. Reconcile the pending intent with the operator.")
+    release = intent["arguments"]["release_root"]
+    evidence = {}
+    for target, grant in release_grants(scope, release).items():
+        rows = None
+        if root is not None:
+            try:
+                rows = registry_rows(_read_file(root, _path_parts(target), MAX_DOCUMENT))
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"Restore a readable release registry JSON array at {target!r}.") from exc
+        mappings = {}
+        for member in manifest["members"]:
+            path = f"{release}/{member['published_filename']}"
+            asset_id = require_asset_id(policy, member.get("asset_id"), member["sha256"], path)
+            grant_id(grant, target, path, asset_id)
+            mapping = {"asset_id": asset_id}
+            if new_row := grant.new_rows.get(asset_id):
+                mapping["new_row"] = new_row.model_dump()
+            if rows is not None:
+                registry_state(rows, target, grant, member, path)
+            previous = member.get("prior_member")
+            if previous and previous["sha256"] != member["sha256"]:
+                predecessor = predecessor_grant(grant, target, previous)
+                mapping["predecessor"] = predecessor
+                if rows is not None:
+                    verify_predecessor(rows, target, member, path, previous, predecessor, registered=False)
+            mappings[path] = mapping
+        evidence[target] = mappings
+    return evidence
 
 
 def _plan(root, release, spec, active, scope, root_binding):
@@ -473,15 +539,21 @@ def _plan(root, release, spec, active, scope, root_binding):
         _snapshot(root, _path_parts(path), digest, FILE_LIMIT)
     if archive:
         _check_archive_absent(root, archive)
-    manifest = _new_manifest(spec, review, prior, prior_members, archive)
+    require_configured_identity_policy(scope, spec["release_root"], prior_members, review["members"])
+    policy = identity_policy(scope)
+    prior_policy = manifest_policy(prior, scope)
+    if prior_policy:
+        for member in prior_members:
+            require_asset_id(prior_policy, member.get("asset_id"), member["sha256"], member["published_filename"])
+    manifest = _new_manifest(spec, review, prior, prior_members, archive, policy, files)
     if len(canonical_json(manifest)) > MANIFEST_LIMIT:
         raise ValueError("The new release manifest exceeds the size limit.")
     intent = {"arguments": spec, "manifest": manifest, "files": new, "archive": archive}
-    intent["publication_review"] = _publication_review(intent, scope, root_binding)
+    intent["publication_review"] = _publication_review(intent, scope, root_binding, root=root)
     return intent, files
 
 
-def _publication_review(intent, scope, root_binding, *, legacy_recovery=False):
+def _publication_review(intent, scope, root_binding, *, legacy_recovery=False, root=None):
     spec = intent["arguments"]
     archived = _records(intent["archive"])
     policy = {
@@ -500,6 +572,9 @@ def _publication_review(intent, scope, root_binding, *, legacy_recovery=False):
                 path: grants[path] for path in intent["files"].keys() | archived.keys() if path in grants
             },
         )
+    if identity_policy(scope) is not None or "asset_id_policy" in intent["manifest"]:
+        policy["registry_grants"] = _identity_grants(intent, scope, root=root)
+        policy["asset_id_policy"] = identity_policy(scope).model_dump()
     if legacy_recovery:
         policy["legacy_recovery"] = True
     return {
@@ -914,9 +989,6 @@ def _plan_authorized(root, release_fd, release, spec, active, scope, root_bindin
     if decision_ref := spec.get("decision_ref"):
         attestation = _verify_decision(release_fd, spec, review)
         manifest = intent["manifest"]
-        # These fields belong to the previous release's inline approval.
-        for field in ("limitations", "intended_applications"):
-            manifest.pop(field, None)
         manifest.update(decision_ref=decision_ref, approval=attestation,
                         release_date=attestation["date"], scope=attestation["scope"])
         if len(canonical_json(manifest)) > MANIFEST_LIMIT:
@@ -1003,14 +1075,20 @@ def _write(root, release_fd, release, spec, active, transaction, scope, root_bin
                 raise ValueError(f"Unowned staging path for {path!r} is already occupied.")
     else:
         _authorize_intent(intent, scope, release)
-        review = _publication_review(intent, scope, root_binding, legacy_recovery=legacy)
         active_pin = _manifest_pin(active)
         previous = spec["expected_current_manifest_sha256"]
         if active_pin not in (previous, plan_sha256(intent["manifest"])):
             raise ValueError("A different active manifest conflicts with this publication transaction.")
+        recorded = active_pin != previous and "asset_id_policy" in intent["manifest"] and _optional(
+            release_fd, [CONTROL, f"{transaction}.receipt.json"], JOURNAL_LIMIT,
+        ) is not None
+        # A completed receipt uses its frozen identity policy. _complete still reopens all committed pins.
+        review = intent["publication_review"] if recorded else _publication_review(
+            intent, scope, root_binding, legacy_recovery=legacy, root=root if active_pin == previous else None,
+        )
         if decision_ref:
             saved_review = intent["publication_review"]
-            if active_pin == previous and plan_sha256(review) != plan_sha256(saved_review):
+            if plan_sha256(review) != plan_sha256(saved_review):
                 raise ValueError("The publication policy changed. The saved owner decision no longer applies.")
             attestation = _verify_decision(release_fd, spec, saved_review)
             if (intent["manifest"].get("approval") != attestation

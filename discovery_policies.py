@@ -11,6 +11,7 @@ class LifecyclePolicy(TypedDict):
     default_publication_version_token: str | None
     allow_project_lifecycle: bool
     project_publication_version_token: str | None
+    project_publication_asset_id_policy: NotRequired[dict[str, str]]
     authorized_release_roots: tuple[str, ...]
     external_release_derivatives: dict[str, dict[str, str]]
     prepare_candidates_with_project_id: bool
@@ -41,6 +42,8 @@ def describe_policies(tools: list[str], config: ProjectConfig | None) -> PublicP
             "default_publication_version_token": "legacy" if lifecycle_available else None,
             "allow_project_lifecycle": lifecycle_config is not None,
             "project_publication_version_token": config.publication_version_token if config else None,
+            **({"project_publication_asset_id_policy": config.publication_asset_id_policy.model_dump()}
+               if config and config.publication_asset_id_policy else {}),
             "authorized_release_roots": candidate_config.revision_roots if candidate_config else (),
             "external_release_derivatives": {
                 root: dict(lifecycle_config.external_release_derivatives[root])

@@ -8,6 +8,7 @@ from functools import partial
 from hashlib import sha256
 from inspect import signature
 from io import BytesIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -19,6 +20,7 @@ import httpx2
 from PIL import Image, ImageChops
 
 from approval_set import register_prepare_approval_set
+from lifecycle_validation_fixture import ASSET_PREFIX
 from project_config import load_project_config
 from publish_approved_set import register_publish_approved_set
 from server import create_server
@@ -111,6 +113,121 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
         path = urlsplit(run["endpoint"]).path
         return run, path, await self.connect(client, path)
 
+    async def test_publication_identity_blocks_stale_intent_and_registry_conflicts(self):
+        async with self.transport(fixture_mode="lifecycle") as client:
+            run, path, headers = await self.open_run(client)
+            call = partial(self.call, client, path, headers)
+            kit = (await call("get_fixture_manifest"))["sets"]["kit"]
+            selector = {key: kit["review"][key] for key in ("project_id", "release_root")}
+            selection = await call("prepare_approval_set", kit["review"])
+            sealed = await call("prepare_approval_set", selection["write_arguments"])
+            publication = {
+                "review_manifest_path": sealed["review_manifest_path"],
+                "review_manifest_sha256": sealed["review_manifest_sha256"],
+                "release_version": kit["review"]["release_version"],
+                "publication_kind": "first",
+            }
+            request = {**selector, "publication": publication}
+            intent = await call("plan_publication_intent", request)
+            decision = await call("record_project_owner_decision", {
+                **request, "publication_intent_sha256": intent["publication_intent_sha256"],
+                "request_id": "identity", "attestation": {
+                    "mode": "caller_attested", "decision": "approve", "scope": "release",
+                    "owner": "Fixture owner", "date": "2026-01-03", "instruction": "Approve the exact fixture plan.",
+                },
+            })
+            args = {**selector, **publication, "decision_ref": decision["decision_ref"]}
+            plan = await call("publish_approved_set", args)
+            run_dir = self.storage / run["run_id"]
+            registry_path = run_dir / "project" / kit["registry"]["path"]
+            original_rows = registry_path.read_bytes()
+            rows = json.loads(original_rows)
+            rows[0]["asset_id"] = "conflicting-id"
+            registry_path.write_text(json.dumps(rows))
+            conflict = await call("plan_publication_intent", request, error=True)
+            self.assertIn("conflicting ID, SHA-256 or path", str(conflict))
+            registry_path.write_text(json.dumps(rows[1:]))
+            missing = await call("plan_publication_intent", request, error=True)
+            self.assertIn("grant a new row", str(missing))
+            registry_path.write_bytes(original_rows)
+
+        config_path = run_dir / "project.json"
+        original_config = config_path.read_bytes()
+        config = json.loads(original_config)
+        config["publication_asset_id_policy"]["prefix"] = "different-"
+        config["governance"] = None
+        bad_grant = json.loads(original_config)
+        registry_grant = bad_grant["governance"]["release_registries"][kit["registry"]["path"]]["rows"]
+        some_id = kit["registry_transitions"][-1]["member"]["asset_id"]
+        registry_grant["wrong-asset"] = registry_grant.pop(some_id)
+        config_path.write_text(json.dumps(bad_grant))
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            conflict = await call("plan_publication_intent", request, error=True)
+            self.assertIn("conflicting registry grants", str(conflict))
+        no_policy = json.loads(original_config)
+        del no_policy["publication_asset_id_policy"]
+        config_path.write_text(json.dumps(no_policy))
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            missing_policy = await call("plan_publication_intent", request, error=True)
+            self.assertIn("Configure publication_asset_id_policy", str(missing_policy))
+        config_path.write_text(json.dumps(config))
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            changed = await call("plan_publication_intent", request)
+            self.assertNotEqual(changed["publication_intent_sha256"], intent["publication_intent_sha256"])
+            stale = await call("publish_approved_set", args, error=True)
+            self.assertIn("different publication intent", str(stale))
+        config_path.write_bytes(original_config)
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            with patch("publish_approved_set._complete", side_effect=ValueError("Fixture interruption")):
+                await call("publish_approved_set", plan["write_arguments"], error=True)
+        config_path.write_text(json.dumps(config))
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            await call("plan_publication_intent", request, error=True)
+            rejected = await call("publish_approved_set", plan["write_arguments"], error=True)
+            self.assertIn("asset ID policy changed", str(rejected))
+            self.assertFalse((run_dir / "project" / plan["manifest_path"]).exists())
+        config_path.write_bytes(original_config)
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            completed = await call("publish_approved_set", plan["write_arguments"])
+            self.assertEqual(completed["new_manifest_sha256"], plan["new_manifest_sha256"])
+            registry_path.write_text(json.dumps(rows))
+            report = await call("validate_project", {**kit["validation"], "persist": False})
+            self.assertEqual(report["status"], "fail")
+            self.assertIn("registry_identity_conflict", {finding["code"] for finding in report["findings"]})
+            registry_path.write_bytes(original_rows)
+            manifest_path = run_dir / "project" / completed["manifest_path"]
+            original_manifest = manifest_path.read_bytes()
+            corrupt = json.loads(original_manifest)
+            corrupt["members"][0]["asset_id"] = "stale-manifest-id"
+            encoded = json.dumps(corrupt).encode()
+            manifest_path.write_bytes(encoded)
+            report = await call("validate_project", {**kit["validation"], "persist": False})
+            self.assertIn("invalid_asset_identity", {finding["code"] for finding in report["findings"]})
+            blocked = await call("govern_project", {
+                **{key: kit["stage"][key] for key in ("project_id", "job_id")},
+                "expected_before_sha256": kit["registry"]["sha256"],
+                "operation": {"kind": "record_release_transition", "target": kit["registry"]["path"],
+                              "manifest": {"path": completed["manifest_path"], "sha256": sha256(encoded).hexdigest()},
+                              **kit["registry_transitions"][0]},
+            })
+            self.assertEqual(blocked["status"], "blocked")
+            self.assertIn("must use asset ID", blocked["message"])
+            manifest_path.write_bytes(original_manifest)
+        config_path.write_text(json.dumps(config))
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            self.assertEqual(await call("publish_approved_set", plan["write_arguments"]), completed)
+            report = await call("validate_project", {**kit["validation"], "persist": False})
+            self.assertIn("asset_id_policy_mismatch", {finding["code"] for finding in report["findings"]})
+        self.assertEqual(sha256((run_dir / "project" / sealed["review_manifest_path"]).read_bytes()).hexdigest(),
+                         sealed["review_manifest_sha256"])
+
     async def test_lifecycle_fresh_client_stops_and_resumes_with_fixture_consent(self):
         prepared = {}
         sheets = {}
@@ -192,6 +309,17 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
                 }
                 request = {**selector, "publication": publication}
                 intent = await call("plan_publication_intent", request)
+                members = intent["publication_intent"]["members"]
+                self.assertEqual([row["asset_id"] for row in members],
+                                 [ASSET_PREFIX + row["sha256"] for row in review["selection"]])
+                self.assertTrue(all("unknown_prior_evidence" not in row for row in members))
+                if key == "turnaround":
+                    self.assertTrue(members[2]["carry_forward"])
+                    self.assertIn("carry_forward_proof", members[2])
+                    self.assertNotIn("source_candidate_path", members[2])
+                    self.assertFalse(members[1]["carry_forward"])
+                    self.assertEqual(members[1]["sha256"], members[1]["prior_member"]["sha256"])
+                    self.assertIn("source_candidate_path", members[1])
                 await call("publish_approved_set", {**selector, **publication, "execution": "write"}, error=True)
                 self.assertEqual((await call("get_project_owner_decision", {
                     **selector, "request_id": "gate6-test",
@@ -253,6 +381,10 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(denied["status"], "blocked")
                 status = await govern(dataset["status"], kind="update_markdown_section", heading="Publication",
                                       body=f"Fixture published {publication['release_version']}.")
+                pending = await call("validate_project", {**dataset["validation"], "persist": False})
+                self.assertEqual(pending["status"], "pass_with_warnings")
+                self.assertEqual(sum(f["code"] == "registry_registration_pending" for f in pending["findings"]),
+                                 len(dataset["registry_transitions"]))
                 registry = dataset["registry"]
                 for transition in dataset["registry_transitions"]:
                     registry = await govern(registry, kind="record_release_transition", manifest=manifest, **transition)

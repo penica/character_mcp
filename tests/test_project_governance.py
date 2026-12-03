@@ -589,7 +589,7 @@ class GovernanceHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(registry_result["status"], "verified", registry_result)
                 current = json.loads((project / registry["path"]).read_bytes())
                 self.assertEqual(sum(row.get("approval_status") == "APPROVED" for row in current), 8)
-                self.assertEqual(sum(row.get("approval_status") == "SUPERSEDED" for row in current), 6)
+                self.assertEqual(sum(row.get("approval_status") == "SUPERSEDED" for row in current), 5)
                 self.assertIn({"unrelated": "preserve"}, current)
 
                 checksum_args = request(inventory, unrelated + retired + unrelated, kind="remove_retired_checksum",

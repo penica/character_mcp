@@ -357,6 +357,19 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[]` P4 · Decide whether to standardize write recovery after P5.
   - Inventory existing retry and recovery semantics across candidate preparation, publication, edit records and other lifecycle writes. Use the traces to decide whether to proceed or mark this task inapplicable. If justified, design an additive status and recovery block with consistent meanings for `pending_write`, `committed` and `resume_required`, plus one predictable location for exact retry arguments.
   - Preserve existing response fields, content pins, plan/write gates, half-open geometry, immutable provenance and owner approval boundaries. Verify lost responses and restarts on disposable fixtures, including failure when changed inputs invalidate a prior plan or decision.
+## P0 publication content identity
+
+[Issue #89](https://github.com/penica/character_mcp/issues/89).
+
+- `[x]` Reproduce successor members inheriting predecessor asset IDs. Trace planning, owner decisions, writer and recovery. Audit inherited metadata and preserve existing sealed selections and historical artifacts.
+  - Successor construction inherited stale IDs on changed bytes and copied arbitrary fields on identical bytes. The archive retains the exact predecessor manifest.
+- `[x]` Resolve successor identities under explicit project policy and exact registry grants. Rebuild content and release facts from verified evidence. Keep logical member fields, distinguish explicit carry-forward from identical re-selection, and reject ambiguous or conflicting mappings before approval.
+  - The opt-in SHA-256 policy binds the computed IDs and exact destination and predecessor grants into owner intent and unfinished recovery.
+- `[x]` Enforce the same identity in governance and read-only release validation. Distinguish pending registry registration from corruption. Cover first, changed, mixed, unchanged, legacy and non-content-addressed releases.
+  - Validation reports pending registration separately from absent or conflicting registry mappings. Archived manifests use their recorded policy when present.
+- `[x]` Exercise disposable eight-member publication with external seven-panel derivative, exact approval, archive, registry, documents, checksums, restart and retries. Verify stale intent rejection and historical receipts.
+  - The disposable MCP fixture covers a first publication and a mixed eight-member supersession with a native seven-panel overview, governance and registry readback, policy mismatch, stale intent and restart recovery.
+- `[]` Review, merge, deploy with rollback, and rerun both production plans against the original sealed review. Require all eight expected IDs, new intent digest, unchanged review and active manifest pins, and passing release validation. No production approval or publication.
 
 ## Task Log
 
