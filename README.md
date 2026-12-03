@@ -20,6 +20,8 @@ python3 -m venv .venv
 
 Add `http://127.0.0.1:8765/mcp` to an MCP client using Streamable HTTP. Use `--port` to change the listening port. The server binds to loopback and writes request and lifecycle logs to the terminal. See [SECURITY.md](SECURITY.md) for network access and reporting.
 
+For a disposable project lifecycle run, see the [gate 6 operator bootstrap and verification matrix](docs/handoffs/lifecycle-validation-acceptance.md) and [fresh-client MCP runbook](docs/mcp-guides/lifecycle_validation.md).
+
 ## Tools
 
 Start with `--edit-root /path/to/job-root` to enable the image and artifact tools. Use a dedicated directory containing the inputs intended for this server. Paths are relative to that directory.

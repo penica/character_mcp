@@ -1,0 +1,104 @@
+# Gate 6 disposable lifecycle acceptance
+
+[Issue #72](https://github.com/penica/character_mcp/issues/72) covers the exact
+project lifecycle. The synthetic lifecycle mode composes the existing stage,
+review, approval, decision, publication, governance, validation and inspection
+tools in one disposable binding. The fixture derives grants from inputs it
+generated. The native strip oracle assembles and encodes the expected pixels
+with Pillow independently of the approval renderer. Prior manifest and image
+pins come from the original seed bytes.
+
+## Operator bootstrap
+
+Use a checkout with the dependencies from `requirements.txt` installed.
+
+~~~bash
+storage="$(mktemp -d)"
+.venv/bin/python validation_server.py --fixture-mode lifecycle \
+  --storage-root "$storage" --port 18876 --max-runs 2 \
+  --server-version "$(git rev-parse --short HEAD)"
+~~~
+
+The bootstrap is `http://127.0.0.1:18876/character-validation/mcp`. The client
+must be able to reach it and the returned run endpoint. Keep the same mode,
+storage and port to resume after a restart. Each run has a distinct random
+ID, project, job, fixture manifest and operator config. Storage is retained
+and bounded by `--max-runs`. The operator manages its lifetime.
+
+The CLI is the minimal configuration. It generates `project.json` outside
+both bound roots. The config has the run's project and job IDs, project root,
+two exact revision roots and their candidate directories, an empty QC list,
+project lifecycle enabled and the dotted version token. Each native overview
+destination has an exact path and SHA-256 grant under the owning release in
+`external_release_derivatives`. The release validator has separate read
+grants for the same roots and derivative pins. Governance grants cover
+one status section and one registry per release, with exact asset IDs and
+target paths. The unrelated validation section and registry data serve as
+preservation checks. There are no repository validation, external source
+or transport, ComfyUI, or automatic evidence bundle settings.
+
+## Independent client procedure
+
+1. Start a new MCP client with only the bootstrap connection and the
+   copyable assignment. Record the negotiated MCP protocol, server build
+   and Character contract reported by discovery, along with which guide
+   and tools were available. Follow the [MCP-only runbook](../mcp-guides/lifecycle_validation.md).
+2. At the checkpoint, inspect both intent digests, the pinned visuals,
+   versions, archive plan and retirements. Record the decision and publication
+   steps as BLOCKED pending explicit authorization for the two disposable
+   intents. If the owner elects to proceed, supply the actual instruction
+   for those exact fixture intents and save the resumed evidence.
+3. Give the run URL and pinned handoff to a fresh verifier session. Check
+   the active and archived files, native crop digests, governed document
+   state and persisted validation report using the guide. Record outcome per
+   step as PASS, FAIL, BLOCKED or NOT RUN, preserving the distinction between
+   technical completion, attestation, publication, documentation and validation.
+4. For interrupted documentation, use the saved write arguments for the
+   interrupted operation and verify its receipt. A completed publication
+   should keep the same manifest, decision and archive pins.
+
+## Verification matrix
+
+The developer column includes the new lifecycle fixture and existing targeted
+regressions on smaller fixtures where indicated. Deployed and independent
+columns require their own runs. Fresh SDK sessions and the local verifier
+inside the harness are developer evidence.
+
+Run the focused developer suite after installing `requirements-dev.txt`.
+
+~~~bash
+.venv/bin/python -m unittest discover -s tests -p test_validation_server.py -v
+~~~
+
+The standalone CLI smoke check initialized over loopback and listed
+`get_context` and `get_tool_guide`. The two-set workflow also passed against
+the validation CLI over loopback TCP, with a server process restart between
+the checkpoint and synthetic developer authorization.
+
+| Check | Developer | Deployed MCP | Independent client | Developer evidence |
+| --- | --- | --- | --- | --- |
+| Bootstrap, compact guide, exact grants, fresh sessions, restart and run isolation | PASS | NOT RUN | NOT RUN | `test_lifecycle_fresh_client_stops_and_resumes_with_fixture_consent` |
+| Eight mixed selections, two carry-forwards, distinct review sheets and seven native panels | PASS | NOT RUN | NOT RUN | Lifecycle fixture test |
+| Independent three-member first release and two native panels | PASS | NOT RUN | NOT RUN | Lifecycle fixture test |
+| Missing and duplicate members, unsupported version, unavailable authorization | PASS | NOT RUN | NOT RUN | Lifecycle fixture test |
+| Decision and scope mismatch, candidate drift after selection and approval, stale manifest and destination conflicts | PASS | NOT RUN | NOT RUN | Lifecycle fixture decision mismatch plus `test_project_owner_decision_fault_restart_and_binding` and `test_decision_publication_native_archive_and_restart` |
+| Occupied archive and third active manifest conflict | PASS | NOT RUN | NOT RUN | `test_occupied_archive_and_third_manifest_conflict` |
+| Decision, publication and document interruption, retry after committed response loss, restart and contention | PASS | NOT RUN | NOT RUN | Decision and publication fault-and-restart regressions, `test_creation_interruption_retry_and_lost_response` and governance lock/recovery tests |
+| Publication, complete archive, registry transitions and scoped status updates | PASS | NOT RUN | NOT RUN | Lifecycle fixture test with labeled developer-only synthetic consent |
+| Independent MCP byte and crop readback inside the developer harness, release validation, persisted report and rerun | PASS | NOT RUN | NOT RUN | Lifecycle fixture test with a new MCP session |
+| Corrupt data, unavailable checks and unrelated baseline findings | PASS | NOT RUN | NOT RUN | `test_project_validation.py` |
+| Human fixture authorization and separately operated fresh-client acceptance | NOT RUN | NOT RUN | NOT RUN | Requires the explicit checkpoint and independent execution |
+
+## Limits
+
+The fixtures exercise publication and release-scoped validation with small
+synthetic RGB canvases. The prior release is seeded and the smaller release
+uses a separate first-publication sequence. Fault injection lives in developer
+tests. The run mode adds no remote fault controls or synthetic attestation
+tools. The existing decision tool trusts caller attestation. The checkpoint
+therefore depends on the client relaying the actual explicit instruction.
+Repository-wide audit, exported-set provenance, history maps and
+checksum updates have separate developer coverage. The guide expects a client
+that supports dynamic Streamable HTTP connections and renders native MCP
+image content. Production compatibility and deployed verification require
+separate evidence.

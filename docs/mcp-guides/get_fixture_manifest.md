@@ -20,3 +20,7 @@ Use `decoded_pixel_sha256` for current inspection and protected edit, and
 `raw_pixel_sha256` for legacy fixture inspection. See the [Phase 4
 acceptance runbook](pilot-phase-4-acceptance.md) for copyable calls and the
 contract-dependent checks.
+
+For `fixture_mode: "lifecycle"`, use the `sets` object and follow the
+[lifecycle validation runbook](lifecycle_validation.md), also available through
+`get_tool_guide({"tool_name":"lifecycle_validation"})` on that run.

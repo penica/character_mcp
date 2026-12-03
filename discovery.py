@@ -176,7 +176,8 @@ def public_endpoint(url: str | None, option: str) -> str | None:
 def register_discovery(
     mcp, *, config: ProjectConfig | None, has_job_root: bool,
     workflows: list[str], server_version: str, environment: Environment,
-    validation_url: str | None, lifecycle_project_root: bool, r02_validation: bool = False, r03_validation: bool = False,
+    validation_url: str | None, lifecycle_project_root: bool, r02_validation: bool = False,
+    r03_validation: bool = False, lifecycle_validation: bool = False,
 ):
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     async def get_context(detail: Literal["full", "compact"] = "full") -> ContextResult:
@@ -277,7 +278,9 @@ def register_discovery(
                     workflow: "connectivity_probe" if workflow == "solid_color" else "unchecked"
                     for workflow in enabled_workflows
                 },
-                "first_call": {"name": "get_tool_guide", "arguments": {"tool_name": SKILL_NAME}},
+                "first_call": {"name": "get_tool_guide", "arguments": {
+                    "tool_name": "lifecycle_validation" if lifecycle_validation else SKILL_NAME,
+                }},
                 "validation": {
                     "available": validation_url is not None,
                     "connection_scope": "separate" if validation_url else None,
@@ -291,6 +294,8 @@ def register_discovery(
         extra_guides = {"r02_validation"} if r02_validation else set()
         if r03_validation:
             extra_guides.add("r03_validation")
+        if lifecycle_validation:
+            extra_guides.add("lifecycle_validation")
         guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES} | extra_guides)
         guide_calls = {
             name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
@@ -395,6 +400,7 @@ def register_discovery(
             elif re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool_name) and (
                 (tool_name != "r02_validation" or r02_validation)
                 and (tool_name != "r03_validation" or r03_validation)
+                and (tool_name != "lifecycle_validation" or lifecycle_validation)
             ):
                 markdown = read_packaged_file(GUIDE_DIRECTORY, f"{tool_name}.md").decode("utf-8")
         except (OSError, ValueError):
