@@ -431,6 +431,19 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - The combined disposable MCP catalogue passed a protected outpaint, original RGBA readback, exact replay, export retry, and independent project and active manifest inspection. A second fresh validation run submitted both pinned pose fixtures from the public manifest, verified graph receipts, reopened native previews, and recovered the original jobs after the validation server restarted with the packaged graphs.
   - [Acceptance report, exact hashes, operating scope and rollout/rollback](docs/handoffs/local-generation-acceptance.md). The expansion is opt-in. The production connection and Daisy project were outside these tests. Independent ChatGPT testing over private HTTPS requires an operator-provided validation URL.
 
+## Guide acknowledgment and MCP client contracts
+
+[Worker implementation plan and examples](docs/handoffs/guide-acknowledgment-plan.md)
+
+- `[]` P1 · Require a guide acknowledgment for scoped lifecycle writes. [Issue #107](https://github.com/penica/character_mcp/issues/107)
+  - Pilot on publication and governance. Verify the guide round trip, exact-write binding, approval separation, retry, and default-disabled compatibility.
+- `[]` P1 · Verify concurrent approved writes and receipt recovery. [Issue #109](https://github.com/penica/character_mcp/issues/109)
+  - Baseline independently, then rerun the same race and recovery checks on the strict-mode candidate.
+- `[]` P2 · Add compact schema-derived tool summaries. [Issue #110](https://github.com/penica/character_mcp/issues/110)
+  - Measure fresh-client discovery and response size without changing the existing default catalogue.
+- `[]` P2 · Baseline MCP schema size and verify rendered client contracts. [Issue #108](https://github.com/penica/character_mcp/issues/108)
+  - Pin existing contracts first, then verify the additive acknowledgment field and integrated discovery.
+
 ## Task Log
 
 - `[x]` Define Zellij pane and tab placement for coding workers. [Issue #74](https://github.com/penica/character_mcp/issues/74)
