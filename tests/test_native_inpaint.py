@@ -102,7 +102,7 @@ class NativeInpaintTests(unittest.IsolatedAsyncioTestCase):
                 await self.call(client, "comfy_generate", submit, "solid_color")
             async with self.session(*args, "--enable-native-inpaint", "--enable-text-to-image") as client:
                 tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-                self.assertEqual(set(tools), streamable_http.ROOT_TOOLS | {"comfy_generate", "regional_generation"})
+                self.assertEqual(set(tools), streamable_http.ROOT_TOOLS | {"comfy_generate", "regional_generation", "generate_variations"})
                 Draft202012Validator.check_schema(tools["comfy_generate"].input_schema)
                 context = await self.call(client, "get_context", {"detail": "full"})
                 self.assertEqual(context["generation_workflows"],

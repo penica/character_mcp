@@ -395,7 +395,10 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Five serialized XPU controls in `bf51009` verified sampler masking and independent visual reference conditioning. The [qualification report](docs/handoffs/qwen-masked-qualification.md) records the VAE boundary behavior and archived model gaps.
   - Implemented public opt-in `masked_inpaint` and `reference_inpaint` with separately pinned generation masks, exact staged inputs, node and model readiness, and UUID recovery. Regional restore reads the retained raw PNG and returns the existing protected review and apply handoff with independent permission, exclusions and opacity.
   - Verified the public flow against a synthetic loopback backend. A fresh disposable MCP client qualified both workflows on the local XPU, checked both history receipts, recovered the original masked job by key after the server restarted, and verified the reference-inpaint native preview.
-- `[]` High · Add qualified image-to-image, multiple-reference generation and bounded variations.
+- `[o]` High · Add qualified image-to-image, multiple-reference generation and bounded variations.
+  - Implemented bounded FLUX.2 Klein text-to-image groups on the isolated variations lane. See the [MCP guide](docs/mcp-guides/generate_variations.md) for the normalized group manifest, seed sequence, serial admission, and existing generation receipt recovery. Native and reference recipe work remains with the coordinator.
+  - Synthetic Streamable HTTP verification covered concurrent calls through two processes sharing the job root, queue busy retry, restart and history recovery after a lost response, settings conflicts, seed overflow, partial failure, and replay verification of completed child receipts. Existing CI discovers these tests.
+  - Live XPU acceptance verified two distinct PNGs from one group, both history receipts, serial admission, and identical completed retries. Bounded variations landed in PR #97. Native inpainting is tracked in PR #98.
 - `[]` Medium · Qualify and implement outpaint, upscale, pose, depth and contour workflows.
 - `[]` Release gate · Complete MCP guides, regression and live validation matrices, fresh-client acceptance, rollout and rollback instructions.
 

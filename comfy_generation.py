@@ -1,6 +1,6 @@
 """Submit and recover bundled local ComfyUI workflows."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
 from hashlib import sha256
@@ -547,10 +547,13 @@ def generation_status(client, job, record):
     return result
 
 
-def run_generation(client, root, action, key, settings, *, flux_template=None):
+def run_generation(
+    client, root, action, key, settings, *, flux_template=None, locked_root_fd=None, expected_template_sha256=None,
+):
+    lock = locked_root(root) if locked_root_fd is None else nullcontext(locked_root_fd)
     job = root / f"character-mcp-comfy-{key}"
     try:
-        with locked_root(root) as root_fd:
+        with lock as root_fd:
             record = None
             if job.is_symlink():
                 raise ExpectedJobError("Ask the operator to inspect the symlink at the job path.")
@@ -567,13 +570,16 @@ def run_generation(client, root, action, key, settings, *, flux_template=None):
                         or not isinstance(record.get("inputs"), list)
                         or any(not isinstance(item, dict) for item in record["inputs"])):
                     raise ExpectedJobError("Ask the operator to inspect the job record before retrying.")
+            if record is not None:
+                if settings is not None and settings != record["settings"]:
+                    raise ExpectedJobError("Use the original settings or a new submission key.")
+                if expected_template_sha256 is not None and record.get("template_sha256") != expected_template_sha256:
+                    raise ExpectedJobError("Ask the operator to inspect the child receipt's recipe template pin.")
             if action == "status":
                 if record is not None:
                     return generation_status(client, job, record)
                 return {"status": "unknown", "submission_key": key,
                         "recovery": "Check the submission key or submit a job with it."}
-            if record is not None and settings != record["settings"]:
-                raise ExpectedJobError("Use the original settings or a new submission key.")
             inputs, snapshots = [], []
             working_size = None
             if settings["workflow_id"] in native.WORKFLOWS:
@@ -598,6 +604,28 @@ def run_generation(client, root, action, key, settings, *, flux_template=None):
             )
     except OSError as exc:
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
+
+
+def normalize_text_to_image(prompt, width, height, steps, seed) -> flux.TextToImageSettings:
+    try:
+        prompt_size = len(prompt.encode("utf-8")) if prompt else 0
+    except UnicodeEncodeError as exc:
+        raise ActionableToolError("Supply a valid UTF-8 prompt.") from exc
+    if not prompt or not prompt.strip() or prompt_size > flux.MAX_PROMPT_BYTES:
+        raise ActionableToolError(f"Supply a nonempty prompt of at most {flux.MAX_PROMPT_BYTES} UTF-8 bytes.")
+    options = {"width": width, "height": height, "steps": steps, "seed": seed}
+    options = {name: flux.DEFAULTS[name] if value is None else value for name, value in options.items()}
+    for name in ("width", "height"):
+        edge = options[name]
+        if type(edge) is not int or not flux.MIN_EDGE <= edge <= flux.MAX_EDGE or edge % flux.EDGE_MULTIPLE:
+            raise ActionableToolError(
+                f"Supply {name} from {flux.MIN_EDGE} to {flux.MAX_EDGE} in multiples of {flux.EDGE_MULTIPLE}."
+            )
+    if type(options["steps"]) is not int or not 1 <= options["steps"] <= flux.MAX_STEPS:
+        raise ActionableToolError(f"Supply steps from 1 to {flux.MAX_STEPS}.")
+    if type(options["seed"]) is not int or not 0 <= options["seed"] < 2**flux.SEED_BITS:
+        raise ActionableToolError(f"Supply an unsigned {flux.SEED_BITS}-bit seed.")
+    return {"workflow_id": "text_to_image", "prompt": prompt, **options}
 
 
 def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False,
@@ -678,25 +706,7 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         elif workflow_id == "text_to_image" and enable_text_to_image:
             if any(value is not None for value in (color, target_path, reference_paths)):
                 raise ActionableToolError("Use only prompt, width, height, steps and seed for text_to_image.")
-            try:
-                prompt_size = len(prompt.encode("utf-8")) if prompt else 0
-            except UnicodeEncodeError as exc:
-                raise ActionableToolError("Supply a valid UTF-8 prompt.") from exc
-            if not prompt or not prompt.strip() or prompt_size > flux.MAX_PROMPT_BYTES:
-                raise ActionableToolError(f"Supply a nonempty prompt of at most {flux.MAX_PROMPT_BYTES} UTF-8 bytes.")
-            options = {"width": width, "height": height, "steps": steps, "seed": seed}
-            options = {name: flux.DEFAULTS[name] if value is None else value for name, value in options.items()}
-            for name in ("width", "height"):
-                edge = options[name]
-                if type(edge) is not int or not flux.MIN_EDGE <= edge <= flux.MAX_EDGE or edge % flux.EDGE_MULTIPLE:
-                    raise ActionableToolError(
-                        f"Supply {name} from {flux.MIN_EDGE} to {flux.MAX_EDGE} in multiples of {flux.EDGE_MULTIPLE}."
-                    )
-            if type(options["steps"]) is not int or not 1 <= options["steps"] <= flux.MAX_STEPS:
-                raise ActionableToolError(f"Supply steps from 1 to {flux.MAX_STEPS}.")
-            if type(options["seed"]) is not int or not 0 <= options["seed"] < 2**flux.SEED_BITS:
-                raise ActionableToolError(f"Supply an unsigned {flux.SEED_BITS}-bit seed.")
-            settings = {"workflow_id": workflow_id, "prompt": prompt, **options}
+            settings = normalize_text_to_image(prompt, width, height, steps, seed)
         elif workflow_id in native.WORKFLOWS and enable_native_inpaint:
             if solid_options or not target_path or generation_mask is None:
                 raise ActionableToolError("Supply target_path and generation_mask. Omit width, height and color.")
@@ -762,3 +772,8 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         model.model_config["extra"] = "forbid"
         model.model_rebuild(force=True)
         tool.parameters = model.model_json_schema(by_alias=True)
+
+    if enable_text_to_image:
+        from generation_variations import register_variations
+
+        register_variations(mcp, root, client, flux_template)
