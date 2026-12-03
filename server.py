@@ -97,7 +97,7 @@ def create_server(
 
     register_region_analysis(mcp, root)
     register_feature_selection(mcp, root)
-    register_protected_edit(mcp, root, server_version=server_version, contract_version=CONTRACT_VERSION)
+    register_protected_edit(mcp, root, server_version=server_version, contract_version=CONTRACT_VERSION, config=config)
     register_prepare_donor(mcp, root)
     register_normalize_image_color(mcp, config.job_root if config else root)
     register_alignment(mcp, root)

@@ -231,7 +231,10 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 [Issue #53](https://github.com/penica/character_mcp/issues/53) · [Evidence and implementation gates](docs/handoffs/daisy-back-r03-tooling.md).
 
-- `[]` P0 Recoverable previews. See gate 1 in the linked plan.
+- `[x]` P0 Recoverable previews. See gate 1 in the linked plan.
+  - Extended `protected_edit` and `protected_receipts` with a job-scoped request reservation, per-request lock, and atomic review and PNG seal. Recovery reopens the existing receipt and exposes exact `inspect_file` calls.
+  - Finishing notes: Disposable fixture checks covered TCP disconnect after seal, fresh-session recovery, interruption before seal, concurrent requests, changed inputs, metadata and selected delivery, compact fallback, base64 budgeting, legacy receipts, and explicit approval. The existing CI discovery command includes the new regression suite.
+  - Lesson learned: Persist the review and its artifact pins before building the MCP response so a client can recover the same review through a fresh session. Integrated real-size HTTPS acceptance stays in gate 8.
 - `[]` P0 Full-image tiled analysis. See gate 2 in the linked plan.
 - `[]` P1 Compact editable masks. See gate 3 in the linked plan.
 - `[]` P1 Strand and opacity diagnostics. See gate 4 in the linked plan.

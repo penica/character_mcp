@@ -2773,7 +2773,14 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 tools = {tool.name: tool for tool in (await session.list_tools()).tools}
                 self.assertEqual(set(tools), ROOT_TOOLS | BOUND_TOOLS)
                 schema = tools["protected_edit"].input_schema
-                self.assertEqual(set(schema["required"]), {"stage", "base_path", "mask_path"})
+                self.assertEqual(set(schema["required"]), {"stage"})
+                for stage in ("preview", "apply"):
+                    for path in ("base_path", "mask_path"):
+                        incomplete = {"stage": stage, "base_path": "base.png", "mask_path": "mask.png"}
+                        del incomplete[path]
+                        error = await session.call_tool("protected_edit", incomplete)
+                        self.assertTrue(error.is_error)
+                        self.assertIn("Supply base_path and mask_path", error.content[0].text)
                 self.assertFalse(schema["properties"]["include_proposed"]["default"])
                 args = dict(stage="preview", base_path="base.png", mask_path="mask.png",
                             donor_path="donor.png", exclusions_path="exclusions.png",
