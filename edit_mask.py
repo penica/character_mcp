@@ -14,12 +14,13 @@ from PIL import Image, ImageChops, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from typing_extensions import NotRequired, TypedDict
 
+from image_coordinates import NativeInteger
 from protected_edit import ActionableToolError, ExpectedJobError, load_png
 
 MAX_VERTICES = 4096
 PREVIEW_LIMIT = 768
-Point = Annotated[tuple[StrictInt, StrictInt], Field(description="Native pixel center [x, y].")]
-Opacity = Annotated[StrictInt, Field(ge=0, le=255)]
+Point = Annotated[tuple[NativeInteger, NativeInteger], Field(description="Native pixel center [x, y].")]
+Opacity = Annotated[StrictInt, Field(ge=0, le=255, description="Use a JSON integer token, such as 128.")]
 
 
 class Polygon(BaseModel):
@@ -30,7 +31,7 @@ class Polygon(BaseModel):
 class Stroke(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stroke: Annotated[list[Point], Field(min_length=2, max_length=MAX_VERTICES)]
-    width_px: Annotated[StrictInt, Field(gt=0)]
+    width_px: Annotated[StrictInt, Field(gt=0, description="Use a positive JSON integer token, such as 1.")]
 
 
 class OpacityPolygon(Polygon):

@@ -1,5 +1,6 @@
 """Generate same-scale review sheets and exact PNG pixel evidence."""
 
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -11,9 +12,11 @@ from mcp.server.mcpserver import Image as MCPImage
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageChops, ImageDraw
-from pydantic import Field, StrictInt
+from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
+from image_coordinates import NativeInteger
+from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
 from protected_edit import load_mask, load_png
 
 PANEL_LIMIT = 768
@@ -25,7 +28,7 @@ MIN_LABEL_WIDTH = 52
 
 Box = tuple[int, int, int, int]
 CropBox = Annotated[
-    tuple[StrictInt, StrictInt, StrictInt, StrictInt],
+    tuple[NativeInteger, NativeInteger, NativeInteger, NativeInteger],
     Field(description="Native [left, top, right, bottom], with exclusive right and bottom edges."),
 ]
 
@@ -33,6 +36,8 @@ CropBox = Annotated[
 class ReviewFile(TypedDict):
     path: str
     sha256: str
+    pixel_digest_version: str
+    pixel_sha256: str
 
 
 class ReviewedImage(ReviewFile):
@@ -66,8 +71,9 @@ class PanelBoxes(TypedDict):
     result: Box
 
 
-class Comparison(TypedDict):
-    path: str
+class Comparison(ReviewFile):
+    size: tuple[int, int]
+    mode: Literal["RGBA"]
     scale: float
     panel_boxes: PanelBoxes
 
@@ -118,6 +124,10 @@ def pixel_counts(base, result, mask):
     return counts
 
 
+def _decoded_pin(image):
+    return {"pixel_digest_version": PIXEL_DIGEST_VERSION, "pixel_sha256": decoded_pixel_sha256(image)}
+
+
 def save_pair(base, result, path):
     scale = min(1.0, PANEL_LIMIT / max(*base.size, *result.size))
     panels = [
@@ -143,7 +153,10 @@ def save_pair(base, result, path):
         sheet.paste(panel, (x, HEADER_HEIGHT))
         boxes[label.lower()] = [x, HEADER_HEIGHT, x + panel.width, HEADER_HEIGHT + panel.height]
     sheet.save(path, format="PNG")
-    return {"scale": scale, "panel_boxes": boxes}
+    return {
+        "scale": scale, "panel_boxes": boxes, "size": list(sheet.size), "mode": sheet.mode,
+        "sha256": sha256(path.read_bytes()).hexdigest(), **_decoded_pin(sheet),
+    }
 
 
 def register_review(mcp, root: Path):
@@ -169,14 +182,17 @@ def register_review(mcp, root: Path):
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
         inputs = {
-            "base": {"path": base_path, "sha256": base_hash, "size": list(base.size), "mode": base.mode},
+            "base": {
+                "path": base_path, "sha256": base_hash, "size": list(base.size),
+                "mode": base.mode, **_decoded_pin(base),
+            },
             "result": {
                 "path": result_path, "sha256": result_hash, "size": list(result.size),
-                "mode": result.mode,
+                "mode": result.mode, **_decoded_pin(result),
             },
         }
-        if mask_path is not None:
-            inputs["mask"] = {"path": mask_path, "sha256": mask_hash}
+        if mask is not None:
+            inputs["mask"] = {"path": mask_path, "sha256": mask_hash, **_decoded_pin(mask)}
 
         width = min(base.width, result.width)
         height = min(base.height, result.height)

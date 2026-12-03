@@ -127,7 +127,7 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             manifest = await self.call(client, path, headers, "get_fixture_manifest")
             self.assertEqual(manifest["run_id"], run["run_id"])
             tools = await self.rpc(client, path, headers, "tools/list")
-            self.assertTrue({"get_fixture_manifest", "inspect_fixture_file", "publish_approved_set"} <= {
+            self.assertTrue({"get_fixture_manifest", "inspect_file", "inspect_fixture_file", "publish_approved_set"} <= {
                 tool["name"] for tool in tools["tools"]
             })
             self.assertNotIn("open_validation_run", {tool["name"] for tool in tools["tools"]})
