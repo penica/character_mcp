@@ -400,6 +400,9 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Implemented bounded FLUX.2 Klein text-to-image groups on the isolated variations lane. See the [MCP guide](docs/mcp-guides/generate_variations.md) for the normalized group manifest, seed sequence, serial admission, and existing generation receipt recovery. Native and reference recipe work remains with the coordinator.
   - Synthetic Streamable HTTP verification covered concurrent calls through two processes sharing the job root, queue busy retry, restart and history recovery after a lost response, settings conflicts, seed overflow, partial failure, and replay verification of completed child receipts. Existing CI discovers these tests.
   - Live XPU acceptance verified two distinct PNGs from one group, both history receipts, serial admission, and identical completed retries. Bounded variations landed in PR #97. Native inpainting is tracked in PR #98.
+  - Wired the two versioned FLUX.2 Klein image recipes into opt-in `comfy_generate` with exact staged PNG pins, ordered role evidence, graph pins and durable prompt recovery. The [operating guide](docs/mcp-guides/comfy_generate.md#flux2-klein-image-workflows) lists options and limitations.
+  - Public synthetic Streamable HTTP checks cover admission, invalid inputs, receipt verification and lost-response recovery. Live qualification of the FLUX image workflows remains open.
+  - Rebased onto the native MCP stack and passed 17 focused FLUX, native inpaint, regional generation and variations checks. Joint TCP discovery also verifies that the FLUX edit, native mask and text-only controls remain workflow-specific.
 - `[]` Medium · Qualify and implement outpaint, upscale, pose, depth and contour workflows.
 - `[]` Release gate · Complete MCP guides, regression and live validation matrices, fresh-client acceptance, rollout and rollback instructions.
 

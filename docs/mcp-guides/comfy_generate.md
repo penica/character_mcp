@@ -71,6 +71,46 @@ On `completed`, keep the job record and the original bytes at `outputs[0].path`.
 
 The recipe comes from Daisy's preserved `08_ComfyUI/Workflows/Original_Templates/3d013ab8b5ea02fd/image_flux2_text_to_image_9b.api.json` (source SHA-256 `3d013ab8b5ea02fd1eb09cad1106b6c4b836db0908f06ee5951b120bc639a56e`). The bundled template removes editor metadata and sample prompt text. Submission binds the prompt, dimensions, steps, seed and job output prefix. It encodes CFG as a JSON float to match ComfyUI's validated history.
 
+## FLUX.2 Klein image workflows
+
+Enable either recipe on a job endpoint with `--enable-image-to-image` or
+`--enable-multi-reference-generate`. Each switch requires `--edit-root` and
+the operator's loopback `--comfy-url`. Compact `get_context` reports enabled
+recipes, unchecked readiness, method and limitation. Full discovery adds
+the template pin, limits, and dependency details.
+
+| Workflow | Submit inputs alongside `action`, a fresh `submission_key` and `workflow_id` | Method and limits |
+| --- | --- | --- |
+| `image_to_image` | `prompt`, `source` with `path` and `sha256`. Optional `width`, `height`, `steps`, `seed` and `denoise`. | Lanczos resizes the source to the requested geometry before VAE encoding. A different aspect ratio stretches the source. Sampling uses the low-sigma tail with `round(steps * denoise)` transitions. Denoise defaults to 0.5 and must be positive, at most 1, and retain at least one transition. |
+| `multi_reference_generate` | `prompt` and `references`, an ordered array of exactly two entries with `role`, `path` and `sha256`. Provide one `target` and one `appearance` at distinct paths. Optional `steps` and `seed`. | Appends two independently encoded reference latents in list order to both CFG branches. Each input and the output are 512 × 512. The first slot supplies canvas geometry. Role names label the prompt, so inspect the output for adherence. |
+
+Pins contain job-root-relative paths and lowercase SHA-256 digests of the
+encoded bytes. Use single-frame 8-bit RGB PNGs without transparency.
+The tool validates the exact bytes before contacting ComfyUI. Both
+recipes accept 1–20 steps (default 12), an unsigned 64-bit seed (default 0)
+and a nonblank prompt. The 8192 UTF-8 byte limit includes the generated
+role preamble when using two references. Image-to-image output width and
+height default to 512 and accept integers from 256 through 1024 in
+multiples of 16. The two-reference graph fixes the canvas and rejects
+extra references, per-reference controls and denoise.
+
+Queue admission, node and model checks, and prompt UUID recovery follow
+the FLUX text-to-image workflow. Upload retries require the same settings
+and PNG bytes, and resubmitting a key with reordered references is
+rejected. Poll with the key alone to recover an accepted prompt after a
+lost response. Completed records include the exact ordered input slot
+pins, executed graph, pinned `record_ref`, and one raw PNG output pin.
+Both public recipes passed local ComfyUI qualification on Intel Arc Pro
+B70 through separate disposable MCP submissions. The 256 × 256
+image-to-image run used denoise 0.75. The 512 × 512 two-reference run
+retained target at slot 1 and appearance at slot 2. Both used eight steps
+and seed 876. Same-key retries matched the completed records and a fresh
+MCP connection verified their pinned input and output files and backend
+receipts. Review the images separately for artistic adherence.
+
+- Image-to-image output SHA-256 `19969f5447f74f3b4e469fcc1952a2913bca4080c636357cf76d422e12ed9dd9`
+- Two-reference output SHA-256 `95ff8a7e29c888036f84f9818435e3263aa25f834bad1a9580805ff3c53da23e`
+
 ## Native Qwen inpainting
 
 The operator enables `masked_inpaint` and `reference_inpaint` together with
@@ -135,9 +175,9 @@ Poll with the returned key, omitting generation options and workflow selection (
 }
 ```
 
-Read `structuredContent` or the matching JSON text block. Use `status` and `recovery` when present. A recorded job supplies `record_path`, normalized `settings`, `seed`, and `inputs` with each snapshot's file hash and role. A pending prompt has `status: "submitted"` and a `prompt_id`. On completion, `outputs[0].path` and `outputs[0].sha256` pin the retained raw PNG, and `graph` identifies the submitted graph. A status call may download and retain that output. There is no inline image block. Use the path as `align_reference.source_path` when placing a crop, and trace the raw, aligned and protected result hashes separately. Downloads are byte-exact. Size is verified for `solid_color`, `text_to_image` and both native inpaint recipes. Inspect legacy `qwen_reference` output dimensions before selecting placement geometry.
+Read `structuredContent` or the matching JSON text block. Use `status` and `recovery` when present. A recorded job supplies `record_path`, normalized `settings`, `seed`, and `inputs` with each snapshot's file hash and role. A pending prompt has `status: "submitted"` and a `prompt_id`. On completion, `outputs[0].path` and `outputs[0].sha256` pin the retained raw PNG, and `graph` identifies the submitted graph. A status call may download and retain that output. There is no inline image block. Use the path as `align_reference.source_path` when placing a crop, and trace the raw, aligned and protected result hashes separately. Downloads are byte-exact. Size is verified for `solid_color`, all three FLUX recipes and both native inpaint recipes. Inspect legacy `qwen_reference` output dimensions before selecting placement geometry.
 
-Retry busy queue or submit-time connectivity failures with the same key and arguments. During an upload interruption, retry submit with the same key, settings and PNG bytes. Poll for submitted jobs, including recoverable lookup or output errors. An ambiguous prompt submission is durable and never resubmitted with the same key. Inspect ComfyUI queue and history before authorizing a new UUID. Unknown means the job key has no local record. Failed means ComfyUI reported a terminal execution error. An identical completed submit or status reuses the recorded job. A Qwen submit retry checks original input pins even after completion, while status uses the record.
+Retry busy queue or submit-time connectivity failures with the same key and arguments. During an upload interruption, retry submit with the same key, settings and PNG bytes. Poll for submitted jobs, including recoverable lookup or output errors. An ambiguous prompt submission is durable and never resubmitted with the same key. Inspect ComfyUI queue and history before authorizing a new UUID. Unknown means the job key has no local record. Failed means ComfyUI reported a terminal execution error. An identical completed submit or status reuses the recorded job. Qwen and FLUX image submit retries check original input pins even after completion. Status uses the record.
 
 Completed Qwen results include `record_ref`, the path and SHA-256 of the
 retained server record. Copy it directly into `regional_generation` restore

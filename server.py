@@ -39,7 +39,9 @@ from workflow_resume import register_resume_workflow
 
 def create_server(
     edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False, enable_text_to_image=False,
-    enable_native_inpaint=False, server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
+    enable_native_inpaint=False,
+    enable_image_to_image=False, enable_multi_reference_generate=False,
+    server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
     serve_skills=False, r02_validation=False, r03_validation=False, lifecycle_validation=False,
 ):
@@ -65,6 +67,14 @@ def create_server(
         raise ValueError("--enable-text-to-image requires --edit-root and --comfy-url")
     if enable_native_inpaint and (edit_root is None or comfy_url is None):
         raise ValueError("--enable-native-inpaint requires --edit-root and --comfy-url")
+    image_workflows = {
+        "image_to_image": enable_image_to_image,
+        "multi_reference_generate": enable_multi_reference_generate,
+    }
+    for workflow, enabled in image_workflows.items():
+        if enabled and (edit_root is None or comfy_url is None):
+            flag = workflow.replace("_", "-")
+            raise ValueError(f"--enable-{flag} requires --edit-root and --comfy-url")
     if comfy_url is not None and edit_root is None:
         raise ValueError("--comfy-url requires --edit-root")
     if serve_skills:
@@ -108,6 +118,7 @@ def create_server(
         workflows.append("text_to_image")
     if enable_native_inpaint:
         workflows.extend(NATIVE_INPAINT_WORKFLOWS)
+    workflows.extend(workflow for workflow, enabled in image_workflows.items() if enabled)
     if r03_validation and comfy_url:
         workflows.append("r03_fixture")
     register_discovery(
@@ -134,6 +145,7 @@ def create_server(
                 options["enable_text_to_image"] = True
             if enable_native_inpaint:
                 options["enable_native_inpaint"] = True
+            options.update({f"enable_{workflow}": True for workflow, enabled in image_workflows.items() if enabled})
             if r03_validation:
                 options["enable_r03_fixture"] = True
             register_comfy(mcp, root, comfy_url, **options)
@@ -175,6 +187,9 @@ if __name__ == "__main__":
         "--enable-native-inpaint", action="store_true",
         help="Enable native Qwen masked and reference inpaint recipes (requires --edit-root and --comfy-url)",
     )
+    parser.add_argument("--enable-image-to-image", action="store_true", help="Enable FLUX.2 Klein image-to-image")
+    parser.add_argument("--enable-multi-reference-generate", action="store_true",
+                        help="Enable FLUX.2 Klein two-reference generation")
     parser.add_argument("--serve-skills", action="store_true", help="Serve the bundled skill via SEP-2640")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
@@ -183,7 +198,10 @@ if __name__ == "__main__":
         mcp = create_server(
             args.edit_root, project_config=args.project_config,
             comfy_url=args.comfy_url, enable_qwen_reference=args.enable_qwen_reference,
-            enable_text_to_image=args.enable_text_to_image, enable_native_inpaint=args.enable_native_inpaint,
+            enable_native_inpaint=args.enable_native_inpaint,
+            enable_text_to_image=args.enable_text_to_image,
+            enable_image_to_image=args.enable_image_to_image,
+            enable_multi_reference_generate=args.enable_multi_reference_generate,
             server_version=args.server_version, validation_url=args.validation_url,
             serve_skills=args.serve_skills,
         )
