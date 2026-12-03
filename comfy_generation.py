@@ -1,6 +1,7 @@
 """Submit and recover bundled local ComfyUI workflows."""
 
 from contextlib import ExitStack, contextmanager
+from datetime import datetime, timezone
 import fcntl
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
@@ -19,9 +20,11 @@ from uuid import UUID, uuid4
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from PIL import Image
-from pydantic import Field, StrictInt
+from pydantic import BeforeValidator, Field, StrictInt
 from typing_extensions import NotRequired, TypedDict
 
+from artifact_io import plan_sha256
+import flux_text_to_image as flux
 from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX_PIXELS, load_png
 
 HTTP_TIMEOUT = 5
@@ -73,14 +76,14 @@ class GraphNode(TypedDict):
 class GenerationResult(TypedDict):
     status: Literal[
         "unknown", "unavailable", "busy", "uploading", "upload_error", "ambiguous",
-        "submitted", "failed", "output_error", "completed",
+        "submitted", "failed", "output_error", "completed", "dependency_error",
     ]
     submission_key: str
     recovery: NotRequired[str]
     error: NotRequired[str]
     running: NotRequired[int]
     pending: NotRequired[int]
-    settings: NotRequired[SolidSettings | QwenSettings | FixtureSettings]
+    settings: NotRequired[SolidSettings | QwenSettings | FixtureSettings | flux.TextToImageSettings]
     seed: NotRequired[int | None]
     inputs: NotRequired[list[GenerationInput]]
     prompt_id: NotRequired[str | None]
@@ -88,10 +91,22 @@ class GenerationResult(TypedDict):
     record_ref: NotRequired[GenerationFile]
     graph: NotRequired[dict[str, GraphNode]]
     outputs: NotRequired[list[GenerationFile]]
+    recipe_version: NotRequired[str]
+    template_sha256: NotRequired[str]
+    graph_sha256: NotRequired[str]
+    code: NotRequired[flux.DependencyCode]
+    readiness: NotRequired[Literal["resolved", "runtime_validated", "failed_validation"]]
+    backend: NotRequired[flux.BackendEvidence]
+    submission_started_at: NotRequired[str]
+    completed_at: NotRequired[str]
 
 
 class ComfyResponseError(ValueError):
     """ComfyUI could not provide a usable response."""
+
+    def __init__(self, message, *, http_status=None):
+        super().__init__(message)
+        self.http_status = http_status
 
 
 class ComfyHTTP:
@@ -123,7 +138,7 @@ class ComfyHTTP:
             with connection.getresponse() as response:
                 if not 200 <= response.status < 300:
                     # http.client never follows redirects.
-                    raise ComfyResponseError(f"ComfyUI returned HTTP {response.status}.")
+                    raise ComfyResponseError(f"ComfyUI returned HTTP {response.status}.", http_status=response.status)
                 body = response.read(limit + 1)
                 if len(body) > limit:
                     raise ComfyResponseError("ComfyUI response exceeded the size limit.")
@@ -176,7 +191,7 @@ def locked_root(root):
         os.close(fd)
 
 
-def atomic_write(path, data):
+def atomic_write(path, data, *, replace=True):
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
@@ -184,7 +199,10 @@ def atomic_write(path, data):
             stream.flush()
             os.fsync(stream.fileno())
             stream.close()
-            temporary.replace(path)
+            if replace:
+                temporary.replace(path)
+            else:
+                os.link(temporary, path)
             fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 os.fsync(fd)
@@ -294,7 +312,7 @@ def capture_inputs(root_fd, settings):
     return inputs, snapshots
 
 
-def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload):
+def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload, flux_template):
     try:
         queue = client.object("/queue")
         running, pending = queue.get("queue_running"), queue.get("queue_pending")
@@ -311,6 +329,22 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
         "submission_key": key, "settings": settings, "seed": settings.get("seed"),
         "inputs": inputs, "prompt_id": None, "record_path": f"{job.name}/job.json",
     }
+    text_to_image = settings["workflow_id"] == "text_to_image"
+    if text_to_image:
+        graph = flux.render_graph(flux_template, job.name, settings)
+        try:
+            backend = flux.resolve_dependencies(client, graph)
+        except flux.RecipeDependencyError as exc:
+            return {"submission_key": key, "status": "dependency_error", "code": exc.code, "error": str(exc),
+                    "recovery": "Ask the operator to resolve the reported dependency, then retry with the same key."}
+        except ComfyResponseError as exc:
+            return {"status": "unavailable", "submission_key": key, "error": str(exc),
+                    "recovery": "Check the configured ComfyUI service and retry with the same key."}
+        record.update(
+            recipe_version=flux.RECIPE_VERSION, template_sha256=plan_sha256(flux_template),
+            graph_sha256=plan_sha256(graph), backend=backend, readiness="resolved",
+            submission_started_at=datetime.now(timezone.utc).isoformat(), prompt_id=str(uuid4()),
+        )
     if not retry_upload:
         job.mkdir(mode=0o700)
     if inputs:
@@ -331,18 +365,30 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
             return save_record(job, {**uploading, "status": "upload_error", "error": str(exc)})
         graph = (fixture_graph(job.name, inputs) if settings["workflow_id"] == "r03_fixture"
                  else qwen_graph(job.name, settings, inputs))
-    else:
+    elif not text_to_image:
         graph = workflow_graph(job.name, settings["width"], settings["height"], settings["color"])
     record.update(status="ambiguous", graph=graph,
                   recovery="Inspect ComfyUI queue and history before authorizing a new submission key.")
+    payload = {"prompt": graph}
+    if text_to_image:
+        payload["prompt_id"] = record["prompt_id"]
+        record["recovery"] = "Poll with the same submission key and inspect ComfyUI using the recorded prompt ID."
     save_record(job, record)
     os.fsync(root_fd)
     try:
-        response = client.object("/prompt", payload={"prompt": graph})
+        response = client.object("/prompt", payload=payload)
         prompt_id = response.get("prompt_id")
         if not isinstance(prompt_id, str) or not prompt_id:
             raise ComfyResponseError("ComfyUI did not return a prompt ID.")
+        if text_to_image and prompt_id != record["prompt_id"]:
+            raise ComfyResponseError("ComfyUI did not confirm the requested prompt ID.")
     except ComfyResponseError as exc:
+        if text_to_image and exc.http_status == 400:
+            return save_record(job, {
+                **record, "status": "failed", "readiness": "failed_validation", "code": "failed_validation",
+                "error": "ComfyUI rejected the bundled prompt during validation.",
+                "recovery": "Ask the operator to inspect ComfyUI validation logs for this submission.",
+            })
         return save_record(job, {**record, "error": str(exc)})
     record.pop("recovery")
     return save_record(job, {**record, "status": "submitted", "prompt_id": prompt_id})
@@ -352,7 +398,9 @@ def download_output(client, job, record, history):
     settings = record["settings"]
     qwen = settings["workflow_id"] == "qwen_reference"
     outputs = history.get("outputs")
-    node = outputs.get("save" if qwen else "2") if isinstance(outputs, dict) else None
+    text_to_image = settings["workflow_id"] == "text_to_image"
+    save_node = flux.SAVE_NODE if text_to_image else "save" if qwen else "2"
+    node = outputs.get(save_node) if isinstance(outputs, dict) else None
     images = node.get("images") if isinstance(node, dict) else None
     if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
         raise ExpectedJobError("Expected one PNG from the bundled SaveImage node.")
@@ -364,29 +412,49 @@ def download_output(client, job, record, history):
         raise ExpectedJobError("ComfyUI reported a file outside this job's expected output.")
 
     query = urlencode({"filename": filename, "subfolder": "", "type": "output"})
-    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen else PNG_LIMIT)
+    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen or text_to_image else PNG_LIMIT)
     with NamedTemporaryFile(dir=job, suffix=".png") as temporary:
         temporary.write(raw)
         temporary.flush()
         saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
-    if settings["workflow_id"] == "solid_color" and saved.size != (settings["width"], settings["height"]):
+    if (text_to_image or settings["workflow_id"] == "solid_color") and saved.size != (
+        settings["width"], settings["height"],
+    ):
         raise ExpectedJobError("ComfyUI returned a PNG with unexpected dimensions.")
-    atomic_write(job / filename, raw)
+    destination = job / filename
+    if text_to_image:
+        try:
+            atomic_write(destination, raw, replace=False)
+        except FileExistsError:
+            with os.fdopen(os.open(destination, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode) or stream.read(len(raw) + 1) != raw:
+                    raise ExpectedJobError("A different file occupies the recorded job output path.") from None
+    else:
+        atomic_write(destination, raw)
     return {"path": f"{job.name}/{filename}", "sha256": digest}
 
 
 def refresh(client, job, record):
-    if record["status"] != "submitted":
+    text_to_image = record["settings"].get("workflow_id") == "text_to_image"
+    recovering = text_to_image and record["status"] == "ambiguous"
+    if record["status"] != "submitted" and not recovering:
         return record
     try:
         prompt_id = record["prompt_id"]
         history = client.object("/history/" + quote(prompt_id, safe="")).get(prompt_id)
         if history is None:
-            return {**record, "recovery": "Poll status with the same submission key."}
+            return record if recovering else {**record, "recovery": "Poll status with the same submission key."}
         state = history.get("status") if isinstance(history, dict) else None
         if not isinstance(state, dict):
             raise ComfyResponseError("ComfyUI returned an unexpected history response.")
+        if text_to_image:
+            prompt = history.get("prompt")
+            if (not isinstance(prompt, list) or len(prompt) < 3 or prompt[1] != prompt_id
+                    or not isinstance(prompt[2], dict) or plan_sha256(prompt[2]) != record["graph_sha256"]):
+                raise ExpectedJobError("ComfyUI history did not confirm the submitted graph for this prompt ID.")
         if state.get("status_str") == "error":
+            if text_to_image:
+                record = {**record, "readiness": "failed_validation", "code": "failed_validation"}
             return save_record(job, {**record, "status": "failed", "error": "ComfyUI execution failed.",
                                      "recovery": "Inspect ComfyUI history for the recorded prompt ID."})
         if state.get("status_str") != "success" or state.get("completed") is not True:
@@ -396,8 +464,14 @@ def refresh(client, job, record):
         return {**record, "status": "unavailable", "error": str(exc),
                 "recovery": "Check the configured ComfyUI service and poll status with the same key."}
     except ExpectedJobError as exc:
+        if text_to_image:
+            record = {**record, "readiness": "failed_validation", "code": "failed_validation"}
         return {**record, "status": "output_error", "error": str(exc),
                 "recovery": "Check the recorded prompt's output on ComfyUI and poll status again."}
+    if recovering:
+        record = {name: value for name, value in record.items() if name not in {"error", "recovery"}}
+    if text_to_image:
+        record = {**record, "readiness": "runtime_validated", "completed_at": datetime.now(timezone.utc).isoformat()}
     return save_record(job, {**record, "status": "completed", "outputs": [output]})
 
 
@@ -410,7 +484,7 @@ def generation_status(client, job, record):
     return result
 
 
-def run_generation(client, root, action, key, settings):
+def run_generation(client, root, action, key, settings, *, flux_template=None):
     job = root / f"character-mcp-comfy-{key}"
     try:
         with locked_root(root) as root_fd:
@@ -452,12 +526,16 @@ def run_generation(client, root, action, key, settings):
                     raise ExpectedJobError("Use the original PNG bytes or a new submission key.")
                 if record["status"] not in {"uploading", "upload_error"}:
                     return generation_status(client, job, record)
-            return submit(client, root_fd, job, key, settings, inputs, snapshots, retry_upload=record is not None)
+            return submit(
+                client, root_fd, job, key, settings, inputs, snapshots,
+                retry_upload=record is not None, flux_template=flux_template,
+            )
     except OSError as exc:
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
 
 
-def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False):
+def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False,
+                   enable_text_to_image=False):
     """Register local generation with an operator-provided job root and ComfyUI URL."""
     root = Path(root)
     client = ComfyHTTP(url)
@@ -466,15 +544,25 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         workflows.append("qwen_reference")
     if enable_r03_fixture:
         workflows.append("r03_fixture")
+    flux_template = flux.load_template() if enable_text_to_image else None
+    if enable_text_to_image:
+        workflows.append("text_to_image")
     workflow_choices = Literal[tuple(workflows)]
+
+    def validate_edge(value, info):
+        if info.data.get("workflow_id") == "text_to_image" and value is not None and type(value) is not int:
+            raise ValueError("Text-to-image dimensions must be JSON integers.")
+        return value
+
+    edge_type = Annotated[int, BeforeValidator(validate_edge)] if enable_text_to_image else int
 
     @mcp.tool()
     def comfy_generate(
         action: Literal["submit", "status"],
         submission_key: Annotated[str, Field(description="Caller-generated UUID. Reuse for retries and status.")],
         workflow_id: workflow_choices = "solid_color",
-        width: int | None = None,
-        height: int | None = None,
+        width: edge_type | None = None,
+        height: edge_type | None = None,
         color: str | None = None,
         target_path: str | None = None,
         reference_paths: Annotated[
@@ -484,11 +572,12 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         seed: StrictInt | None = None,
         steps: StrictInt | None = None,
     ) -> Annotated[CallToolResult, GenerationResult]:
-        """Run the solid_color connectivity probe (default 64×64 black) or submit qwen_reference. Poll by key.
+        """Submit an enabled bundled ComfyUI workflow or poll by submission key.
 
         For qwen_reference, supply the target canvas, ordered primary and secondary PNG references,
         and an edit prompt. Seed defaults to 0 and steps to 25. Generated PNGs are raw candidates.
         Inspect reference-guided output before placement with align_reference.
+        For text_to_image, supply a prompt and optionally width, height, steps and seed.
         """
         try:
             key = str(UUID(submission_key))
@@ -513,6 +602,28 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
                 raise ActionableToolError("Supply a solid color in #RRGGBB form.")
             settings = {"workflow_id": workflow_id, "width": width, "height": height, "color": color.lower()}
+        elif workflow_id == "text_to_image" and enable_text_to_image:
+            if any(value is not None for value in (color, target_path, reference_paths)):
+                raise ActionableToolError("Use only prompt, width, height, steps and seed for text_to_image.")
+            try:
+                prompt_size = len(prompt.encode("utf-8")) if prompt else 0
+            except UnicodeEncodeError as exc:
+                raise ActionableToolError("Supply a valid UTF-8 prompt.") from exc
+            if not prompt or not prompt.strip() or prompt_size > flux.MAX_PROMPT_BYTES:
+                raise ActionableToolError(f"Supply a nonempty prompt of at most {flux.MAX_PROMPT_BYTES} UTF-8 bytes.")
+            options = {"width": width, "height": height, "steps": steps, "seed": seed}
+            options = {name: flux.DEFAULTS[name] if value is None else value for name, value in options.items()}
+            for name in ("width", "height"):
+                edge = options[name]
+                if type(edge) is not int or not flux.MIN_EDGE <= edge <= flux.MAX_EDGE or edge % flux.EDGE_MULTIPLE:
+                    raise ActionableToolError(
+                        f"Supply {name} from {flux.MIN_EDGE} to {flux.MAX_EDGE} in multiples of {flux.EDGE_MULTIPLE}."
+                    )
+            if type(options["steps"]) is not int or not 1 <= options["steps"] <= flux.MAX_STEPS:
+                raise ActionableToolError(f"Supply steps from 1 to {flux.MAX_STEPS}.")
+            if type(options["seed"]) is not int or not 0 <= options["seed"] < 2**flux.SEED_BITS:
+                raise ActionableToolError(f"Supply an unsigned {flux.SEED_BITS}-bit seed.")
+            settings = {"workflow_id": workflow_id, "prompt": prompt, **options}
         elif workflow_id == "r03_fixture" and enable_r03_fixture:
             if solid_options or not target_path or any(
                 value is not None for value in (reference_paths, prompt, seed, steps)
@@ -537,7 +648,7 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         else:
             raise ActionableToolError("Choose a workflow enabled by the operator.")
         try:
-            result = run_generation(client, root, action, key, settings)
+            result = run_generation(client, root, action, key, settings, flux_template=flux_template)
         except ExpectedJobError as exc:
             raise ActionableToolError(str(exc)) from exc
         return CallToolResult(
