@@ -30,6 +30,7 @@ from protected_edit import register_protected_edit
 from publish_approved_set import register_publish_approved_set
 from reference_alignment import register_alignment
 from review_images import register_review
+from workflow_resume import register_resume_workflow
 
 
 def create_server(
@@ -78,6 +79,7 @@ def create_server(
         register_production_discovery(mcp, config)
         register_record_edit(mcp, config)
         register_project_governance(mcp, config)
+        register_resume_workflow(mcp, config)
     elif edit_root is not None:
         try:
             root = Path(edit_root).resolve(strict=True)

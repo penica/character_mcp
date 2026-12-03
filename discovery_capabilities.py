@@ -144,5 +144,8 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
             "runtime_state": "unchecked" if "comfy_generate" in tools else "not_applicable",
         },
         "documentation": describe("get_tool_guide", "No tool guide transport is registered.", file_types=(".md",)),
+        "workflow_resume": describe(
+            "resume_protected_workflow", bound, bases=("job_root", "project_root"), file_types=(".json", ".png"),
+        ),
         "record": describe("record_edit", bound, bases=("job_root", "project_root"), file_types=(".json",)),
     }
