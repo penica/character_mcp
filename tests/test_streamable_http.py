@@ -12,13 +12,14 @@ import os
 from pathlib import Path
 import re
 import socket
-from struct import pack
+from struct import pack, unpack_from
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import patch
+from zlib import crc32
 
 from jsonschema import Draft202012Validator
 from mcp import ClientSession
@@ -35,9 +36,9 @@ SERVER = Path(__file__).resolve().parents[1] / "server.py"
 HAS_SKILLS = find_spec("mcp.server.skills") is not None
 DISCOVERY_TOOLS = {"get_context", "get_tool_guide"}
 ROOT_TOOLS = DISCOVERY_TOOLS | {
-    "protected_edit", "align_reference", "review_images", "build_edit_mask",
+    "protected_edit", "align_reference", "review_images", "build_edit_mask", "analyze_image_region",
     "artifact_source_packet", "artifact_stage_packet", "artifact_verify_replay",
-    "prepare_candidates", "prepare_approval_set", "publish_approved_set", "prepare_donor",
+    "prepare_candidates", "prepare_approval_set", "publish_approved_set", "prepare_donor", "normalize_image_color",
 }
 
 
@@ -122,6 +123,146 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(info.server_info.name, "Character MCP")
                         self.assertIn("call get_context first", info.instructions)
                         yield session
+
+    async def test_native_region_analysis_pins_mask_and_connected_components(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def save(name, image):
+                image.save(root / name)
+                return {"path": name, "sha256": sha256((root / name).read_bytes()).hexdigest()}
+
+            source = Image.new("RGBA", (8, 6), (10, 20, 30, 0))
+            source.putpixel((3, 1), (10, 20, 30, 127))
+            comparison = source.copy()
+            comparison.putpixel((2, 1), (14, 20, 30, 0))
+            comparison.putpixel((3, 1), (10, 20, 30, 130))
+            comparison.putpixel((4, 2), (10, 20, 30, 20))
+            comparison.putpixel((5, 3), (10, 20, 31, 0))
+            comparison.putpixel((6, 4), (255, 255, 255, 255))
+            mask = Image.new("L", source.size, 255)
+            mask.putpixel((6, 4), 0)
+            args = {
+                "source": save("source.png", source), "comparison": save("aligned.png", comparison),
+                "mask": save("mask.png", mask), "box": [2.0, 1, 7, 5], "tolerance": 1,
+                "sample_limit": 2, "component_limit": 1,
+            }
+            originals = {path: path.read_bytes() for path in root.iterdir()}
+            async with self.session("--edit-root", directory) as session:
+                tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                self.assertEqual(set(tools), ROOT_TOOLS)
+                tool = tools["analyze_image_region"]
+                Draft202012Validator.check_schema(tool.input_schema)
+                context = (await session.call_tool("get_context", {})).structured_content
+                self.assertEqual(context["path_bases"][tool.name], "job_root")
+                self.assertEqual(context["capabilities"]["region_analysis"]["limits"]["components"], 256)
+                guide = await session.call_tool("get_tool_guide", {"tool_name": tool.name})
+                self.assertFalse(guide.is_error, guide)
+                result = await session.call_tool(tool.name, args)
+                self.assertFalse(result.is_error, result)
+                report = result.structured_content
+                Draft202012Validator(tool.output_schema).validate(report)
+                self.assertEqual(set(root.iterdir()), set(originals))
+                self.assertEqual(report["analyzed_pixels"], 19)
+                self.assertEqual(report["source_stats"]["alpha"], {"min": 0, "max": 127, "mean": 127 / 19})
+                self.assertEqual(report["source_stats"]["dominant_colors"][0],
+                                 {"value": [10, 20, 30, 0], "count": 18})
+                self.assertEqual(report["comparison_stats"]["channels"]["R"]["mean"], 194 / 19)
+                self.assertEqual(report["difference"], {
+                    "exact_mismatch_count": 4, "within_tolerance_count": 16, "mismatch_count": 3,
+                    "max_delta": 20, "bbox": [2, 1, 5, 3],
+                    "samples": [
+                        {"x": 2, "y": 1, "source": [10, 20, 30, 0],
+                         "comparison": [14, 20, 30, 0], "max_delta": 4},
+                        {"x": 3, "y": 1, "source": [10, 20, 30, 127],
+                         "comparison": [10, 20, 30, 130], "max_delta": 3},
+                    ],
+                })
+                self.assertEqual(report["components"], {
+                    "items": [{"count": 2, "bbox": [2, 1, 4, 2]}], "connectivity": 4, "truncated": True,
+                })
+                written = await session.call_tool(tool.name, {**args, "diagnostic": True})
+                self.assertFalse(written.is_error, written)
+                pin = written.structured_content["diagnostic"]
+                raw = (root / pin["path"]).read_bytes()
+                self.assertEqual(sha256(raw).hexdigest(), pin["sha256"])
+                expected = bytes([255, 255, 0, 0, 0, 0, 0, 255, 0, 0] + [0] * 10)
+                with Image.open(BytesIO(raw)) as saved:
+                    self.assertEqual((saved.mode, saved.size, saved.tobytes()), ("L", (5, 4), expected))
+                pixel_header = b"character-mcp-pixels-v1\0L\0" + pack(">II", 5, 4)
+                self.assertEqual(sha256(pixel_header + expected).hexdigest(), pin["pixel_sha256"])
+                retry = await session.call_tool(tool.name, {**args, "diagnostic": True})
+                self.assertEqual(retry.structured_content, written.structured_content)
+                for path, data in originals.items():
+                    self.assertEqual(path.read_bytes(), data)
+
+    async def test_native_region_analysis_bounds_and_independent_rgb_grayscale(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def save(name, image):
+                image.save(root / name)
+                return {"path": name, "sha256": sha256((root / name).read_bytes()).hexdigest()}
+
+            rgb = Image.new("RGB", (1024, 1024), (5, 6, 7))
+            rgb_ref = save("flat.png", rgb)
+            rgb.putpixel((1023, 1023), (5, 6, 30))
+            changed = save("changed.png", rgb)
+            g16 = Image.new("I;16", (4, 2), 500)
+            gray = save("gray.png", g16)
+            g16.putpixel((1, 0), 65535)
+            gray_changed = save("gray-changed.png", g16)
+            scattered = Image.new("L", (64, 64))
+            empty = save("empty.png", scattered)
+            for y in range(0, 64, 2):
+                for x in range(0, 64, 2):
+                    scattered.putpixel((x, y), 255)
+            many = save("many.png", scattered)
+            invalid_mask = save("invalid.png", Image.new("L", (4, 2), 127))
+            oversize = save("oversize.png", Image.new("L", (1025, 1024)))
+            oversized_decode = save("oversized-decode.png", Image.new("L", (2049, 2048)))
+            (root / "alias.png").symlink_to(root / "gray.png")
+
+            async with self.session("--edit-root", directory) as session:
+                async def call(**args):
+                    result = await session.call_tool("analyze_image_region", args)
+                    self.assertFalse(result.is_error, result)
+                    return result.structured_content
+
+                large = await call(source=rgb_ref, comparison=changed, box=[0, 0, 1024, 1024])
+                self.assertEqual(large["analyzed_pixels"], 1024 ** 2)
+                self.assertEqual(large["source_stats"]["dominant_colors"], [{"value": [5, 6, 7], "count": 1024 ** 2}])
+                self.assertEqual(large["difference"]["bbox"], [1023, 1023, 1024, 1024])
+                self.assertEqual(large["difference"]["max_delta"], 23)
+                gray_args = {"source": gray, "comparison": gray_changed, "box": [0, 0, 4, 2]}
+                gray_report = await call(**gray_args)
+                self.assertEqual(gray_report["difference"]["max_delta"], 65035)
+                self.assertEqual(gray_report["comparison_stats"]["channels"]["I"]["mean"], (65535 + 3500) / 8)
+                zero = await call(source=empty, comparison=many, mask=empty, box=[0, 0, 64, 64])
+                self.assertEqual(zero["analyzed_pixels"], 0)
+                self.assertEqual(zero["source_stats"]["channels"], {})
+                self.assertIsNone(zero["difference"]["max_delta"])
+                components = await call(source=empty, comparison=many, box=[0, 0, 64, 64], component_limit=256)
+                self.assertEqual(components["difference"]["mismatch_count"], 1024)
+                self.assertEqual(len(components["components"]["items"]), 256)
+                self.assertTrue(components["components"]["truncated"])
+                self.assertEqual(components["components"]["items"][-1], {"bbox": [62, 14, 63, 15], "count": 1})
+
+                for invalid in (
+                    {"box": [0, 0, 5, 2]}, {"box": [1, 0, 1, 2]}, {"box": [False, 0, 1, 1]},
+                    {"box": [0.5, 0, 1, 1]}, {"source": {**gray, "sha256": "0" * 64}},
+                    {"source": {**gray, "path": "alias.png"}}, {"source": {**gray, "path": "../gray.png"}},
+                    {"mask": invalid_mask}, {"mask": empty}, {"comparison": rgb_ref},
+                    {"comparison": None}, {"component_limit": 257}, {"tolerance": -1},
+                    {"source": oversize, "comparison": None, "box": [0, 0, 1025, 1024], "diagnostic": False},
+                    {"source": oversized_decode, "comparison": None, "diagnostic": False},
+                ):
+                    with self.subTest(invalid=invalid):
+                        result = await session.call_tool("analyze_image_region", {
+                            **gray_args, "diagnostic": True, **invalid,
+                        })
+                        self.assertTrue(result.is_error, result)
+                self.assertFalse((root / "artifact-packets").exists())
 
     async def test_diagnostic_review_t12_t14_t20(self):
         with TemporaryDirectory() as directory:
@@ -1489,6 +1630,152 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(wrong_type.is_error)
             self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)
 
+    async def test_r02_color_and_encoded_inspection(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            provision_fixture(root, root, "tcp-color")
+            job = root / "job"
+            size = (2, 1)
+
+            def pin(name, image, **options):
+                path = job / name
+                image.save(path, **options)
+                return {"path": name, "sha256": sha256(path.read_bytes()).hexdigest()}
+
+            def tags(*, srgb=None, gamma=None, chromaticity=None):
+                metadata = PngImagePlugin.PngInfo()
+                if srgb is not None:
+                    metadata.add(b"sRGB", bytes([srgb]))
+                if gamma is not None:
+                    metadata.add(b"gAMA", pack(">I", gamma))
+                if chromaticity is not None:
+                    metadata.add(b"cHRM", pack(">8I", *chromaticity))
+                return metadata
+
+            canonical = (31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000)
+            image = Image.new("RGBA", size, (128, 64, 32, 127))
+            image.putpixel((1, 0), (0, 0, 0, 0))
+            donor = pin("donor.png", image)
+            base = pin("base.png", image, pnginfo=tags(srgb=0, gamma=45455, chromaticity=canonical))
+            alternate = pin("alternate.png", image, pnginfo=tags(srgb=3))
+            bad_gamma = pin("gamma.png", image, pnginfo=tags(srgb=0, gamma=100000))
+            bad_chrm = pin("chrm.png", image, pnginfo=tags(srgb=0, chromaticity=(*canonical[:-1], 6001)))
+            gamma_only = pin("legacy.png", image, pnginfo=tags(gamma=100000))
+            mask = pin("permission.png", Image.new("L", size, 255))
+            wide = pin("large.png", Image.new("RGBA", (2049, 2048)), compress_level=0)
+            malformed = job / "bad.png"
+            malformed.write_bytes((job / "donor.png").read_bytes()[:32])
+            unsupported = pin("gray.png", Image.new("I;16", size))
+            palette = Image.new("P", size)
+            palette.putpalette([0, 0, 0, 255, 0, 0])
+            indexed = pin("indexed.png", palette, bits=1, transparency=b"\xff\x80")
+
+            # Keep sRGB primaries and replace the three tone curves with identity.
+            profile = bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+            for index in range(unpack_from(">I", profile, 128)[0]):
+                position = 132 + 12 * index
+                kind, offset, _ = unpack_from(">4sII", profile, position)
+                if kind in {b"rTRC", b"gTRC", b"bTRC"}:
+                    profile[position + 8:position + 12] = pack(">I", 16)
+                    profile[offset:offset + 16] = pack(">4sIII", b"para", 0, 0, 65536)
+            tagged = pin("linear.png", image, icc_profile=bytes(profile))
+            broken_icc = pin("broken-icc.png", image, icc_profile=b"bad profile")
+            icc_png = (job / tagged["path"]).read_bytes()
+            srgb_chunk = b"sRGB\0"
+            mixed_png = icc_png[:33] + pack(">I", 1) + srgb_chunk + pack(">I", crc32(srgb_chunk)) + icc_png[33:]
+            (job / "mixed.png").write_bytes(mixed_png)
+            mixed = {"path": "mixed.png", "sha256": sha256(mixed_png).hexdigest()}
+            before = {path: path.read_bytes() for path in job.glob("*.png")}
+
+            async with self.session("--edit-root", str(job), "--project-config", str(root / "project.json")) as session:
+                async def call(tool, **arguments):
+                    result = await session.call_tool(tool, arguments)
+                    self.assertFalse(result.is_error, result.content)
+                    return result.structured_content
+
+                async def inspect(ref, **options):
+                    return await call("inspect_file", root="job", path=ref["path"],
+                                      expected_sha256=ref["sha256"], **options)
+
+                async def normalize(source, target=base, **options):
+                    return await call("normalize_image_color", source=source, target=target, **options)
+
+                header = (await inspect(base, mode="header"))["png_header"]
+                self.assertEqual((header["bit_depth"], header["color_type"], header["alpha_representation"]),
+                                 (8, 6, "channel"))
+                self.assertEqual((header["srgb_intent"], header["gamma"]), (0, 0.45455))
+                self.assertEqual(header["chromaticity"], [value / 100000 for value in canonical])
+                self.assertEqual(header, (await inspect(base, preview=False))["image"]["png_header"])
+                indexed_header = (await inspect(indexed, mode="header"))["png_header"]
+                self.assertEqual((indexed_header["color_type"], indexed_header["bit_depth"],
+                                  indexed_header["alpha_representation"]), (3, 1, "palette"))
+                for mode in ("hash", "header"):
+                    result = await session.call_tool("inspect_file", {
+                        "root": "job", "path": wide["path"], "expected_sha256": wide["sha256"], "mode": mode,
+                    })
+                    self.assertFalse(result.is_error, result.content)
+                    self.assertEqual([block.type for block in result.content], ["text"])
+                    self.assertNotIn("image", result.structured_content)
+                    self.assertNotIn("pixel_sha256", result.structured_content)
+                    self.assertTrue(result.structured_content["notices"])
+                self.assertEqual((await inspect(wide, mode="header"))["png_header"]["width"], 2049)
+                self.assertNotIn("png_header", await inspect(wide, mode="hash"))
+                self.assertEqual((await inspect(tagged, mode="header"))["png_header"]["icc_profile"],
+                                 {"bytes": len(profile), "sha256": sha256(profile).hexdigest()})
+                await inspect({"path": "bad.png", "sha256": sha256(malformed.read_bytes()).hexdigest()}, mode="hash")
+                for path, options, code in (
+                    ("bad.png", {"mode": "header"}, "invalid_content"),
+                    ("large.png", {}, "oversize"),
+                    ("large.png", {"mode": "hash", "expected_sha256": "0" * 64}, "hash_mismatch"),
+                    ("large.png", {"mode": "header", "pixels": [[0, 0]]}, "invalid_region"),
+                ):
+                    result = await session.call_tool("inspect_file", {"root": "job", "path": path, **options})
+                    self.assertTrue(result.is_error)
+                    self.assertEqual(result.structured_content["code"], code)
+                for source, options, reason in (
+                    (donor, {}, "untagged"), (base, {"source_assumption": "srgb"}, "untagged"),
+                    (bad_gamma, {}, "contradicts"), (bad_chrm, {}, "contradicts"),
+                    (gamma_only, {}, "standalone"), (unsupported, {}, "8-bit RGB"),
+                    (broken_icc, {}, "valid RGB ICC"), (mixed, {}, "mixed ICC"),
+                    ({**donor, "sha256": "0" * 64}, {}, "SHA-256"),
+                ):
+                    failure = await session.call_tool("normalize_image_color", {
+                        "source": source, "target": base, **options,
+                    })
+                    self.assertTrue(failure.is_error, (source, failure.structured_content))
+                    self.assertIn(reason, failure.structured_content["message"])
+
+                relabel = await normalize(donor, source_assumption="srgb")
+                conversion = await normalize(tagged)
+                self.assertEqual((relabel["method"], relabel["changed_rgb_pixels"]), ("relabel", 0))
+                self.assertEqual(relabel["source"]["pixel_sha256"], relabel["output"]["pixel_sha256"])
+                self.assertNotEqual(relabel["source"]["sha256"], relabel["output"]["sha256"])
+                self.assertEqual((await normalize(base, alternate))["method"], "relabel")
+                self.assertEqual((await normalize(base, base))["method"], "unchanged")
+                self.assertEqual((conversion["method"], conversion["changed_rgb_pixels"]), ("icc_conversion", 1))
+                self.assertNotEqual(conversion["source"]["pixel_sha256"], conversion["output"]["pixel_sha256"])
+                self.assertFalse((job / "artifact-packets").exists())
+                stale = await session.call_tool("normalize_image_color", {
+                    **relabel["write_arguments"], "target": alternate,
+                })
+                self.assertTrue(stale.is_error)
+                self.assertFalse((job / "artifact-packets").exists())
+                for plan in (relabel, conversion):
+                    written = await call("normalize_image_color", **plan["write_arguments"])
+                    self.assertEqual(written["status"], "verified")
+                    self.assertEqual(written, await call("normalize_image_color", **plan["write_arguments"]))
+                    artifact = written["artifact"]
+                    report = await inspect(artifact, preview=False, pixels=[[0, 0], [1, 0]])
+                    self.assertEqual(report["image"]["pixel_sha256"], plan["output"]["pixel_sha256"])
+                    self.assertEqual(report["image"]["png_header"], header)
+                    samples = report["image"]["samples"]
+                    self.assertEqual(samples[1]["value"], [0, 0, 0, 0])
+                    expected = [128, 64, 32, 127] if plan is relabel else [188, 137, 99, 127]
+                    self.assertEqual(samples[0]["value"], expected)
+                    await call("prepare_donor", base=base, donor=artifact, permission=mask,
+                               source_feature=mask, donor_feature=mask)
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
+
     async def test_travel_kit_pilot_over_validation_tcp(self):
         guide = SERVER.parent / "docs/mcp-guides/pilot-phase-4-acceptance.md"
         examples = {
@@ -2136,6 +2423,45 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(image.getpixel((2, 0)), base.getpixel((2, 0)))
             for name, raw in initial.items():
                 self.assertEqual((root / name).read_bytes(), raw)
+
+    async def test_pinned_protected_edit_receipts(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGB", (2, 1), "black").save(root / "base.png")
+            Image.new("L", (2, 1), 255).save(root / "mask.png")
+            server_args = ("--edit-root", directory, "--server-version", "gate-3-fixture")
+            async with self.session(*server_args) as session:
+                tool = next(tool for tool in (await session.list_tools()).tools if tool.name == "protected_edit")
+                inputs = {"base_path": "base.png", "mask_path": "mask.png", "color": "#aabbcc"}
+                preview_args = {**inputs, "stage": "preview", "save_review_receipt": True}
+                Draft202012Validator(tool.input_schema).validate(preview_args)
+                preview = await session.call_tool("protected_edit", preview_args)
+                self.assertFalse(preview.is_error, preview)
+                data = preview.structured_content
+                Draft202012Validator(tool.output_schema).validate(data)
+                review = data["review_receipt"]
+                self.assertEqual(sha256((root / review["path"]).read_bytes()).hexdigest(), review["sha256"])
+                apply_args = {
+                    **inputs, "stage": "apply", "confirmed": True, "review_id": data["review_id"],
+                    "review_receipt": review, "apply_key": data["apply_key"],
+                    "owner_approval": {"scope": "reviewed_protected_edit", "review_sha256": review["sha256"],
+                                       "evidence": "Exact fixture preview approved."},
+                }
+                Draft202012Validator(tool.input_schema).validate(apply_args)
+                rejected = await session.call_tool("protected_edit", {**apply_args, "apply_key": "0" * 64})
+                self.assertTrue(rejected.is_error)
+                applied = await session.call_tool("protected_edit", apply_args)
+                self.assertFalse(applied.is_error, applied)
+                Draft202012Validator(tool.output_schema).validate(applied.structured_content)
+                ref = applied.structured_content["apply_receipt"]
+                raw = (root / ref["path"]).read_bytes()
+                self.assertEqual(sha256(raw).hexdigest(), ref["sha256"])
+                self.assertEqual(json.loads(raw)["build"]["server_version"], "gate-3-fixture")
+            (root / "base.png").unlink()
+            async with self.session(*server_args) as session:
+                replay = await session.call_tool("protected_edit", apply_args)
+                self.assertFalse(replay.is_error, replay)
+                self.assertEqual(replay.structured_content, applied.structured_content)
 
     async def test_exact_protected_preview_t08_t12_t20(self):
         with TemporaryDirectory() as directory:

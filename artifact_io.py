@@ -2,6 +2,7 @@
 
 import ctypes
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -37,7 +38,7 @@ def _validate_sha256(digest):
 
 
 @contextmanager
-def _directory(root_fd, parts, *, create=False):
+def _directory(root_fd, parts, *, create=False, durable=False):
     fd = os.dup(root_fd)
     try:
         for part in parts:
@@ -46,6 +47,8 @@ def _directory(root_fd, parts, *, create=False):
                     os.mkdir(part, mode=0o700, dir_fd=fd)
                 except FileExistsError:
                     pass
+            if durable:
+                os.fsync(fd)
             child_fd = os.open(part, _DIRECTORY, dir_fd=fd)
             os.close(fd)
             fd = child_fd
@@ -66,7 +69,8 @@ class SnapshotChanged(ValueError):
     """The file changed while the snapshot was being read."""
 
 
-def _read_file(root_fd, parts, limit):
+@contextmanager
+def _snapshot_stream(root_fd, parts, limit):
     with _directory(root_fd, parts[:-1]) as parent:
         if not stat.S_ISREG(os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode):
             raise ValueError("Select a regular file without symbolic links.")
@@ -77,13 +81,30 @@ def _read_file(root_fd, parts, limit):
                 raise ValueError("Select a regular file without symbolic links.")
             if before.st_size > limit:
                 raise SnapshotTooLarge("Select an input within the file size limit.")
-            data = stream.read(limit + 1)
+            yield stream, before.st_size
             after = os.fstat(stream.fileno())
-            if len(data) > limit:
+            if stream.tell() > limit:
                 raise SnapshotTooLarge("Select an input within the file size limit.")
-            if len(data) != before.st_size or _identity(before) != _identity(after):
+            if stream.tell() != before.st_size or _identity(before) != _identity(after):
                 raise SnapshotChanged("The file changed during the read. Pin it again once stable.")
-    return data
+
+
+def _read_file(root_fd, parts, limit):
+    with _snapshot_stream(root_fd, parts, limit) as (stream, _):
+        return stream.read(limit + 1)
+
+
+def hash_snapshot(root_fd, parts, limit, *, prefix_bytes=0):
+    """Hash a bounded snapshot in blocks and retain only the requested prefix."""
+    digest = hashlib.sha256()
+    with _snapshot_stream(root_fd, parts, limit) as (stream, size):
+        prefix = stream.read(max(0, min(prefix_bytes, size)))
+        digest.update(prefix)
+        remaining = limit + 1 - len(prefix)
+        while remaining and (block := stream.read(min(remaining, 1024 * 1024))):
+            digest.update(block)
+            remaining -= len(block)
+    return digest.hexdigest(), size, prefix
 
 
 def read_pinned(root, path, expected_sha256, limit=32 * 1024 * 1024) -> bytes:
@@ -93,7 +114,7 @@ def read_pinned(root, path, expected_sha256, limit=32 * 1024 * 1024) -> bytes:
     if type(limit) is not int or limit < 0:
         raise ValueError("Supply a nonnegative byte limit.")
     try:
-        root_fd = os.open(root, _DIRECTORY)
+        root_fd = os.dup(root) if isinstance(root, int) else os.open(root, _DIRECTORY)
         try:
             data = _read_file(root_fd, parts, limit)
         finally:
@@ -155,7 +176,7 @@ def _rename_new(parent, temporary, name):
         raise OSError(error, os.strerror(error))
 
 
-def publish_packet(root, family, digest, files, *, verify_published=False) -> str:
+def publish_packet(root, family, digest, files, *, verify_published=False, durable=False) -> str:
     """Publish or reuse a verified packet under a root path or an open root fd."""
     _validate_sha256(digest)
     if len(_parts(family)) != 1 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", family):
@@ -178,8 +199,12 @@ def publish_packet(root, family, digest, files, *, verify_published=False) -> st
     try:
         root_fd = os.dup(root) if isinstance(root, int) else os.open(Path(root), _DIRECTORY)
         try:
-            with _directory(root_fd, parent_parts, create=True) as parent:
-                _publish(parent, digest, files, entries, verify_published=verify_published)
+            with _directory(root_fd, parent_parts, create=True, durable=durable) as parent:
+                if durable:
+                    fcntl.flock(parent, fcntl.LOCK_EX)
+                _publish(parent, digest, files, entries, verify_published=verify_published, durable=durable)
+                if durable:
+                    os.fsync(parent)
         finally:
             os.close(root_fd)
     except OSError as exc:
@@ -189,7 +214,7 @@ def publish_packet(root, family, digest, files, *, verify_published=False) -> st
     return "/".join([*parent_parts, digest])
 
 
-def _publish(parent, digest, files, entries, *, verify_published):
+def _publish(parent, digest, files, entries, *, verify_published, durable):
     try:
         os.stat(digest, dir_fd=parent, follow_symlinks=False)
     except FileNotFoundError:
@@ -198,19 +223,29 @@ def _publish(parent, digest, files, entries, *, verify_published):
         _verify_packet(parent, digest, files, entries)
         return
 
-    temporary = f".pending-{uuid4().hex}"
+    temporary = f".pending-{digest if durable else uuid4().hex}"
+    if durable:
+        try:
+            shutil.rmtree(temporary, dir_fd=parent)
+        except FileNotFoundError:
+            pass
     os.mkdir(temporary, mode=0o700, dir_fd=parent)
     try:
         with _directory(parent, [temporary]) as pending:
             for path, data in files.items():
                 parts = _parts(path)
-                with _directory(pending, parts[:-1], create=True) as folder:
+                with _directory(pending, parts[:-1], create=True, durable=durable) as folder:
                     fd = os.open(
                         parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                         0o600, dir_fd=folder,
                     )
                     with os.fdopen(fd, "wb") as stream:
                         stream.write(data)
+                        if durable:
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                    if durable:
+                        os.fsync(folder)
             _verify_packet(parent, temporary, files, entries)
         try:
             _rename_new(parent, temporary, digest)

@@ -173,3 +173,46 @@ restoration. It has no effect on compositing.
 
 Without a restoration mask, existing coverage reports, warnings and
 strict conditions retain their behavior.
+
+## Pinned review and durable apply
+
+Add `"save_review_receipt": true` to a preview request to save a review receipt and full-size original and proposed PNGs. The tool also pins the comparison and any generated overlay, difference or detail crops. This implies `include_proposed: true`. The usual returned image size and inline byte limits still apply. The response includes the pinned `review_receipt` and a server-generated `apply_key`. Show the proposed edit with its coverage evidence and obtain explicit owner approval for that exact receipt SHA-256. A preview is pending review. The receipt and key carry no approval.
+
+For example, preview a fixture with:
+
+```json
+{
+  "stage": "preview",
+  "base_path": "base.png",
+  "mask_path": "mask.png",
+  "color": "#c86e32",
+  "save_review_receipt": true,
+  "include_difference": true
+}
+```
+
+After receiving the exact owner decision, substitute the returned fields and the actual approval evidence:
+
+```json
+{
+  "stage": "apply",
+  "base_path": "base.png",
+  "mask_path": "mask.png",
+  "color": "#c86e32",
+  "confirmed": true,
+  "review_id": "${preview.review_id}",
+  "review_receipt": {"path": "${preview.review_receipt.path}", "sha256": "${preview.review_receipt.sha256}"},
+  "apply_key": "${preview.apply_key}",
+  "owner_approval": {
+    "scope": "reviewed_protected_edit",
+    "review_sha256": "${preview.review_receipt.sha256}",
+    "evidence": "<actual owner decision or durable decision reference>"
+  }
+}
+```
+
+Each pin has a job-relative path and a SHA-256 digest. The digests and the key are 64 lowercase hexadecimal characters. Approval evidence is a nonblank string of up to 2,048 characters. The attestation records the caller's account of an owner decision for this protected edit. It grants no release or publication authority. Apply checks the pinned receipt, saved preview artifacts, original input bytes and verified composite. On success it returns `apply_receipt`, the original `review_receipt`, `apply_key` and the usual verified output and pixel fields.
+
+Keep the exact apply arguments. On interruption, send them again with the same attestation. One key reserves one apply intent in this job root. A conflicting request fails. An interruption before commit can resume with the original pinned inputs and preview artifacts available. If a pin is stale, restore the pinned bytes or obtain approval of a fresh preview and key. Once committed, retries verify the sealed receipt and output and return the original result, even if source or preview files have moved. If committed bytes have changed, restore them from the pinned copy before retrying. Keep the receipt packets and internal reservation for the life of the job. Receipt-backed writes require a Linux job filesystem with directory locks, fsync and atomic no-replace rename. Legacy preview and apply requests retain their original responses and fresh-output behavior.
+
+See the [version 1 receipt fields and exact evidence roles](../handoffs/daisy-back-r02-tooling.md#gate-3-receipts-and-gate-6-handoff).

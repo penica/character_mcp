@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+from secrets import token_hex
 import stat
 from struct import pack
 from tempfile import TemporaryDirectory
@@ -21,11 +22,17 @@ from PIL import Image, ImageChops, ImageMath, PngImagePlugin
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
+from artifact_io import canonical_json, plan_sha256, publish_packet
 from feature_coverage import (
     COVERAGE_COLORS, CoverageCondition, CoverageRegion, FeatureCoverage, coverage_overlay, measure_coverage,
 )
 from image_coordinates import NativeInteger
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
+from protected_receipts import (
+    APPLY_FAMILY, OUTPUT_LIMIT, RECEIPT_VERSION, REVIEW_FAMILY, ApplyKey, Approval, ReceiptPin,
+    apply_identity, completed_apply, load_review, packet_path, pin, publish_review, receipt_json, reserve_apply,
+    validate_input_paths, verify_review_artifacts,
+)
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 8_000_000
@@ -55,6 +62,7 @@ class EditInputHashes(TypedDict):
     donor_feature: NotRequired[str]
     source_feature: NotRequired[str]
     preserve_feature: NotRequired[str]
+    restoration: NotRequired[str]
 
 
 class UnavailableCoverage(TypedDict):
@@ -116,6 +124,9 @@ class EditResult(TypedDict):
     output_path: NotRequired[str]
     output_sha256: NotRequired[str]
     changed_pixels_outside: NotRequired[Literal[0]]
+    apply_key: NotRequired[ApplyKey]
+    review_receipt: NotRequired[ReceiptPin]
+    apply_receipt: NotRequired[ReceiptPin]
 
 
 def load_png(root, name, modes):
@@ -312,7 +323,7 @@ def inline_overlay(overlay):
     return MCPImage(data=buffer.getvalue(), format="png").to_image_content()
 
 
-def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks, coverage_image=None):
+def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks, coverage_image=None, *, durable=False):
     from review_images import save_pair
 
     for left, top, right, bottom in boxes:
@@ -369,7 +380,14 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
             record(f"detail-{index}-proposed", result.crop(box), box=box)
         if coverage_image is not None:
             record("coverage_overlay", coverage_image)
+        if durable:
+            for artifact in packet.iterdir():
+                sync_path(artifact)
+            sync_path(packet)
         packet.rename(root / job_name)
+        if durable:
+            sync_path(root)
+            sync_path(temporary)
     return artifacts
 
 
@@ -393,24 +411,39 @@ def encode_edit_png(base, result, destination):
     result.save(destination, format="PNG", **png_color_options(base))
 
 
+def sync_path(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def verify_encoded_edit(base, encoded, editable, excluded, *, proposed_digest, proposed_counts, preserve_alpha):
+    with Image.open(encoded, formats=["PNG"]) as saved:
+        saved.load()
+        counts = change_counts(base, saved, editable, excluded)
+        saved_digest = decoded_pixel_sha256(saved)
+        if png_color_description(saved) != png_color_description(base):
+            raise ExpectedJobError("Saved PNG color description changed. Ask the operator to inspect verification.")
+    if counts["changed_pixels_outside"] or counts["changed_exclusion_pixels"]:
+        raise ExpectedJobError("Protected pixels changed. Ask the operator to inspect verification before retrying.")
+    if preserve_alpha and counts["changed_alpha_pixels"]:
+        raise ExpectedJobError("Base alpha changed. Ask the operator to inspect verification.")
+    if proposed_digest is not None and (saved_digest != proposed_digest or counts != proposed_counts):
+        raise ExpectedJobError("Saved PNG differs from the proposed composite. Ask the operator to inspect verification.")
+    return saved_digest, counts
+
+
 def save_verified(root, base, result, editable, excluded=None, *,
                   proposed_digest=None, proposed_counts=None, preserve_alpha=False):
     with TemporaryDirectory(prefix=".character-mcp-", dir=root) as temporary:
-        temporary = Path(temporary)
-        path = temporary / "result.png"
+        path = Path(temporary) / "result.png"
         encode_edit_png(base, result, path)
-        with Image.open(path, formats=["PNG"]) as saved:
-            saved.load()
-            counts = change_counts(base, saved, editable, excluded)
-            saved_digest = decoded_pixel_sha256(saved)
-            if png_color_description(saved) != png_color_description(base):
-                raise ExpectedJobError("Saved PNG color description changed. Ask the operator to inspect verification.")
-        if counts["changed_pixels_outside"] or counts["changed_exclusion_pixels"]:
-            raise ExpectedJobError("Protected pixels changed. Ask the operator to inspect verification before retrying.")
-        if preserve_alpha and counts["changed_alpha_pixels"]:
-            raise ExpectedJobError("Base alpha changed. Ask the operator to inspect verification.")
-        if proposed_digest is not None and (saved_digest != proposed_digest or counts != proposed_counts):
-            raise ExpectedJobError("Saved PNG differs from the proposed composite. Ask the operator to inspect verification.")
+        saved_digest, counts = verify_encoded_edit(
+            base, path, editable, excluded, proposed_digest=proposed_digest,
+            proposed_counts=proposed_counts, preserve_alpha=preserve_alpha,
+        )
         digest = sha256(path.read_bytes()).hexdigest()
         job_name = f"character-mcp-edit-{uuid4().hex}"
         destination = root / job_name
@@ -423,7 +456,93 @@ def save_verified(root, base, result, editable, excluded=None, *,
         return f"{job_name}/result.png", digest, saved_digest, counts
 
 
-def register_protected_edit(mcp, root: Path):
+def save_review_receipt_document(root, metadata, build, edit_arguments, presentation):
+    paths = edit_arguments["paths"]
+    key = token_hex(32)
+    donor_report = metadata.get("donor_coverage")
+    warnings = []
+    if donor_report is not None:
+        if not donor_report["available"]:
+            warnings.append("donor_coverage_unavailable")
+        else:
+            warnings.extend(f"donor_{region}" for region in ("outside_permission", "over_exclusions")
+                            if donor_report[region]["pixels"])
+    feature_report = metadata.get("feature_coverage", {})
+    warnings.extend(f"feature:{name}" for name in feature_report.get("warnings", []))
+    warnings.extend(f"required_clear:{name}" for name in feature_report.get("failures", []))
+    document = {
+        "kind": REVIEW_FAMILY, "version": RECEIPT_VERSION, "path_base": "job_root",
+        "apply_key": key, "build": build, "review_id": metadata["review_id"],
+        "review_contract_version": REVIEW_CONTRACT_VERSION,
+        "pixel_digest_version": PIXEL_DIGEST_VERSION, "proposed_pixel_sha256": metadata["proposed_pixel_sha256"],
+        "counts": metadata["counts"], "edit_arguments": edit_arguments,
+        "inputs": {role: {"path": paths[role], "sha256": digest} for role, digest in metadata["input_sha256"].items()},
+        "presentation": presentation,
+        "preview_artifacts": {item["role"]: {k: v for k, v in item.items()
+                                             if k not in {"role", "content_index"}}
+                              for item in metadata["artifacts"]},
+        "coverage": {"donor": donor_report, "features": metadata.get("feature_coverage")},
+        "overlay_legends": {"permission": metadata.get("overlay"),
+                            "coverage": metadata.get("coverage_overlay_legend")},
+        "warnings": warnings,
+    }
+    return key, publish_review(root, key, document)
+
+
+def commit_receipted_edit(root, base, result, editable, excluded, *, metadata, build, intent, preserve_alpha):
+    apply_key = intent["apply_key"]
+    review_receipt = intent["review_receipt"]
+    identity = apply_identity(apply_key)
+    intent_digest = plan_sha256(intent)
+    reserve_apply(root, identity, canonical_json(intent))
+    previous = completed_apply(root, identity, intent_digest)
+    if previous is not None:
+        return previous
+    encoded = BytesIO()
+    encode_edit_png(base, result, encoded)
+    raw = encoded.getvalue()
+    if len(raw) > OUTPUT_LIMIT:
+        raise ExpectedJobError("The encoded candidate exceeds the receipt output size limit.")
+    encoded.seek(0)
+    saved_digest, saved_counts = verify_encoded_edit(
+        base, encoded, editable, excluded, proposed_digest=metadata["proposed_pixel_sha256"],
+        proposed_counts=metadata["counts"], preserve_alpha=preserve_alpha,
+    )
+    candidate = pin(packet_path(APPLY_FAMILY, identity) + "/result.png", raw)
+    metadata.update(status="verified", confirmation="caller_attestation", output_path=candidate["path"],
+                    output_sha256=candidate["sha256"], output_pixel_sha256=saved_digest,
+                    counts=saved_counts, changed_pixels_outside=saved_counts["changed_pixels_outside"],
+                    apply_key=apply_key, review_receipt=review_receipt)
+    receipt = {
+        "kind": APPLY_FAMILY, "version": RECEIPT_VERSION, "path_base": "job_root",
+        "build": build, "intent_sha256": intent_digest, "apply_key": apply_key,
+        "review_receipt": review_receipt, "owner_approval": intent["owner_approval"],
+        "candidate": candidate, "result": metadata,
+        "verification": {"color_description_preserved": True,
+                         "geometry_and_mode_preserved": True,
+                         "matches_proposed": True,
+                         "base_alpha_required": preserve_alpha},
+    }
+    try:
+        publish_packet(root, APPLY_FAMILY, identity,
+                       {"result.png": raw, "apply.json": receipt_json(receipt)},
+                       verify_published=True, durable=True)
+    except ValueError:
+        previous = completed_apply(root, identity, intent_digest)
+        if previous is not None:
+            return previous
+        raise
+    return completed_apply(root, identity, intent_digest)
+
+
+def edit_response(metadata, blocks=()):
+    return CallToolResult(
+        content=[TextContent(type="text", text=json.dumps(metadata)), *blocks],
+        structured_content=metadata,
+    )
+
+
+def register_protected_edit(mcp, root: Path, *, server_version="unversioned", contract_version="1.0"):
     @mcp.tool()
     def protected_edit(
         stage: Literal["preview", "apply"],
@@ -446,6 +565,10 @@ def register_protected_edit(mcp, root: Path):
         preserve_feature_path: str | None = None,
         restoration_path: str | None = None,
         required_clear: Annotated[list[CoverageCondition], Field(max_length=len(get_args(CoverageCondition)))] | None = None,
+        save_review_receipt: bool = False,
+        review_receipt: ReceiptPin | None = None,
+        apply_key: ApplyKey | None = None,
+        owner_approval: Approval | None = None,
     ) -> Annotated[CallToolResult, EditResult]:
         """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
 
@@ -461,6 +584,8 @@ def register_protected_edit(mcp, root: Path):
         and confirmed=true. Use alpha blending to
         preserve base alpha and blend stored RGB samples. Apply reopens the saved PNG
         and verifies that all channels outside effective permission are unchanged.
+        Set save_review_receipt on preview to pin full proposed evidence. For durable
+        apply, supply its review_receipt and apply_key plus owner_approval for that pin.
         """
         try:
             color = normalize_edit_color(donor_path, color)
@@ -484,6 +609,47 @@ def register_protected_edit(mcp, root: Path):
             raise ActionableToolError("Supply explicit donor_feature_path with restoration_path.")
         if "unresolved_old_only" in required_clear and restoration_path is None:
             raise ActionableToolError("Supply restoration_path to require unresolved_old_only to be clear.")
+        use_receipt = any(value is not None for value in (review_receipt, apply_key, owner_approval))
+        if (stage == "preview" and use_receipt) or (stage == "apply" and save_review_receipt):
+            raise ActionableToolError("Use save_review_receipt on preview and receipt, key and approval on apply.")
+        paths = {
+            "base": base_path, "mask": mask_path, "exclusions": exclusions_path, "donor": donor_path,
+            "opacity": opacity_path, "donor_feature": donor_feature_path, "source_feature": source_feature_path,
+            "preserve_feature": preserve_feature_path, "restoration": restoration_path,
+        }
+        edit_arguments = {
+            "paths": {role: path for role, path in paths.items() if path is not None},
+            "color": color, "donor_blend": donor_blend, "coverage_threshold": coverage_threshold,
+            "required_clear": required_clear,
+        }
+        if use_receipt or save_review_receipt:
+            try:
+                validate_input_paths(edit_arguments["paths"])
+            except ValueError as exc:
+                raise ActionableToolError(str(exc)) from exc
+        build = {"server_version": server_version, "contract_version": contract_version}
+        if use_receipt:
+            if not (review_receipt and apply_key and owner_approval and confirmed and review_id):
+                raise ActionableToolError("Supply the review receipt, key, review ID and explicit owner approval.")
+            if owner_approval.review_sha256 != review_receipt["sha256"]:
+                raise ActionableToolError("Owner approval must attest to the exact review receipt SHA-256.")
+            intent = {
+                "version": RECEIPT_VERSION, "apply_key": apply_key, "review_receipt": review_receipt,
+                "review_id": review_id, "edit_arguments": edit_arguments,
+                "owner_approval": owner_approval.model_dump(mode="json"),
+            }
+            identity = apply_identity(apply_key)
+            intent_digest = plan_sha256(intent)
+            try:
+                previous = completed_apply(root, identity, intent_digest)
+                if previous is not None:
+                    return edit_response(previous)
+                pinned_review = load_review(root, review_receipt, apply_key)
+                if pinned_review["review_id"] != review_id or pinned_review["edit_arguments"] != edit_arguments:
+                    raise ValueError("Repeat the exact edit arguments and review ID from the pinned review.")
+                verify_review_artifacts(root, pinned_review)
+            except (ValueError, KeyError, TypeError) as exc:
+                raise ActionableToolError(f"Check the pinned review and retry. {exc}") from exc
         restoration = None
         try:
             base, donor, permission, editable, excluded, opacity, feature, alpha, use_alpha, hashes = load_edit_inputs(
@@ -531,6 +697,8 @@ def register_protected_edit(mcp, root: Path):
             if restoration_path is not None:
                 review["feature_coverage"]["restoration_path"] = restoration_path
         expected_id = sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
+        if use_receipt and expected_id != review_id:
+            raise ActionableToolError("The reviewed inputs or composite changed. Restore the pins or obtain a fresh review.")
         metadata = {
             "review_id": expected_id, "input_sha256": hashes, "color": color,
             "review_contract_version": REVIEW_CONTRACT_VERSION,
@@ -559,11 +727,13 @@ def register_protected_edit(mcp, root: Path):
                 metadata["coverage_overlay_legend"] = {
                     name: color for name, color in COVERAGE_COLORS.items() if name in coverage_regions
                 }
+            if save_review_receipt:
+                include_proposed = True
             if include_proposed or include_difference or review_boxes or coverage_image is not None:
                 try:
                     metadata["artifacts"] = save_preview(
                         root, base, result, overlay, include_proposed, include_difference,
-                        review_boxes or [], blocks, coverage_image,
+                        review_boxes or [], blocks, coverage_image, durable=save_review_receipt,
                     )
                 except ExpectedJobError as exc:
                     raise ActionableToolError(str(exc)) from exc
@@ -571,6 +741,15 @@ def register_protected_edit(mcp, root: Path):
                     raise ActionableToolError("Check free space and write access to the configured edit root.") from exc
             elif overlay is not None:
                 blocks.append(inline_overlay(overlay))
+            if save_review_receipt:
+                try:
+                    key, receipt_ref = save_review_receipt_document(root, metadata, build, edit_arguments, {
+                        "include_overlay": include_overlay, "include_proposed": True,
+                        "include_difference": include_difference, "review_boxes": review_boxes or [],
+                    })
+                    metadata.update(apply_key=key, review_receipt=receipt_ref)
+                except ValueError as exc:
+                    raise ActionableToolError(str(exc)) from exc
         else:
             if not confirmed or review_id != expected_id:
                 raise ActionableToolError("Run a fresh preview and obtain owner confirmation before applying.")
@@ -579,6 +758,19 @@ def register_protected_edit(mcp, root: Path):
                 raise ActionableToolError(
                     f"Required coverage conditions failed: {failures}. Resolve them and run a fresh preview."
                 )
+            if use_receipt:
+                reviewed_inputs = {role: {"path": paths[role], "sha256": digest} for role, digest in hashes.items()}
+                if pinned_review["inputs"] != reviewed_inputs:
+                    raise ActionableToolError("Input pins differ from the pinned review. Restore them or preview again.")
+                try:
+                    applied = commit_receipted_edit(
+                        root, base, result, editable, excluded, metadata=metadata,
+                        build=build, intent=intent, preserve_alpha=use_alpha or color is not None,
+                    )
+                    return edit_response(applied)
+                except (ValueError, OSError) as exc:
+                    raise ActionableToolError(str(exc) if isinstance(exc, ValueError) else
+                                              "Check job storage and retry the identical apply call.") from exc
             try:
                 output, digest, saved_digest, saved_counts = save_verified(
                     root, base, result, editable, excluded, proposed_digest=proposed_digest,
@@ -591,7 +783,4 @@ def register_protected_edit(mcp, root: Path):
             metadata.update(status="verified", confirmation="caller_attestation", output_path=output,
                             output_sha256=digest, output_pixel_sha256=saved_digest, counts=saved_counts,
                             changed_pixels_outside=saved_counts["changed_pixels_outside"])
-        return CallToolResult(
-            content=[TextContent(type="text", text=json.dumps(metadata)), *blocks],
-            structured_content=metadata,
-        )
+        return edit_response(metadata, blocks)

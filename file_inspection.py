@@ -15,30 +15,26 @@ from pydantic import JsonValue
 from typing_extensions import NotRequired, TypedDict
 
 from approval_set import _basename, _check_alias, _checked_directory, _path_parts
-from artifact_io import SnapshotChanged, SnapshotTooLarge, _parts, _read_file, _validate_sha256
+from artifact_io import SnapshotChanged, SnapshotTooLarge, _parts, _read_file, _validate_sha256, hash_snapshot
 from image_coordinates import NativeInteger
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
+from png_snapshot import (
+    MAX_BYTES, MAX_HASH_BYTES, MAX_HEADER_BYTES, MAX_PIXELS, NATIVE_MODES, InspectionError,
+    PNGHeader, Profile, decode_png, png_header,
+)
 from prepare_candidates import COMPLETE, INDEX, archive_record, parse_json, stamp
 
-MAX_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
-MAX_PIXELS = 4_194_304
 MAX_SAMPLES = 64
 PREVIEW_SIDE = 512
 MAX_PREVIEW_BYTES = 2 * 1024 * 1024
 MAX_MAGNIFICATION = 16
-NATIVE_MODES = {"1", "L", "LA", "I;16", "RGB", "RGBA"}
 FILE_TYPES = {".png": "png", ".json": "json", ".md": "markdown"}
 
 
 class PixelPin(TypedDict):
     pixel_digest_version: Literal["character-mcp-pixels-v1"]
     pixel_sha256: str
-
-
-class Profile(TypedDict):
-    bytes: int
-    sha256: str
 
 
 class PixelSample(TypedDict):
@@ -56,6 +52,7 @@ class ImageMetadata(PixelPin):
     has_transparency_metadata: bool
     icc_profile: Profile | None
     samples: list[PixelSample]
+    png_header: PNGHeader
 
 
 class PreviewMetadata(PixelPin):
@@ -77,16 +74,13 @@ class InspectionResult(TypedDict):
     file_type: Literal["png", "json", "markdown", "archive_sidecar"]
     sha256: str
     byte_count: int
+    mode: NotRequired[Literal["decoded", "header", "hash"]]
+    png_header: NotRequired[PNGHeader]
+    notices: NotRequired[list[str]]
     image: NotRequired[ImageMetadata]
     preview: NotRequired[PreviewMetadata]
     json: NotRequired[JsonValue]
     markdown: NotRequired[str]
-
-
-class InspectionError(ValueError):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
 
 
 def check_png(image):
@@ -206,7 +200,7 @@ def _sidecar_snapshot(binding, parts):
         return _read_snapshot(folder, name, MAX_BYTES), digest, size
 
 
-def _image_metadata(image, pixels):
+def _image_metadata(image, header, pixels):
     profile = image.info.get("icc_profile")
     transparency = image.info.get("transparency") is not None
     alpha_channel = "A" in image.getbands()
@@ -218,7 +212,7 @@ def _image_metadata(image, pixels):
         "has_transparency_metadata": transparency or palette_alpha,
         "icc_profile": {"bytes": len(profile), "sha256": sha256(profile).hexdigest()} if profile else None,
         "pixel_digest_version": PIXEL_DIGEST_VERSION, "pixel_sha256": decoded_pixel_sha256(image),
-        "samples": pixel_samples(image, pixels),
+        "samples": pixel_samples(image, pixels), "png_header": header,
     }
 
 
@@ -259,7 +253,7 @@ def _preview(image, crop, magnification):
 
 def inspect_bound_file(
     binding, path, *, expected_sha256=None, pixels=(), crop=None, magnification=1,
-    preview=True, candidate_dirs=(),
+    preview=True, candidate_dirs=(), mode="decoded",
 ):
     """Read one snapshot, verify the optional byte pin, and derive all evidence from it."""
     try:
@@ -286,6 +280,10 @@ def inspect_bound_file(
         )
     if kind is None:
         raise InspectionError("unsupported_type", "Choose a PNG, JSON, or Markdown file.")
+    if mode != "decoded":
+        if kind != "png" or pixels or crop is not None or magnification != 1:
+            raise InspectionError("invalid_region", "Use header/hash mode with a PNG and omit pixel and crop options.")
+        return _inspect_encoded(binding, parts, path, mode, expected_sha256), None
     if len(pixels) > MAX_SAMPLES:
         raise InspectionError("oversize", f"Supply at most {MAX_SAMPLES} pixel coordinates.")
     if not 1 <= magnification <= MAX_MAGNIFICATION or (magnification != 1 and crop is None):
@@ -298,7 +296,12 @@ def inspect_bound_file(
     if sidecar_parts:
         data, archive_digest, archive_size = _sidecar_snapshot(binding, parts)
     else:
-        data = _snapshot(binding, parts, MAX_BYTES if kind == "png" else MAX_TEXT_BYTES)
+        try:
+            data = _snapshot(binding, parts, MAX_BYTES if kind == "png" else MAX_TEXT_BYTES)
+        except InspectionError as exc:
+            if kind == "png" and exc.code == "oversize":
+                raise InspectionError("oversize", f"{exc} Use mode=header or mode=hash for encoded inspection.") from exc
+            raise
     digest = sha256(data).hexdigest()
     if sidecar_parts and (digest != archive_digest or len(data) != archive_size):
         raise InspectionError("hash_mismatch", "Restore the archived sidecar bytes recorded in the archive index.")
@@ -315,11 +318,10 @@ def inspect_bound_file(
         elif kind == "markdown":
             result["markdown"] = data.decode("utf-8")
         else:
-            with Image.open(BytesIO(data), formats=["PNG"]) as image:
-                check_png(image)
+            with decode_png(data) as (image, header):
                 if (pixels or crop is not None) and image.mode not in NATIVE_MODES:
                     raise InspectionError("unsupported_mode", "Choose RGB, RGBA, or grayscale for native samples and crops.")
-                result["image"] = _image_metadata(image, pixels)
+                result["image"] = _image_metadata(image, header, pixels)
                 if preview:
                     result["preview"], png = _preview(image, crop, magnification)
                     return result, png
@@ -332,6 +334,35 @@ def inspect_bound_file(
     return result, None
 
 
+def _inspect_encoded(binding, parts, path, mode, expected_sha256):
+    with _inspection_directory(binding, parts) as folder:
+        _check_alias(folder, parts[-1])
+        try:
+            digest, size, prefix = hash_snapshot(
+                folder, [parts[-1]], MAX_HASH_BYTES,
+                prefix_bytes=MAX_HEADER_BYTES if mode == "header" else 0,
+            )
+        except SnapshotTooLarge as exc:
+            raise InspectionError("oversize", f"Select a PNG within {MAX_HASH_BYTES} encoded bytes.") from exc
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise InspectionError("hash_mismatch", "The file SHA-256 differs from the pin. Restore the intended bytes.")
+    result = {
+        "schema_version": "1.0", "path": path, "file_type": "png", "mode": mode,
+        "sha256": digest, "byte_count": size,
+    }
+    notices = []
+    if mode == "header":
+        header = png_header(prefix, byte_count=size)
+        result["png_header"] = header
+        if header["width"] * header["height"] > MAX_PIXELS:
+            notices.append(f"PNG exceeds the {MAX_PIXELS} decoded pixel limit. Select a smaller PNG for samples.")
+    if size > MAX_BYTES:
+        notices.append(f"PNG exceeds the {MAX_BYTES} decoded input byte limit. Select a smaller PNG for samples.")
+    if notices:
+        result["notices"] = notices
+    return result
+
+
 def register_inspect_file(mcp, config):
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     def inspect_file(
@@ -339,12 +370,15 @@ def register_inspect_file(mcp, config):
         pixels: list[tuple[NativeInteger, NativeInteger]] | None = None,
         crop: tuple[NativeInteger, NativeInteger, NativeInteger, NativeInteger] | None = None,
         magnification: NativeInteger = 1, preview: bool = True,
+        mode: Literal["decoded", "header", "hash"] = "decoded",
     ) -> Annotated[CallToolResult, InspectionResult]:
         """Read a root-relative PNG, JSON, or Markdown file from the active binding.
 
         Optionally verify the file SHA-256. PNGs support native (x,y) samples and a
         half-open (left,top,right,bottom) crop, optionally enlarged without interpolation.
-        PNG previews arrive as native MCP image blocks. For an exact indexed AppleDouble
+        PNG previews arrive as native MCP image blocks. Use mode=header for bounded
+        PNG declarations and an encoded pin, or mode=hash for the encoded pin alone.
+        Both modes omit decoding and previews. For an exact indexed AppleDouble
         or XMP path in a completed project candidate archive, set preview=false and
         omit pixel options to read only byte count and SHA-256.
         """
@@ -352,7 +386,7 @@ def register_inspect_file(mcp, config):
         try:
             result, png = inspect_bound_file(
                 binding, path, expected_sha256=expected_sha256, pixels=pixels or (),
-                crop=crop, magnification=magnification, preview=preview,
+                crop=crop, magnification=magnification, preview=preview, mode=mode,
                 candidate_dirs=config.candidate_dirs if root == "project" else (),
             )
         except InspectionError as exc:

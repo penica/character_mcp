@@ -17,6 +17,12 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Inspect PNG IHDR, alpha representation and color declarations. Use bounded header or hash mode for oversized encoded PNGs without decoding pixels.
+- Compare and normalize pinned job PNGs to a reference color declaration with explicit untagged sRGB assumptions, verified sample-preserving relabels or RGB ICC transforms, and byte-exact alpha preservation.
+- Analyze pinned native PNG regions with optional binary mask and aligned comparison, exact and tolerance counts, bounded components, and a verified job-local mismatch diagnostic.
+
+- Opt-in `protected_edit` review receipts pin proposed images and coverage. Receipt-backed applies attest to the exact review and recover the same verified candidate and receipt after an interruption or lost response.
+
 - Fresh validation runs include a dedicated T17 external-overview release with pinned review inputs and exact grants for supersession and external archive readback through the normal MCP bootstrap.
 
 - Fresh validation runs include synthetic Travel Kit inputs and independent pixel expectations, with MCP-only Phase 4 acceptance calls for T01–T20 and a pinned synthetic Asset mapping.

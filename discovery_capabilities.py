@@ -2,6 +2,8 @@
 
 import comfy_generation
 import file_inspection as inspection
+import image_region_analysis as analysis
+import native_image
 import production_discovery as inventory
 import protected_edit
 import review_images
@@ -55,6 +57,19 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
                 "decoded_pixels": inspection.MAX_PIXELS, "samples": inspection.MAX_SAMPLES,
                 "preview_edge": inspection.PREVIEW_SIDE, "preview_bytes": inspection.MAX_PREVIEW_BYTES,
                 "magnification": inspection.MAX_MAGNIFICATION,
+                "encoded_inspection_bytes": inspection.MAX_HASH_BYTES, "header_bytes": inspection.MAX_HEADER_BYTES,
+            },
+        ),
+        "color_normalization": describe(
+            "normalize_image_color", job, bases=("job_root",), file_types=(".png",),
+            limits={"file_bytes": inspection.MAX_BYTES, "decoded_pixels": inspection.MAX_PIXELS},
+        ),
+        "region_analysis": describe(
+            "analyze_image_region", job, bases=("job_root",), file_types=(".png",),
+            limits={
+                "input_bytes": native_image.MAX_BYTES, "decoded_pixels": native_image.MAX_PIXELS,
+                "region_pixels": analysis.MAX_REGION_PIXELS, "samples": analysis.MAX_SAMPLES,
+                "dominant_colors": analysis.MAX_COLORS, "components": analysis.MAX_COMPONENTS,
             },
         ),
         "review": describe(

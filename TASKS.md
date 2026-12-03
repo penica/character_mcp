@@ -140,6 +140,36 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Integrated T17 TCP verification passed on both SDKs. The synthetic review stayed pending until the approval gate, unauthorized replacement path and digest were rejected with starting pins preserved, and supersession verified archived pins, retirement of the prior files, and identical retry receipts. Deployed T17 and T19 checks remain pending.
   - On each SDK, the integrated full suite ran 181 tests with 180 passing and one SDK-specific skip. Two runs provisioned by `b6baec1` reopened over TCP on each SDK with byte-identical fixture manifests and project configs. Standalone initialization and tool listing confirmed the two default discovery tools on both SDKs using free loopback ports because 8876 was occupied. Ruff and both Git whitespace checks passed.
 
+## Daisy r02 tooling follow-up
+
+[Issue #45](https://github.com/penica/character_mcp/issues/45) · [Scope, dependencies, and acceptance](docs/handoffs/daisy-back-r02-tooling.md).
+
+- `[x]` P0 PNG metadata and color reconciliation. See implementation gate 1 in the linked plan.
+  - Added IHDR, ICC, sRGB, gAMA, cHRM and alpha representation to decoded inspection. Added job-only normalization with a read-only comparison and a digest-bound verified write. Untagged inputs require an explicit sRGB interpretation. Supported RGB ICC conversions use Little CMS and preserve source alpha and dimensions.
+  - Finishing notes: Disposable TCP fixtures verified relabel and real ICC conversion, independent file and pixel pins, unsupported and contradictory declarations, stale plans, identical retries, and `prepare_donor` acceptance. Ruff and both SDK suites passed (182 passes and one skip each). The CI workflow already runs the regression suite. Deployed validation remains in gate 11.
+  - Lesson learned: Keep the assumed interpretation, actual PNG declaration, and verified sample changes in separate fields. See the [color and analysis handoff](docs/handoffs/daisy-back-r02-color.md).
+- `[x]` P1 Native region analysis. See implementation gate 2 in the linked plan.
+  - Added job-root pinned PNG analysis with native half-open bounds, optional binary mask and same-mode aligned comparison, channel statistics, exact and thresholded differences, bounded components, and an optional sealed mismatch PNG. [Tool contract](docs/mcp-guides/analyze_image_region.md)
+  - Finishing notes: Ruff passed. The released SDK and pinned Skills SDK each passed 183 tests with one SDK-specific skip. TCP checks verified independently calculated native statistics, component truncation, invalid inputs, diagnostic bytes and pins, and the default and edit-root tool lists.
+  - Lesson learned: Apply component limits to evidence reporting while preserving global mismatch metrics. Keep native stored samples, including hidden RGB and 16-bit grayscale, through comparison.
+  - Assisted selection stays in gate 4 and deployed synthetic HTTPS acceptance stays in gate 11.
+- `[x]` P1 Protected receipts and recovery. See implementation gate 3 in the linked plan.
+  - Added opt-in pinned review receipts, exact owner attestation and a durable single-key apply reservation. The verified candidate and its apply receipt commit together. Historical preview IDs, response shape and fresh-output retries remain supported.
+  - Disposable ext4 fixtures verified pre- and post-rename process exits, lost-response recovery, identical concurrent retries, conflicts, stale review/input/candidate pins, strict donor coverage, legacy calls, and independent candidate pixels.
+  - Defined the exact pin roles and join checks in the [gate 6 handoff](docs/handoffs/daisy-back-r02-tooling.md#gate-3-receipts-and-gate-6-handoff). Gate 6 ingestion and integrated deployed acceptance remain tracked separately.
+  - Finishing notes: Ruff and both Git whitespace checks passed. Both MCP SDK suites ran 188 tests with 187 passes and one SDK-specific skip each (released 2.3.0 and Skills pin `77001c96f9507be0f4d009b83210a384a5e08bda`). Loopback Streamable HTTP verified schemas and reconnect replay on disposable roots. The nominal port 8876 was occupied, so local checks used free ports. The directory rename is the apply commit point; completed replay verifies the sealed candidate and receipt independently of source and preview availability.
+- `[]` P0 Assisted native feature selection. See implementation gate 4 in the linked plan.
+- `[]` P0 Independent coverage. See implementation gate 5 in the linked plan.
+- `[]` P1 Evidence collection. See implementation gate 6 in the linked plan.
+- `[]` P1 Effective policies. See implementation gate 7 in the linked plan.
+- `[]` P1 Coordinate interoperability. See implementation gate 8 in the linked plan.
+- `[]` P2 Diagnostic panels. See implementation gate 9 in the linked plan.
+- `[x]` P2 Oversized inspection. See implementation gate 10 in the linked plan.
+  - Added encoded header and hash modes with a 128 MiB streaming byte budget, independent of the existing 16 MiB and 4,194,304-pixel decoded limits. Header scans stop at the first IDAT and use a separate metadata budget.
+  - Finishing notes: Disposable TCP fixtures verified a PNG beyond the decoded byte and pixel limits, hash mismatch, malformed header, size notices and unchanged default preview behavior. Local initialization and tool listings matched the default, job and bound inventories. Port 8876 was occupied, so TCP checks used ephemeral loopback ports.
+  - Lesson learned: An encoded pin can remain usable when the PNG exceeds decoded limits. Pixel evidence must come from the loaded image of the same pinned snapshot.
+- `[]` Integrated docs and deployed synthetic acceptance. See implementation gate 11 in the linked plan.
+
 ## Task Log
 
 - `[x]` Bind publication approval to exact destinations and support project filename policy. [Issue #43](https://github.com/penica/character_mcp/issues/43)

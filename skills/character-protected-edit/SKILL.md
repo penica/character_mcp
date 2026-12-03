@@ -13,6 +13,7 @@ Read the reference for the requested outcome. Add a tool call only when the job 
 | Build a permission mask from owner-supplied native geometry | [`build_edit_mask`](references/build-edit-mask.md) |
 | Change a masked region to an exact color or transfer pixels from a compatible aligned donor | [`protected_edit`](references/protected-edit.md) |
 | Prepare an aligned donor, clean its matte or restore an old silhouette | Call `get_tool_guide` with `{"tool_name":"prepare_donor"}`, then use the returned preparation handoff with [`protected_edit`](references/protected-edit.md) |
+| Reconcile an aligned donor’s PNG color declaration with the base | Call `get_tool_guide` with `{"tool_name":"normalize_image_color"}`, compare the pinned inputs, then use the verified job PNG in `prepare_donor` |
 | Place a native crop or align a reference using landmarks | [`align_reference`](references/align-reference.md) |
 | Transfer a detail from a reference that is not yet aligned | [Align the reference](references/align-reference.md), check donor compatibility, then [preview and apply the edit](references/protected-edit.md) |
 | Generate a solid-color PNG or a reference-guided candidate using local ComfyUI | [`comfy_generate`](references/comfy-generate.md) |

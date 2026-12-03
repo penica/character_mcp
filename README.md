@@ -21,14 +21,16 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | Tool | What to provide | What it returns |
 | --- | --- | --- |
 | `discover_artifacts` | Bound scope and optional authorized relative directory or exact mapped Asset ID. | Paged release members and declared scopes, candidate/QC/job listings, and verified file hashes. |
-| `inspect_file` | Bound root, relative PNG, JSON or Markdown path, and optional hash or native pixel region. | Byte pin, file metadata, document content or exact PNG samples and a native image preview. |
+| `inspect_file` | Bound root, relative PNG, JSON or Markdown path, and optional hash or native pixel region. | Byte pin, PNG header and color declarations, document content or exact PNG samples and a native image preview. |
+| [`normalize_image_color`](docs/mcp-guides/normalize_image_color.md) | Pinned job PNG and color reference, plus explicit sRGB assumptions for untagged inputs. | Read-only relabel or ICC conversion comparison and an optional verified job PNG. |
 | `stage_project_inputs` | Bound project and job IDs, ordered pinned project paths or mapped Asset MCP IDs. | A sealed job packet and verified job-relative input references. |
 | `record_edit` | Bound IDs, record version, and structured provenance with pinned evidence. | Reviewed write arguments or an immutable job record with a file pin. |
 | `export_job_results` | Bound IDs, job-relative outputs, and exact project-relative destinations. | A pinned export plan or verified batch receipt with an optional inline PNG preview. |
 | `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. For refinements, include a pinned prior definition. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
 | [`prepare_donor`](docs/mcp-guides/prepare_donor.md) | Pinned aligned donor, native feature and permission masks, and optional restoration source. | Prepared RGBA donor, restoration diagnostics, and protected preview arguments. |
-| `protected_edit` | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. |
+| [`protected_edit`](docs/mcp-guides/protected_edit.md) | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. Optional pinned review and apply receipts support durable retries. |
 | `align_reference` | Source, target canvas dimensions, and either a crop placement or corresponding landmarks. | Aligned transparent PNG path, transform, residuals, hashes, and placement geometry when used. |
+| [`analyze_image_region`](docs/mcp-guides/analyze_image_region.md) | Pinned job PNG, native box, optional aligned comparison and binary mask. | Native statistics, bounded differences and components, and an optional pinned mismatch PNG. |
 | `review_images` | Base and result, with optional crop boxes, mask, ordered panels, or named pixel checks. | Comparison and diagnostic images, artifact pins, and JSON evidence. |
 | `comfy_generate` | A submission UUID and settings for the selected workflow. | A job record and status, with the executed graph and raw output hash when the job completes. |
 | `artifact_source_packet` | Pinned originals, piece IDs, and observations. | Source inventory, native crops, a contact sheet, and provenance. |
@@ -92,7 +94,7 @@ Use `get_context` to see which scopes the binding exposes. Call `discover_artifa
 
 With `--project-config`, use `inspect_file` to reopen an exact project or job
 path, verify its SHA-256, sample native PNG pixels, or read JSON and Markdown.
-The tool also returns a native PNG full preview or crop. [Inspection contract and fixture calls](docs/mcp-guides/inspect_file.md)
+Decoded PNG inspection can return a native preview or crop. Header and hash modes can pin larger encoded PNGs without decoding pixels. [Inspection contract and fixture calls](docs/mcp-guides/inspect_file.md)
 
 ### Export results to a configured project
 
@@ -266,7 +268,7 @@ With a configured endpoint, start with `get_context({})` to discover the exact b
 
 Client configuration and skill discovery can be checked separately from model login. The interactive tool-call check requires a signed-in Claude or Codex session, or a configured Pi model provider. A deployed endpoint can also require MCP sign-in.
 
-Confirm the server exposes the eleven tools that use only `--edit-root` alongside `get_context` and `get_tool_guide`. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
+Confirm the server exposes the twelve tools that use only `--edit-root` alongside `get_context` and `get_tool_guide`. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
 
 ## Production tool plans
 

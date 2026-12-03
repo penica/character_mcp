@@ -11,11 +11,13 @@ from artifact_source import register_source_packet
 from artifact_stage import register_stage_packet
 from comfy_generation import register_comfy
 from discovery import (
-    DEFAULT_SERVER_VERSION, INITIALIZE_INSTRUCTIONS, Environment, public_endpoint, register_discovery,
+    CONTRACT_VERSION, DEFAULT_SERVER_VERSION, INITIALIZE_INSTRUCTIONS, Environment, public_endpoint, register_discovery,
 )
 from edit_mask import register_mask_builder
 from edit_record import register_record_edit
 from file_inspection import register_inspect_file
+from normalize_image_color import register_normalize_image_color
+from image_region_analysis import register_region_analysis
 from prepare_candidates import register_prepare_candidates
 from prepare_donor import register_prepare_donor
 from project_config import load_project_config
@@ -92,8 +94,10 @@ def create_server(
     if edit_root is None:
         return mcp
 
-    register_protected_edit(mcp, root)
+    register_region_analysis(mcp, root)
+    register_protected_edit(mcp, root, server_version=server_version, contract_version=CONTRACT_VERSION)
     register_prepare_donor(mcp, root)
+    register_normalize_image_color(mcp, config.job_root if config else root)
     register_alignment(mcp, root)
     register_review(mcp, root)
     register_mask_builder(mcp, root)

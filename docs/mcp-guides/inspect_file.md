@@ -24,8 +24,9 @@ documents its callers can read.
 | `crop` | Optional PNG box `[left,top,right,bottom]` in native integer coordinates, with right and bottom excluded. Requires `preview: true`. |
 | `magnification` | Integer 1–16, default 1. Values above 1 require a crop and use nearest-neighbor enlargement. |
 | `preview` | Defaults to true for PNG delivery. False returns metadata and any requested samples without an image. With a crop, the image block shows that crop. Set false for archive sidecar readback. |
+| `mode` | `decoded` is the default. For PNG paths, `header` returns the encoded pin and bounded PNG declarations, and `hash` returns the encoded pin alone. Both omit the preview and require omitting pixel and crop options. |
 
-The file-byte cap is 16 MiB for PNG and 1 MiB for each UTF-8 document.
+In decoded mode, the file-byte cap is 16 MiB for PNG and 1 MiB for each UTF-8 document.
 PNGs must be single-frame and within 4,194,304 decoded pixels. Native
 samples and crops support RGB, RGBA, and Pillow grayscale modes
 `1`, `L`, `LA`, and `I;16`. Preview sides are capped at 512 pixels and
@@ -44,6 +45,16 @@ For PNGs, `image` gives `width`, `height`, `mode`, `has_alpha`,
 (`null` or `{bytes,sha256}`), and `samples` as `{x,y,value}`
 objects. Sample values are native channel arrays or grayscale integers.
 Alpha flags describe the encoded channel or transparency metadata.
+`image.png_header` adds IHDR dimensions, numeric `bit_depth`, PNG
+`color_type`, and `interlace`. PNG color types are 0 grayscale, 2 RGB,
+3 indexed, 4 grayscale with alpha, and 6 RGBA. The header also gives
+`alpha_representation` (`none`, `channel`, `color_key`, or `palette`),
+`icc_profile`, `srgb_intent`, `gamma`, `chromaticity`, `cicp`, and
+`animated`. ICC size and SHA-256 describe the decompressed profile.
+Gamma and chromaticity use the PNG fixed-point values divided by 100,000.
+Chromaticity lists the white, red, green, and blue xy coordinates in order.
+Missing declarations are null. Pillow's native decoded mode can differ
+from IHDR, for example when decoding 16-bit RGB to 8-bit channels.
 `image.pixel_digest_version` is `character-mcp-pixels-v1`.
 `image.pixel_sha256` hashes the ASCII version and mode, each followed by a
 NUL byte, then width and height as two unsigned 32-bit big-endian integers,
@@ -70,6 +81,28 @@ For `file_changed`, retry after the file settles with the intended pin.
 Other codes are `file_unavailable`, `invalid_pin`, `invalid_region`,
 `unsupported_type`, `unsupported_mode`, and `invalid_content`.
 SDK input validation reports schema violations as MCP errors.
+
+## Encoded PNG modes
+
+`mode: "hash"` streams the entire snapshot within 128 MiB to report its
+encoded pin and exact byte count. The payload is opaque, including for a
+malformed PNG. `mode: "header"` uses the same encoded pin and additionally
+validates the signature, IHDR values, and scanned pre-IDAT chunk lengths
+and CRCs. The response carries the declarations in top-level `png_header`.
+The scan is capped at 2 MiB and 4,096 pre-IDAT chunks, with a 1 MiB cap
+on decompressed ICC. IDAT contents and later chunks are outside header
+validation. Encoded modes return no decoded pixel pin, samples, or image
+block. A `notices` list appears when the available evidence shows a decoded
+size limit would be exceeded. Use hash mode if the pre-IDAT scan exceeds
+its budget.
+
+~~~json
+{"root":"job","path":"large.png","mode":"header"}
+~~~
+
+Use the returned `sha256` as `expected_sha256` to check the same file on
+a subsequent call. Keep `mode: "decoded"` and set `preview: false` for
+a decoded pixel pin without image delivery.
 
 ## Candidate archive sidecars
 

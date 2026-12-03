@@ -1,5 +1,10 @@
 # Prepare a donor and restore the old silhouette
 
+If a pinned donor or restoration image has a different color declaration from
+the base, compare it against the base with the job-only color normalization tool.
+Use the verified output ref after checking the reported sample changes.
+[Color normalization](normalize_image_color.md)
+
 `prepare_donor` is available on an edit-root endpoint. All file arguments use
 `{"path":"job-relative.png","sha256":"<64 lowercase hex characters>"}`. Use
 native target dimensions and single-frame 8-bit PNGs, up to 8,000,000 pixels
