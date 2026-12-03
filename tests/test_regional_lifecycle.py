@@ -130,6 +130,45 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
                     await session.initialize()
                     await self.validate(session, BODY)
 
+    async def test_shared_registry_for_two_release_roots(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = provision(root)
+            config = fixture["config"]
+            config["revision_roots"].append(BODY)
+            config["candidate_dirs"].append(f"{BODY}/Candidates")
+            config["validation"]["release_roots"].append(BODY)
+            registry = fixture["registry"]["path"]
+            body = fixture["body"]
+            config["governance"]["targets"]["record_release_transition"] = [registry]
+            config["governance"]["release_registries"] = {registry: [
+                {"release_root": BODY, "rows": {ASSET_PREFIX + body["sha256"]: [body["path"]]}},
+                {"release_root": REGION, "manifest_release_version": "v1.2", "manifest_new_rows": {
+                    f"{REGION}/front_v.1.2.png": {
+                        "category": "fixture",
+                        "companion_documentation": [fixture["status"]["path"]],
+                    },
+                }},
+            ]}
+            config_file = _json(root, "shared.json", config)
+            runner = transport.StreamableHTTPTest()
+            async with runner.server_url("--edit-root", str(fixture["job"]),
+                                         "--project-config", str(root / config_file["path"])) as url:
+                async with streamable_http_client(url) as (read, write), ClientSession(read, write) as session:
+                    await session.initialize()
+                    ctx = await self.call(session, "get_context", {"detail": "full"})
+                    self.assertEqual(ctx["policies"]["lifecycle"]["authorized_release_roots"], [REGION, BODY])
+                    await self.validate(session, BODY)
+                    blocked = await self.call(session, "govern_project", {
+                        **fixture["selector"], "expected_before_sha256": fixture["registry"]["sha256"],
+                        "operation": {"kind": "record_release_transition", "target": registry,
+                                      "manifest": fixture["body_manifest"],
+                                      "member": {"asset_id": ASSET_PREFIX + fixture["legacy"]["sha256"],
+                                                 "artifact": fixture["legacy"]}},
+                    })
+                    self.assertEqual(blocked["status"], "blocked")
+                    self.assertIn("exact allowlisted registry asset ID and destination path", blocked["message"])
+
     async def call(self, session, name, args, *, error=None, raw=False):
         result = await session.call_tool(name, args)
         if error is not None:
