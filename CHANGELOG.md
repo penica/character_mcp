@@ -6,6 +6,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Add an optional local post-merge housekeeping report for primary-main fast-forwards. [Issue #112](https://github.com/penica/character_mcp/issues/112) · [Host installation](docs/local-housekeeping.md)
 - Let operators opt into all qualified generation workflows on disposable validation runs, including an exact Real-ESRGAN model path. [Issue #87](https://github.com/penica/character_mcp/issues/87)
 - Bundle the portable Z-Image Turbo Union API template and the experimental FLUX.2 comparison graph with validation replay instructions. [Issue #87](https://github.com/penica/character_mcp/issues/87)
 - Add opt-in Real-ESRGAN 4× detail enlargement with a pinned RGB source, model verification, bounded output geometry and recoverable generation receipts. [Issue #87](https://github.com/penica/character_mcp/issues/87)
