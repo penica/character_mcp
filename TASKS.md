@@ -144,7 +144,8 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 [Issue #45](https://github.com/penica/character_mcp/issues/45) · [Scope, dependencies, and acceptance](docs/handoffs/daisy-back-r02-tooling.md).
 
-- `[x]` P0 PNG metadata and color reconciliation. See implementation gate 1 in the linked plan.
+- `[o]` P0 PNG metadata and color reconciliation. See implementation gate 1 in the linked plan.
+  - Integration review requires an explicit structured mismatch list. The independently displayed source and target metadata and the error text do not supply a machine-readable list for an incompatible comparison.
   - Added IHDR, ICC, sRGB, gAMA, cHRM and alpha representation to decoded inspection. Added job-only normalization with a read-only comparison and a digest-bound verified write. Untagged inputs require an explicit sRGB interpretation. Supported RGB ICC conversions use Little CMS and preserve source alpha and dimensions.
   - Finishing notes: Disposable TCP fixtures verified relabel and real ICC conversion, independent file and pixel pins, unsupported and contradictory declarations, stale plans, identical retries, and `prepare_donor` acceptance. Ruff and both SDK suites passed (182 passes and one skip each). The CI workflow already runs the regression suite. Deployed validation remains in gate 11.
   - Lesson learned: Keep the assumed interpretation, actual PNG declaration, and verified sample changes in separate fields. See the [color and analysis handoff](docs/handoffs/daisy-back-r02-color.md).
@@ -168,11 +169,15 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Documented the proposed Daisy grouping and the copyable calls in the [export guide](docs/mcp-guides/export_job_results.md#collect-a-bundle-from-a-pinned-record). Disposable loopback MCP verified real receipt joins, stale evidence, preflight conflicts and interrupted export recovery.
   - Finishing notes: Ruff and both Git whitespace checks passed. Each MCP SDK suite ran 191 tests with 190 passes and one SDK-specific skip. CLI discovery matched the base tool inventory on free loopback ports because 8876 was occupied. The changed schemas are `record_edit` and `export_job_results`. Integrated deployed acceptance remains tracked under gate 11.
   - Lesson learned: Verify the exact review and apply join while keeping independent verification and artistic decisions in their own evidence fields.
-- `[x]` P1 Effective policies. See implementation gate 7 in the linked plan.
+- `[o]` P1 Effective policies. See implementation gate 7 in the linked plan.
+  - Integration review requires reporting the configured project filename token even when project publication is disabled. Preserve the independent effective authorization flag and keep disabled derivative grants undisclosed.
   - Extend `get_context` with allowlisted public policies, effective capability limits and a SHA-256 of the live tool names and schemas. Verify with disposable production-style and validation bindings.
   - Verified exact public derivative grants and redaction of host roots, backend endpoints and private mappings. The fingerprint changes with an advertised schema change and stays stable across private settings. See the [context guide](docs/mcp-guides/get_context.md#effective-policies-and-schema-fingerprint).
   - Ruff and both SDK suites passed (184 passed and one expected skip each). Disposable loopback MCP verified the default 2-tool and bound 19-tool inventories against the public fingerprint. Deployed acceptance remains with gate 11. GitHub HTTPS credentials were unavailable for branch publication.
-- `[]` P1 Coordinate interoperability. See implementation gate 8 in the linked plan.
+- `[x]` P1 Coordinate interoperability. See implementation gate 8 in the linked plan.
+  - Reproduced the model-facing string-array conversion on Codex CLI 0.173.0 using a local Responses mock and a synthetic binding. SDK and app-server discovery retained numeric tuple schemas.
+  - Finishing notes: Published homogeneous numeric array schemas while keeping the original tuple validators. SDK and Codex app-server discovery matched for all five tools. Both clients exercised valid coordinates and exact-length rejections on loopback. The [before-and-after capture](docs/handoffs/daisy-back-r02-tooling.md#gate-8-model-request-capture) confirms numeric items and documents Codex's omitted upper bounds in the model request. Deployed validation remains in gate 11.
+  - Lesson learned: Compare the model request separately from the MCP inventory. Codex can rewrite a schema between discovery and the request sent to its provider.
 - `[]` P2 Diagnostic panels. See implementation gate 9 in the linked plan.
 - `[x]` P2 Oversized inspection. See implementation gate 10 in the linked plan.
   - Added encoded header and hash modes with a 128 MiB streaming byte budget, independent of the existing 16 MiB and 4,194,304-pixel decoded limits. Header scans stop at the first IDAT and use a separate metadata budget.

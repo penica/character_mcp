@@ -16,7 +16,7 @@ from typing_extensions import NotRequired, TypedDict
 
 from approval_set import _basename, _check_alias, _checked_directory, _path_parts
 from artifact_io import SnapshotChanged, SnapshotTooLarge, _parts, _read_file, _validate_sha256, hash_snapshot
-from image_coordinates import NativeInteger
+from image_coordinates import NativeBox, NativeInteger, NativePair
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
 from png_snapshot import (
     MAX_BYTES, MAX_HASH_BYTES, MAX_HEADER_BYTES, MAX_PIXELS, NATIVE_MODES, InspectionError,
@@ -367,8 +367,8 @@ def register_inspect_file(mcp, config):
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     def inspect_file(
         root: Literal["job", "project"], path: str, expected_sha256: str | None = None,
-        pixels: list[tuple[NativeInteger, NativeInteger]] | None = None,
-        crop: tuple[NativeInteger, NativeInteger, NativeInteger, NativeInteger] | None = None,
+        pixels: list[NativePair] | None = None,
+        crop: NativeBox | None = None,
         magnification: NativeInteger = 1, preview: bool = True,
         mode: Literal["decoded", "header", "hash"] = "decoded",
     ) -> Annotated[CallToolResult, InspectionResult]:

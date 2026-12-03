@@ -15,12 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import read_pinned
-from image_coordinates import NativeInteger
+from image_coordinates import NativePair
 from protected_edit import ActionableToolError, ExpectedJobError, load_png
 
 MAX_VERTICES = 4096
 PREVIEW_LIMIT = 768
-Point = Annotated[tuple[NativeInteger, NativeInteger], Field(description="Native pixel center [x, y].")]
+Point = Annotated[NativePair, Field(description="Native pixel center [x, y], exactly two integers.")]
 Opacity = Annotated[StrictInt, Field(ge=0, le=255, description="Use a JSON integer token, such as 128.")]
 
 
