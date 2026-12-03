@@ -9,8 +9,23 @@ from approval_set import CURRENT_MANIFEST, _basename, _path_parts
 from artifact_io import _validate_sha256
 from lifecycle_scope import authorize_release_file
 from native_image import NATIVE_MODES
+from project_governance import MAX_DOCUMENT
 from project_validation_checks import (
     ARCHIVE_VERSION, BudgetExhausted, DATA_ERRORS, TEXT_LIMIT, attempt, json_value, verify_zip,
+)
+from publication_identity import (
+    MissingRegistryGrant,
+    MissingRegistryMember,
+    grant_id,
+    logical_member_id,
+    manifest_policy,
+    predecessor_grant,
+    predecessor_record,
+    registry_rows,
+    registry_state,
+    release_grants,
+    require_asset_id,
+    verify_predecessor,
 )
 from publish_approved_set import ARCHIVE_INDEX, _archive_spec, _prior_files
 
@@ -95,6 +110,8 @@ def verify_payloads(reader, report, config, release, state, check, archive=None)
         if attempt(report, check, location, "payload_invalid_or_mismatched", verify):
             verified.add(path)
 
+    verify_identities(reader, report, config, release, state, verified, locations, historical=archive is not None)
+
     panel_check = "archive_panels" if archive is not None else "release_panels"
     report.check(panel_check)
     for row, path in objects(manifest):
@@ -110,6 +127,65 @@ def verify_payloads(reader, report, config, release, state, check, archive=None)
             continue
         attempt(report, panel_check, locations[path], "invalid_derivative_panels",
                 lambda: verify_panels(reader, report, panel_check, row, path, release, members, locations, pins, verified))
+
+
+def verify_identities(reader, report, config, release, state, verified, locations, *, historical):
+    manifest, version, members, _, _ = state
+    if "asset_id_policy" not in manifest:
+        return
+    check = "archive_asset_identity" if historical else "release_asset_identity"
+    manifest_path = f"{release}/{CURRENT_MANIFEST}"
+    report.check(check)
+    try:
+        policy = manifest_policy(manifest, config, historical=historical)
+    except ValueError as exc:
+        report.add(check, manifest_path, "asset_id_policy_mismatch", detail=str(exc))
+        return
+    seen = set()
+    registries = {}
+    if not historical:
+        for target, grant in release_grants(config, release).items():
+            rows = attempt(report, check, target, "registry_unreadable", lambda: registry_rows(reader.raw(target, MAX_DOCUMENT)))
+            if rows is not None:
+                registries[target] = grant, rows
+    for member in members:
+        path = f"{release}/{member['published_filename']}"
+        if path not in verified:
+            continue
+        report.checked(check)
+        try:
+            asset_id = require_asset_id(policy, member.get("asset_id"), member["sha256"], path)
+            if asset_id in seen:
+                raise ValueError(f"Duplicate asset ID {asset_id!r} at {path!r}.")
+            seen.add(asset_id)
+            if member.get("prior_member") is not None and manifest.get("supersedes") is None:
+                raise ValueError(f"{path!r} has predecessor evidence without a release archive.")
+        except ValueError as exc:
+            report.add(check, locations[path], "invalid_asset_identity", detail=str(exc))
+            continue
+        for target, (grant, rows) in registries.items():
+            try:
+                grant_id(grant, target, path, asset_id)
+                status = registry_state(rows, target, grant, member, path, version)
+                prior = member.get("prior_member")
+                if prior:
+                    archived = manifest["supersedes"]["archived_files"][prior["published_path"]]
+                    if archived != {"archived_path": prior["archived_path"], "sha256": prior["sha256"]}:
+                        raise ValueError(f"{path!r} has a predecessor pin that differs from its release archive.")
+                if prior and prior["sha256"] != member["sha256"]:
+                    mapping = predecessor_grant(grant, target, prior)
+                    verify_predecessor(rows, target, member, path, prior, mapping, registered=status == "current")
+            except MissingRegistryGrant as exc:
+                report.add(check, path, "registry_grant_missing", detail=str(exc))
+                continue
+            except MissingRegistryMember as exc:
+                report.add(check, path, "registry_registration_missing", detail=str(exc))
+                continue
+            except (ValueError, KeyError, TypeError) as exc:
+                report.add(check, path, "registry_identity_conflict", detail=str(exc))
+                continue
+            if status == "pending":
+                report.add(check, path, "registry_registration_pending", "warning", detail=target)
 
 
 def verify_panels(reader, report, check, row, path, release, members, locations, pins, verified):
@@ -187,7 +263,7 @@ def archive_pointer(release, pointer):
     return version, folder, path
 
 
-def verify_archive(reader, report, config, release, pointer, seen):
+def verify_archive(reader, report, config, release, pointer, seen, successor):
     check = "release_archive"
     active_path = f"{release}/{CURRENT_MANIFEST}"
     parts = _path_parts(release)
@@ -232,6 +308,12 @@ def verify_archive(reader, report, config, release, pointer, seen):
     if archived[1] != version:
         raise ValueError("Archive version differs from archived manifest.")
     calculated = _archive_spec(parts, version, archived[3], archived[4])
+    if "asset_id_policy" in successor:
+        for member in successor["members"]:
+            matches = [prior for prior in archived[2] if logical_member_id(prior) == logical_member_id(member)]
+            expected_prior = predecessor_record(release, matches[0], calculated) if len(matches) == 1 else None
+            if len(matches) > 1 or member.get("prior_member") != expected_prior:
+                report.add(check, path, "archive_member_identity_mismatch", detail=member["published_filename"])
     archived_files = calculated["archived_files"]
     if isinstance(rows, dict):
         for key in calculated:
@@ -270,7 +352,7 @@ def verify_archive(reader, report, config, release, pointer, seen):
     elif rows is not None:
         report.add(check, active_path, "invalid_archive_inventory", detail=version)
     verify_payloads(reader, report, config, release, archived, check, archive=archived_files)
-    return archived[0].get("supersedes")
+    return archived[0]
 
 
 def release_checks(reader, report, config, release):
@@ -288,14 +370,14 @@ def release_checks(reader, report, config, release):
         return
     verify_payloads(reader, report, config, release, active, check)
     report.check("release_archive")
-    pointer = active[0].get("supersedes")
+    successor = active[0]
     seen = {active[1]}
-    while pointer is not None:
+    while successor is not None and (pointer := successor.get("supersedes")) is not None:
         if len(seen) > MAX_ARCHIVES:
             report.add("release_archive", path, "archive_chain_limit", "unavailable")
             break
-        pointer = attempt(report, "release_archive", path, "invalid_archive_pointer",
-                          lambda: verify_archive(reader, report, config, release, pointer, seen))
+        successor = attempt(report, "release_archive", path, "invalid_archive_pointer",
+                            lambda: verify_archive(reader, report, config, release, pointer, seen, successor))
     try:
         if sha256(reader.raw(path)).hexdigest() != active[4]:
             report.add(check, path, "active_manifest_changed", "unavailable")

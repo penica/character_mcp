@@ -16,6 +16,14 @@ The production Streamable HTTP session returned build `a35ca610183ddb6bd7136bac0
 
 Source of record is Daisy's ComfyUI registry, environment, task coverage, regional body integration, XPU compatibility and READINESS-01 / MODELS-02 reports. Finish matching API/UI pairs and registry pins against dependency and model manifests, benchmarks, and the protected-edit and mask-tool rules. Preserve the original graphs and evidence. Live selector resolution establishes availability to the loader. Runtime validation requires a completed disposable job.
 
+The first-lane follow-up reconciled the 154 archived registry entries with the live
+node registry and API model selectors. See the [Daisy registry and readiness
+inventory](daisy-comfy-readiness.md) and [regional pilot guide](../mcp-guides/regional_generation.md).
+Daisy READINESS-01 records synthetic FLUX reference-edit and protected RGB jobs.
+Its archived Qwen two-reference graph is static availability evidence. The
+first-lane fixture uses the existing Character MCP Qwen recipe and simulated
+backend output. GPU execution remains pending.
+
 ## Implementation and gates
 
 1. **Protected regional generation using installed models.** Extend the existing workflow where practical. Derive a native half-open crop from a permission mask or explicit box. Record context padding, canvas clipping, aspect-preserving model resize, padding and inverse placement. Use the existing Qwen recipe on a synthetic feature with a small irregular mask, an internal hole, and edge placement. Stage and pin references. Restore and align the raw donor, normalize color where needed, and reuse the exact protected preview, approval, saved-output verification, replay, review, record and candidate export. Advertise the actual method as reference generation followed by protected compositing.
@@ -30,3 +38,19 @@ Source of record is Daisy's ComfyUI registry, environment, task coverage, region
 - Use rectangular, irregular, hole-containing, boundary and small regional fixtures. Independently reopen the lossless candidate and verify dimensions, color, expected RGB changes, zero changes outside permission and inside exclusions, preserved alpha and unchanged base bytes. Flag an unexpected no-op. Retain raw and restored donors, masks, overlays, comparison, boundary crops, difference, variation sheet and machine-readable provenance.
 - Include wrong dimensions, unsupported references or settings, missing dependency, unauthorized destination, attempted overwrite, protected-pixel mutation, identical retries, client disconnect and ambiguous job submission. Preserve active jobs and recover existing jobs by key. Record developer harness, disposable local runtime and fresh-client results separately.
 - Every workflow guide states when to use it, exact callable examples, limits, output paths and hashes, recovery and approval. Cross-link protected editing. Keep project-specific recipes outside core and historical repository validation findings under their existing tracking.
+
+## Regional MCP follow-up
+
+The existing Qwen opt-in also exposes `regional_generation` on the bound job
+root. See the [MCP guide](../mcp-guides/regional_generation.md) for copyable
+prepare, submit, restore, protected review, and replay handoffs. Completed
+Qwen status supplies the generation record pin. Restore checks the canonical
+record location and verifies retained files with the existing receipt
+verifier before matching the generated job to the staged crop.
+
+The disposable Streamable HTTP test runs that public contract against a fake
+ComfyUI service. It verifies default and explicit crop geometry, stable
+retries, stale record and output pins, rejection of a copied receipt and a
+different plan, the approval gate, and exact candidate pixels and replay.
+Local live GPU qualification and fresh independent client acceptance are
+pending.

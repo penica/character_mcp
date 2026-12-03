@@ -19,6 +19,7 @@ from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 from zlib import crc32
 
 import httpx2
@@ -34,6 +35,7 @@ from prepare_donor import write_packet
 from project_owner_decision import DecisionRef, require_publication_decision
 from skill_catalog import SKILL_FILES, SKILL_NAME, SKILL_URI
 from validation_fixture import provision_fixture
+from test_regional_generation import regional_fixture_backend, seed_public_fixture
 
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
 HAS_SKILLS = find_spec("mcp.server.skills") is not None
@@ -134,6 +136,98 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(info.server_info.name, "Character MCP")
                         self.assertIn("call get_context first", info.instructions)
                         yield session
+
+    async def test_regional_generation_public_round_trip(self):
+        with TemporaryDirectory() as directory, regional_fixture_backend() as backend:
+            job = Path(directory)
+            prepare = seed_public_fixture(job)
+            args = ("--edit-root", directory, "--comfy-url", backend, "--enable-qwen-reference")
+            async with self.session(*args) as session:
+                async def call(name, arguments, error=None):
+                    result = await session.call_tool(name, arguments)
+                    if error:
+                        self.assertTrue(result.is_error, result)
+                        self.assertIn(error, result.content[0].text)
+                    else:
+                        self.assertFalse(result.is_error, result)
+                    return result.structured_content
+
+                inventory = {tool.name: tool for tool in (await session.list_tools()).tools}
+                self.assertEqual(set(inventory), ROOT_TOOLS | {"comfy_generate", "regional_generation"})
+                tool = inventory["regional_generation"]
+                Draft202012Validator.check_schema(tool.input_schema)
+                Draft202012Validator.check_schema(tool.output_schema)
+                context = await call("get_context", {})
+                guide = context["guide_calls"]["regional_generation"]
+                self.assertEqual(guide, {
+                    "name": "get_tool_guide", "arguments": {"tool_name": "regional_generation"},
+                })
+                self.assertEqual((await call(guide["name"], guide["arguments"]))["status"], "available")
+
+                async def regional(request, error=None):
+                    return await call("regional_generation", {"request": request}, error)
+
+                prepared = await regional(prepare)
+                self.assertEqual(prepared, await regional(prepare))
+                Draft202012Validator(tool.output_schema).validate(prepared)
+                self.assertEqual(prepared["transform"]["native_crop"], [0, 0, 25, 23])
+                explicit = await regional({**prepare, "crop_box": [0, 0, 14, 12]})
+                self.assertEqual(explicit["transform"]["native_crop"], [0, 0, 14, 12])
+                self.assertEqual((await regional({**prepare, "context": 1}))["transform"]["native_crop"],
+                                 [0, 0, 10, 8])
+                await regional({**prepare, "context": 129}, "less than or equal to 128")
+                await regional({**prepare, "crop_box": [1, 0, 14, 12]}, "all effective permission")
+                await regional({**prepare, "crop_box": [0, 0, 14, 12], "context": 0}, "Choose crop_box or context")
+                key = str(uuid4())
+                submit = {**prepared["generation"], "action": "submit", "submission_key": key,
+                          "prompt": "Make the synthetic patch green."}
+                self.assertEqual((await call("comfy_generate", submit))["status"], "submitted")
+                status = {"action": "status", "submission_key": key}
+                completed = await call("comfy_generate", status)
+                self.assertEqual(completed["status"], "completed")
+                self.assertEqual(completed, await call("comfy_generate", status))
+                restore = {"action": "restore", "plan_pin": prepared["plan"], "job_pin": completed["record_ref"]}
+                await regional({**restore, "job_pin": {**restore["job_pin"], "sha256": "0" * 64}}, "SHA-256")
+                await regional({**restore, "plan_pin": explicit["plan"]}, "staged regional inputs")
+                record_raw = (job / completed["record_ref"]["path"]).read_bytes()
+                self.assertEqual(completed["record_ref"]["sha256"], sha256(record_raw).hexdigest())
+                (job / "copied-receipt.json").write_bytes(record_raw)
+                await regional({**restore, "job_pin": {**restore["job_pin"], "path": "copied-receipt.json"}},
+                               "record_ref from a completed")
+                restored = await regional(restore)
+                self.assertEqual(restored, await regional(restore))
+                Draft202012Validator(tool.output_schema).validate(restored)
+                preview = await call("protected_edit", {**restored["preview"], "include_proposed": True})
+                self.assertEqual(preview["input_sha256"], {
+                    "base": prepare["base"]["sha256"], "mask": prepare["permission"]["sha256"],
+                    "exclusions": prepare["exclusions"]["sha256"], "donor": restored["donor"]["sha256"],
+                })
+                apply = {key: value for key, value in restored["preview"].items() if key != "save_review_receipt"}
+                apply.update(stage="apply", confirmed=True, review_id=preview["review_id"],
+                             apply_key=preview["apply_key"], review_receipt=preview["review_receipt"])
+                await call("protected_edit", apply, "explicit owner approval")
+                apply["owner_approval"] = {
+                    "scope": "reviewed_protected_edit", "review_sha256": preview["review_receipt"]["sha256"],
+                    "evidence": "Disposable synthetic fixture only.",
+                }
+                candidate = await call("protected_edit", apply)
+                self.assertEqual(candidate, await call("protected_edit", apply))
+                replay = await call("artifact_verify_replay", {
+                    "task_id": "regional-public", "check_kind": "offline_fixture",
+                    "recipe_id": "protected_composite_v1", "base_ref": prepare["base"],
+                    "mask_ref": prepare["permission"], "exclusions_ref": prepare["exclusions"],
+                    "patch_ref": restored["donor"], "donor_blend": "alpha",
+                    "expected_ref": {"path": candidate["output_path"], "sha256": candidate["output_sha256"]},
+                })
+                self.assertEqual(replay["status"], "verified", replay)
+                self.assertTrue(replay["metrics"]["file_match"])
+                self.assertTrue(replay["metrics"]["pixel_match"])
+                with Image.open(job / candidate["output_path"]) as image:
+                    self.assertEqual(image.getpixel((1, 1)), (0, 255, 0, 120))
+                    for point in [(0, 0), (3, 3), (30, 20)]:
+                        self.assertEqual(image.getpixel(point), (25, 50, 75, 120))
+                (job / completed["outputs"][0]["path"]).write_bytes(b"stale")
+                await regional(restore, "exact SHA-256 for receipt outputs[0]")
 
     async def test_sealed_native_overview_reopens_over_project_mcp(self):
         with TemporaryDirectory() as directory:
@@ -1222,7 +1316,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     baseline = (await client.list_tools()).tools
                     self.assertCountEqual(
                         [tool.name for tool in baseline],
-                        ROOT_TOOLS | BOUND_TOOLS | {"comfy_generate"},
+                        ROOT_TOOLS | BOUND_TOOLS | {"comfy_generate", "regional_generation"},
                     )
                     baseline_context = (await client.call_tool("get_context", {})).structured_content
                     guide_call = baseline_context["guide_calls"]["acceptance"]

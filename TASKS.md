@@ -356,12 +356,31 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[]` P4 · Decide whether to standardize write recovery after P5.
   - Inventory existing retry and recovery semantics across candidate preparation, publication, edit records and other lifecycle writes. Use the traces to decide whether to proceed or mark this task inapplicable. If justified, design an additive status and recovery block with consistent meanings for `pending_write`, `committed` and `resume_required`, plus one predictable location for exact retry arguments.
   - Preserve existing response fields, content pins, plan/write gates, half-open geometry, immutable provenance and owner approval boundaries. Verify lost responses and restarts on disposable fixtures, including failure when changed inputs invalidate a prior plan or decision.
+## P0 publication content identity
+
+[Issue #89](https://github.com/penica/character_mcp/issues/89).
+
+- `[x]` Reproduce successor members inheriting predecessor asset IDs. Trace planning, owner decisions, writer and recovery. Audit inherited metadata and preserve existing sealed selections and historical artifacts.
+  - Successor construction inherited stale IDs on changed bytes and copied arbitrary fields on identical bytes. The archive retains the exact predecessor manifest.
+- `[x]` Resolve successor identities under explicit project policy and exact registry grants. Rebuild content and release facts from verified evidence. Keep logical member fields, distinguish explicit carry-forward from identical re-selection, and reject ambiguous or conflicting mappings before approval.
+  - The opt-in SHA-256 policy binds the computed IDs and exact destination and predecessor grants into owner intent and unfinished recovery.
+- `[x]` Enforce the same identity in governance and read-only release validation. Distinguish pending registry registration from corruption. Cover first, changed, mixed, unchanged, legacy and non-content-addressed releases.
+  - Validation reports pending registration separately from absent or conflicting registry mappings. Archived manifests use their recorded policy when present.
+- `[x]` Exercise disposable eight-member publication with external seven-panel derivative, exact approval, archive, registry, documents, checksums, restart and retries. Verify stale intent rejection and historical receipts.
+  - The disposable MCP fixture covers a first publication and a mixed eight-member supersession with a native seven-panel overview, governance and registry readback, policy mismatch, stale intent and restart recovery.
+- `[x]` Review, merge, deploy with rollback, and rerun both production plans against the original sealed review. Require all eight expected IDs, new intent digest, unchanged review and active manifest pins, and passing release validation. No production approval or publication.
+  - Finishing notes. Both planners returned all eight canonical successor IDs over production HTTPS on `d79f0ab`. The active release validation passed, all 22 checked file pins matched, and the original review stayed sealed. See the [verification report](docs/handoffs/publication-identity-fix.md).
 ## Local generative creation and protected regional editing
 
 [Issue #87](https://github.com/penica/character_mcp/issues/87) · [Implementation plan and discovery evidence](docs/handoffs/local-generation-expansion.md).
 
-- `[o]` Critical · Complete workflow and runtime discovery. Production MCP, runtime device, and selected graph dependencies verified read-only. Complete the graph inventory and dependency matrix before promoting a recipe.
-- `[]` Critical · Deliver a protected regional workflow using the existing local stack and prove it end to end on disposable fixtures.
+- `[x]` Critical · Inventory existing Daisy ComfyUI recipes and check live node and model readiness read-only.
+  - Verified all 154 registry graph pins and recorded built-in Qwen and per-graph readiness in the [Daisy inventory](docs/handoffs/daisy-comfy-readiness.md). Exact UI widget field bindings and runtime behavior require separate qualification.
+- `[o]` Critical · Deliver a protected regional workflow using the existing local stack and prove it end to end on disposable fixtures.
+  - Added [regional crop and restore](docs/mcp-guides/regional_generation.md) around Qwen submission and pinned protected review. The synthetic fixture exercises edge clipping, an irregular permission mask with an internal hole, a hard exclusion, approval rejection and deterministic replay.
+  - The SEP-2640 environment ran 271 tests with one SDK-specific skip. The final focused regional fixture, Ruff, and both Git whitespace checks passed.
+  - Exposed job-scoped prepare and restore through the Qwen-enabled MCP tool. The prepare result carries exact generation inputs, completed generation returns the record pin, and restore validates retained receipt files and returns protected preview arguments. Added a public Streamable HTTP fixture for retry, stale and wrong receipt rejection, protected apply and offline replay.
+  - GPU qualification is pending. The live queue was empty when observed. The available endpoints share the production backend, and the gateway can release the other GPU backend on admission. Keep native masked generation, FLUX text-to-image and fresh-client acceptance open.
 - `[]` Critical · Qualify and expose text-to-image with FLUX.2 Klein, with typed readiness and durable generation provenance.
 - `[]` Critical · Qualify native masked inpainting and then independent reference conditioning. Track and report missing dependencies without changing the stack.
 - `[]` High · Add qualified image-to-image, multiple-reference generation and bounded variations.

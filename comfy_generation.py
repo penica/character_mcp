@@ -85,6 +85,7 @@ class GenerationResult(TypedDict):
     inputs: NotRequired[list[GenerationInput]]
     prompt_id: NotRequired[str | None]
     record_path: NotRequired[str]
+    record_ref: NotRequired[GenerationFile]
     graph: NotRequired[dict[str, GraphNode]]
     outputs: NotRequired[list[GenerationFile]]
 
@@ -193,8 +194,12 @@ def atomic_write(path, data):
             temporary.unlink(missing_ok=True)
 
 
+def record_bytes(record):
+    return (json.dumps(record, indent=2) + "\n").encode()
+
+
 def save_record(job, record):
-    atomic_write(job / "job.json", (json.dumps(record, indent=2) + "\n").encode())
+    atomic_write(job / "job.json", record_bytes(record))
     return record
 
 
@@ -396,6 +401,15 @@ def refresh(client, job, record):
     return save_record(job, {**record, "status": "completed", "outputs": [output]})
 
 
+def generation_status(client, job, record):
+    result = refresh(client, job, record)
+    if result["status"] == "completed" and result["settings"]["workflow_id"] == "qwen_reference":
+        return {**result, "record_ref": {
+            "path": f"{job.name}/job.json", "sha256": sha256(record_bytes(result)).hexdigest(),
+        }}
+    return result
+
+
 def run_generation(client, root, action, key, settings):
     job = root / f"character-mcp-comfy-{key}"
     try:
@@ -418,7 +432,7 @@ def run_generation(client, root, action, key, settings):
                     raise ExpectedJobError("Ask the operator to inspect the job record before retrying.")
             if action == "status":
                 if record is not None:
-                    return refresh(client, job, record)
+                    return generation_status(client, job, record)
                 return {"status": "unknown", "submission_key": key,
                         "recovery": "Check the submission key or submit a job with it."}
             if record is not None and settings != record["settings"]:
@@ -437,7 +451,7 @@ def run_generation(client, root, action, key, settings):
                 if inputs != previous_inputs:
                     raise ExpectedJobError("Use the original PNG bytes or a new submission key.")
                 if record["status"] not in {"uploading", "upload_error"}:
-                    return refresh(client, job, record)
+                    return generation_status(client, job, record)
             return submit(client, root_fd, job, key, settings, inputs, snapshots, retry_upload=record is not None)
     except OSError as exc:
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc

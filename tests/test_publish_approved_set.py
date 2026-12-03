@@ -68,9 +68,9 @@ class PublishApprovedSetTests(unittest.TestCase):
         file.write_bytes(data)
         return digest(data)
 
-    def packet(self, version="v1.0", prior=None, carry=None):
+    def packet(self, version="v1.0", prior=None, carry=None, members=("front", "side")):
         items = []
-        for member in ("front", "side"):
+        for member in members:
             source = f"release/Candidates/{member}-{version}.bin"
             pin = self.put(source, f"{member}:{version}".encode())
             item = dict(member_id=member, source_path=source, source_revision="r02", sha256=pin,
@@ -81,7 +81,7 @@ class PublishApprovedSetTests(unittest.TestCase):
             items.append(item)
         plan = self.call("prepare_approval_set", {
             "release_root": "release", "release_version": version, "selection": items,
-            "expected_member_ids": ["front", "side"], "expected_current_manifest_sha256": prior,
+            "expected_member_ids": list(members), "expected_current_manifest_sha256": prior,
         })
         result = self.call("prepare_approval_set", plan["write_arguments"])
         return {
@@ -181,11 +181,12 @@ class PublishApprovedSetTests(unittest.TestCase):
                 result = self.publish(plan["write_arguments"])
                 manifest = json.loads(self.active.read_bytes())
                 self.assertEqual(manifest["backdrop"], {"space": "sRGB"})
-                self.assertEqual(manifest["unrecognized"], {"path": "../../inert metadata"})
+                self.assertNotIn("unrecognized", manifest)
                 front, side = manifest["members"]
                 self.assertTrue(side["carry_forward"])
                 self.assertEqual(front["angle_degrees"], 0)
-                self.assertEqual(front["asset_id"], "view-0")
+                self.assertNotIn("asset_id", front)
+                self.assertEqual(side["asset_id"], "view-1")
                 self.assertNotEqual(front["sha256"], json.loads(original)["members"][0]["sha256"])
                 self.assertNotIn("source_qc_path", front)
                 self.assertNotIn("source_qc_path", side)
@@ -200,6 +201,16 @@ class PublishApprovedSetTests(unittest.TestCase):
                     self.assertEqual(digest(read_pinned(self.root, paths[path]["archived_path"], pin)), pin)
                     self.assertFalse((self.root / path).exists())
                 self.assertEqual(result, self.publish(plan["write_arguments"]))
+
+    def test_unknown_logical_member_has_no_inherited_identity(self):
+        _, old, _ = self.legacy("body")
+        args = self.packet("v1.1", digest(old), members=("front", "extra"))
+        plan = self.publish(args)
+        new = next(member for member in plan["members"] if member["member_id"] == "extra")
+        self.assertNotIn("angle_degrees", new)
+        self.assertNotIn("asset_id", new)
+        self.assertNotIn("prior_member", new)
+        self.assertEqual(new["source_candidate_path"], "release/Candidates/extra-v1.1.bin")
 
     def test_stale_plan_approval_and_tampered_packet(self):
         args = self.packet()

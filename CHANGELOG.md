@@ -6,6 +6,9 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Configure publication member IDs as a project prefix plus verified encoded SHA-256. Publication, governance, and release validation agree on exact registry mappings and report pending registration separately from identity conflicts. [Issue #89](https://github.com/penica/character_mcp/issues/89)
+- Stage and restore native crops through the Qwen-enabled `regional_generation` MCP tool. Restore verifies the server's completed generation receipt and returns pinned donor and protected-edit preview arguments.
+
 - Append verified release status to the two protected Daisy documents through exact target and release grants. Completed publication results include the receipt SHA-256.
 
 - Record verified owner decisions from completed active publications in explicitly granted approval registries, and remove exact retired checksum entries with archived proof.
