@@ -226,7 +226,10 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 - `[]` P0 Recoverable previews. See gate 1 in the linked plan.
 - `[]` P0 Full-image tiled analysis. See gate 2 in the linked plan.
-- `[]` P1 Compact editable masks. See gate 3 in the linked plan.
+- `[x]` P1 Compact editable masks. See gate 3 in the linked plan.
+  - Add an opt-in definition format with directional opacity, curved tapered strokes, feature feathering, pinned imports and stable component revisions. Verify exact synthetic neck and taper output, measure recipe reduction, and preserve legacy rendering and hard exclusions.
+  - The 16×14 fixture oracles matched every pixel. The neck used two compact features for 95 legacy marks including the hard exclusion, and the taper used one compact feature for 12 legacy strokes. See the [compact mask contract and recipes](docs/mcp-guides/build_edit_mask.md#compact-editable-masks).
+  - Finishing notes: Python 3.11 ran 215 tests with one SDK-specific skip. Ruff and both Git whitespace checks passed. Local Streamable HTTP verified tool discovery, the guide recipe and a named taper revision with zero opacity outside permission. Apply hard exclusions before feature feathering so the cut boundary participates in the distance calculation.
 - `[]` P1 Strand and opacity diagnostics. See gate 4 in the linked plan.
 - `[]` P1 Portable evidence recovery. See gate 5 in the linked plan.
 - `[]` P1 Scoped governance. See gate 6 in the linked plan.
