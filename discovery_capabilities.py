@@ -91,6 +91,7 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
             limits={
                 "input_bytes": native_image.MAX_BYTES, "decoded_pixels": native_image.MAX_PIXELS,
                 "region_pixels": analysis.MAX_REGION_PIXELS, "samples": analysis.MAX_SAMPLES,
+                "tile_pixels": analysis.MAX_TILE_PIXELS, "typical_tile_edge": analysis.TILE_EDGE,
                 "dominant_colors": analysis.MAX_COLORS, "components": analysis.MAX_COMPONENTS,
             },
         ),

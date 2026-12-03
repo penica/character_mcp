@@ -229,7 +229,10 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 [Issue #53](https://github.com/penica/character_mcp/issues/53) · [Evidence and implementation gates](docs/handoffs/daisy-back-r03-tooling.md).
 
 - `[]` P0 Recoverable previews. See gate 1 in the linked plan.
-- `[]` P0 Full-image tiled analysis. See gate 2 in the linked plan.
+- `[x]` P0 Full-image tiled analysis. See gate 2 in the linked plan.
+  - Extend the existing MCP call with an optional full-image default, bounded tiles, complete coverage evidence, and optional sealed JSON. Preserve native statistics and row-major findings across tile edges.
+  - The independent 1024 × 1536 loopback fixture checks the 1,572,864-pixel partition, masked selections, global metrics, cross-seam components and read-back pins. The existing suite also checks a clipped, offset box above the former region limit.
+  - Finishing notes: Ruff, Git whitespace checks and loopback tool discovery passed. Python 3.11 and 3.14 each ran 210 tests with one optional Skills SDK skip. A separate comparison against the previous analyzer matched the metrics and bitmap in all six native modes. The shared mismatch bitmap preserves four-way connectivity and row-major component order across tiles. Integrated HTTPS acceptance remains under gate 8.
 - `[]` P1 Compact editable masks. See gate 3 in the linked plan.
 - `[]` P1 Strand and opacity diagnostics. See gate 4 in the linked plan.
 - `[]` P1 Portable evidence recovery. See gate 5 in the linked plan.
