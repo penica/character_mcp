@@ -16,6 +16,7 @@ from typing_extensions import NotRequired, TypedDict
 from artifact_io import canonical_json, plan_sha256, publish_packet, read_pinned
 from artifact_replay import FileRef, reconcile_receipt
 from comfy_generation import GenerationFile
+from image_coordinates import NativeBox
 from protected_edit import (
     MAX_BYTES, ActionableToolError, decode_edit_png, encode_edit_png, png_color_description,
 )
@@ -215,7 +216,7 @@ class PrepareRequest(BaseModel):
     permission: FileRef
     references: tuple[FileRef, FileRef]
     exclusions: FileRef | None = None
-    crop_box: tuple[StrictInt, StrictInt, StrictInt, StrictInt] | None = None
+    crop_box: NativeBox | None = None
     context: Annotated[StrictInt, Field(ge=0, le=MAX_CONTEXT)] | None = None
 
 

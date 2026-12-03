@@ -11,14 +11,17 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import stat
-from urllib.parse import unquote, urlsplit
+import struct
+from urllib.parse import unquote
 import zipfile
 import zlib
 
 from PIL import Image
 
 from approval_set import _json_object
-from artifact_io import _read_file, _validate_sha256, _parts, hash_snapshot, _directory, SnapshotTooLarge
+from artifact_io import (
+    SnapshotTooLarge, _directory, _parts, _read_file, _snapshot_stream, _validate_sha256, hash_snapshot,
+)
 
 MAX_FINDINGS = 200
 MAX_ENTRIES = 20_000
@@ -30,13 +33,15 @@ PNG_LIMIT = 64 * 1024**2
 PIXEL_LIMIT = 32 * 1024**2
 DATA_ERRORS = (
     OSError, ValueError, TypeError, KeyError, SyntaxError, RecursionError, OverflowError,
-    csv.Error, Image.DecompressionBombError, zipfile.BadZipFile, zlib.error, NotImplementedError,
+    csv.Error, struct.error, Image.DecompressionBombError, zipfile.BadZipFile, zlib.error, NotImplementedError,
 )
 CHECKSUM = "SHA256SUMS.txt"
 REGISTRY = "MASTER_ASSET_REGISTRY.json"
 RECONSTRUCTION = "99_Reconstruction/Reconstruction_Manifest.json"
 SKIP_TREES = {".git", ".venv", "__pycache__", "asset-mcp", "agent-events-mcp"}
 CHECKSUM_EXCLUSIONS = {CHECKSUM, "Daisy_Reconstruction_Review.zip", "events_mcp_handover.md"}
+CONTENT_SKIP_DIRS = {"Staging", "Assemblies", "__pycache__"}
+RELEASE_SKIP_DIRS = CONTENT_SKIP_DIRS | {"Candidates", "QC", "Archive", "Source_Products"}
 RELATIONSHIPS = ("parent_assets", "derived_assets", "supersedes", "related_assets", "development_dependencies")
 
 
@@ -112,6 +117,19 @@ class Reader:
             image.load()
             return image.copy()
 
+    def excluded_link_exists(self, path):
+        """Check excluded in-root targets without traversing their contents."""
+        try:
+            parts = path_parts(path)
+            if not SKIP_TREES.intersection(parts):
+                return False
+            self.budget.entry()
+            with _directory(self.fd, parts[:-1]) as parent:
+                mode = os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode
+            return stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+        except (OSError, ValueError):
+            return False
+
     def entries(self, prefix="", *, skip=()):
         """Yield regular files, directories and unsupported entries without following links."""
         def walk(fd, base):
@@ -159,10 +177,10 @@ def attempt(report, check, path, code, fn, *, root="project", missing="error", d
 def markdown_targets(text):
     text = re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", text, flags=re.M | re.S)
     text = re.sub(r"(`+)[^\n]*?\1", "", text)
-    for link in re.findall(r"(?<!!)\[[^\]\n]+\]\(([^\n]+?)\)", text):
-        url = urlsplit(link.strip().strip("<>"))
-        if url.path and not url.scheme and not url.netloc:
-            yield unquote(url.path)
+    for link in re.findall(r"(?<!!)\[[^\]]+\]\(([^\n]+?)\)", text):
+        target = unquote(link.split("#", 1)[0].strip("<>"))
+        if target and not re.match(r"^\w+://", target) and not target.startswith("mailto:"):
+            yield target
 
 
 def check_content(reader, report, files, directories, historical):
@@ -172,7 +190,9 @@ def check_content(reader, report, files, directories, historical):
     for path in sorted(files):
         suffix = PurePosixPath(path).suffix.lower()
         check = suffixes.get(suffix)
-        if check is None:
+        if check is None or (
+            check == "markdown_links" and CONTENT_SKIP_DIRS.intersection(PurePosixPath(path).parts[:-1])
+        ):
             continue
 
         def inspect():
@@ -186,7 +206,8 @@ def check_content(reader, report, files, directories, historical):
             else:
                 for index, target in enumerate(markdown_targets(raw.decode("utf-8")), 1):
                     relative = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
-                    if relative not in files and relative not in directories:
+                    if (relative not in files and relative not in directories
+                            and not reader.excluded_link_exists(relative)):
                         report.add(check, path, "broken_local_link", "warning" if path in historical else "error",
                                    detail=index)
 
@@ -245,11 +266,12 @@ def check_registry(reader, report, files):
             continue
         valid.append((line, row))
     duplicates = {key: Counter(row[key] for _, row in valid) for key in keys}
-    historical = set()
+    historical = {
+        row["relative_path"] for _, row in valid if row.get("approval_status") in ("HISTORICAL", "SUPERSEDED")
+    }
     by_id = {row["asset_id"]: row for _, row in valid}
     for line, row in valid:
         path = row["relative_path"]
-        status = row.get("approval_status")
 
         def verify_asset():
             path_parts(path)
@@ -259,13 +281,15 @@ def check_registry(reader, report, files):
             if type(size) is not int or size < 0:
                 raise ValueError("Invalid asset length.")
             digest = row["sha256"]
-            reader.digest(path, digest, size)
-            if path.lower().endswith(".png"):
+            lower_path = path.lower()
+            if lower_path.endswith(".zip"):
+                verify_zip(reader, path, digest, size)
+            else:
+                reader.digest(path, digest, size)
+            if lower_path.endswith(".png"):
                 image = reader.png(path, digest)
                 if image.size != (row.get("width"), row.get("height")):
                     report.add(check, path, "asset_dimensions_mismatch")
-            if path.lower().endswith(".zip"):
-                verify_zip(reader, path, digest)
             for field in RELATIONSHIPS:
                 refs = row.get(field, [])
                 if not isinstance(refs, list) or any(not isinstance(ref, str) or ref not in by_id for ref in refs):
@@ -273,30 +297,117 @@ def check_registry(reader, report, files):
             companion = row.get("companion_documentation", [])
             if not isinstance(companion, list) or any(not isinstance(ref, str) or ref not in files for ref in companion):
                 report.add(check, path, "missing_companion_document")
-            if status in ("HISTORICAL", "SUPERSEDED"):
-                historical.add(path)
 
         attempt(report, check, path if path in files else REGISTRY, "invalid_asset_record_or_payload",
                 verify_asset, detail=line)
     return historical
 
 
-def verify_zip(reader, path, digest):
-    data = reader.raw(path, PNG_LIMIT)
-    if sha256(data).hexdigest() != digest:
-        raise ValueError("ZIP pin mismatch.")
-    with zipfile.ZipFile(BytesIO(data)) as archive:
-        members = archive.infolist()
-        if len(members) > MAX_ENTRIES or sum(item.file_size for item in members) > FILE_LIMIT:
-            raise SnapshotTooLarge("ZIP exceeds CRC validation limits.")
-        for item in members:
-            reader.budget.entry()
-            if item.flag_bits & 1:
-                raise ValueError("Encrypted ZIP member.")
-            reader.budget.read(item.file_size)
-            with archive.open(item) as stream:
-                while stream.read(1024 * 1024):
-                    pass
+class ZipSnapshot:
+    """Expose the initial extent and bound ZipFile's central-directory read."""
+
+    def __init__(self, stream, size, budget):
+        self.stream = stream
+        self.size = size
+        self.budget = budget
+
+    def tell(self):
+        return self.stream.tell()
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        if whence == os.SEEK_END:
+            return self.stream.seek(self.size + offset)
+        return self.stream.seek(offset, whence)
+
+    def read(self, size=-1):
+        remaining = max(0, self.size - self.tell())
+        size = remaining if size < 0 else min(size, remaining)
+        if size > TEXT_LIMIT:
+            raise SnapshotTooLarge("ZIP metadata exceeds the read limit.")
+        self.budget.read(size)
+        return self.stream.read(size)
+
+    def seekable(self):
+        return True
+
+
+def verify_zip(reader, path, digest, size=None):
+    _validate_sha256(digest)
+    reader.budget.entry()
+    limit = reader.budget.limits.max_hash_file_bytes
+    with _snapshot_stream(reader.fd, path_parts(path), limit, reserve=reader.budget.read) as (stream, length):
+        actual = sha256()
+        remaining = length
+        while remaining and (block := stream.read(min(remaining, 1024 * 1024))):
+            actual.update(block)
+            remaining -= len(block)
+        if remaining or (size is not None and length != size) or actual.hexdigest() != digest:
+            raise ValueError("ZIP payload pin mismatch.")
+        with zipfile.ZipFile(ZipSnapshot(stream, length, reader.budget)) as archive:
+            members = archive.infolist()
+            expanded = sum(item.file_size for item in members)
+            if len(members) > MAX_ENTRIES or expanded > limit:
+                raise SnapshotTooLarge("ZIP exceeds CRC validation limits.")
+            reader.budget.read(expanded)
+            for item in members:
+                reader.budget.entry()
+                if item.flag_bits & 1:
+                    raise ValueError("Encrypted ZIP member.")
+                if item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise SnapshotTooLarge("ZIP compression method is outside bounded verification.")
+                with archive.open(item) as member:
+                    remaining = item.file_size
+                    while block := member.read(1024 * 1024):
+                        remaining -= len(block)
+                    if remaining:
+                        raise ValueError("ZIP member length mismatch.")
+        stream.seek(length)
+
+
+def compatibility_documents(reader, report, files):
+    """Classify both ends of a documented alias after verifying both payload pins."""
+    aliases = {}
+    for path in sorted(files):
+        relative = PurePosixPath(path)
+        if relative.name != "SET_MANIFEST.json" or RELEASE_SKIP_DIRS.intersection(relative.parts[:-1]):
+            continue
+
+        def inspect():
+            doc = reader.json(path)
+            if not isinstance(doc, dict):
+                raise ValueError("Expected release manifest object.")
+            prior = doc.get("supersedes")
+            if not isinstance(prior, dict):
+                return
+            rows = prior.get("archived_files", [])
+            if isinstance(rows, dict):
+                rows = rows.values()
+            elif not isinstance(rows, list):
+                raise ValueError("Expected archived file records.")
+            for row in rows:
+                reader.budget.entry()
+                if not isinstance(row, dict):
+                    raise ValueError("Expected archived file object.")
+                if "compatibility_copy_path" not in row:
+                    continue
+                approval = doc.get("approval", {})
+                approved = isinstance(approval, dict) and (
+                    (approval.get("approval_status") == "APPROVED" and approval.get("scope"))
+                    or (doc.get("status") == "approved_active" and doc.get("scope") and approval.get("reply_exact"))
+                )
+                if not approved:
+                    raise ValueError("Compatibility copy manifest lacks approval and scope.")
+                alias, target, digest = row["compatibility_copy_path"], row["archived_path"], row["sha256"]
+                if alias == target or (alias in aliases and aliases[alias] != (target, digest)):
+                    raise ValueError("Invalid or conflicting compatibility copy.")
+                for key in (alias, target):
+                    if key not in files:
+                        raise ValueError("Compatibility copy endpoint is absent.")
+                    reader.digest(key, digest)
+                aliases[alias] = (target, digest)
+
+        attempt(report, "compatibility_documents", path, "invalid_compatibility_copy", inspect)
+    return set(aliases) | {target for target, _ in aliases.values()}
 
 
 def check_reconstruction(reader, report, files, directories):
@@ -367,6 +478,12 @@ def verify_inventory(reader, external, report, check, kind, path):
 
 
 def repository_checks(reader, report, policy):
+    dependencies = (("source", policy.source_root), ("transport", policy.transport_root))
+    for kind, configured in dependencies:
+        if configured is None:
+            check_originals(reader, report, kind, configured)
+    report.add("live_dependencies", None, "runtime_dependencies_unchecked", "unavailable",
+               detail="Live model, node, media and runtime compatibility checks require a live environment.")
     files, directories = set(), {"."}
     report.check("filesystem_inventory")
     for path, kind in reader.entries(skip=SKIP_TREES):
@@ -378,9 +495,10 @@ def repository_checks(reader, report, policy):
         else:
             report.add("filesystem_inventory", path, "unsupported_entry")
     historical = check_registry(reader, report, files)
+    historical.update(compatibility_documents(reader, report, files))
     check_content(reader, report, files, directories, historical)
     check_checksums(reader, report, files)
     check_reconstruction(reader, report, files, directories)
-    check_originals(reader, report, "source", policy.source_root)
-    check_originals(reader, report, "transport", policy.transport_root)
-    report.add("live_dependencies", None, "runtime_dependencies_unchecked", "unavailable")
+    for kind, configured in dependencies:
+        if configured is not None:
+            check_originals(reader, report, kind, configured)

@@ -157,6 +157,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 tool = inventory["regional_generation"]
                 Draft202012Validator.check_schema(tool.input_schema)
                 Draft202012Validator.check_schema(tool.output_schema)
+                crop = tool.input_schema["$defs"]["PrepareRequest"]["properties"]["crop_box"]["anyOf"][0]
+                self.assertEqual((crop["items"]["type"], crop["minItems"], crop["maxItems"]), ("integer", 4, 4))
                 context = await call("get_context", {})
                 guide = context["guide_calls"]["regional_generation"]
                 self.assertEqual(guide, {
@@ -501,6 +503,24 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             }))
             Image.new("RGB", (4, 4), "navy").save(job / "base.png")
             Image.new("L", (4, 4), 255).save(job / "mask.png")
+            source = {"path": "base.png", "sha256": sha256((job / "base.png").read_bytes()).hexdigest()}
+            selection = {
+                "source": source, "roi": [{"polygon": [[0.0, 0], [3, 0], [0, 3]]}], "exclusions": [],
+                "selector": {"kind": "exact", "color": [0.0, 0, 128]},
+                "refinements": [{
+                    "operation": "intersect",
+                    "selector": {"kind": "range", "minimum": [0, 0, 0], "maximum": [0, 0, 255]},
+                }],
+            }
+            crop = [1, 1, 3, 3]
+            record = {
+                "project_id": "coordinates", "job_id": "coordinates", "record_id": "crop", "version": 1,
+                "provenance": {
+                    "phase": "drafted",
+                    "placements": [{"source": {"root": "job", **source}, "crop": crop}],
+                    "next_action": {"action": "verify-crop", "instruction": "Inspect the native crop."},
+                },
+            }
 
             cases = (
                 ("inspect_file", {"root": "job", "path": "base.png", "crop": [1.0, 1, 3, 3]},
@@ -510,6 +530,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 ("build_edit_mask", {"source_path": "base.png",
                                      "editable": [{"polygon": [[0.0, 0], [3, 0], [0, 3]]}]},
                  ("editable", 0, "polygon", 0), "integer"),
+                ("select_native_feature", selection, ("roi", 0, "polygon", 0), "integer"),
+                ("record_edit", record, ("provenance", "placements", 0, "crop"), "integer"),
                 ("protected_edit", {"stage": "preview", "base_path": "base.png", "mask_path": "mask.png",
                                     "color": "#ee8833", "review_boxes": [[1.0, 1, 3, 3]]},
                  ("review_boxes", 0), "integer"),
@@ -526,6 +548,15 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
             )
             async with self.session("--edit-root", str(job), "--project-config", str(config)) as session:
                 schemas = {tool.name: tool.input_schema for tool in (await session.list_tools()).tools}
+                mask_defs = schemas["build_edit_mask"]["$defs"]
+                select_defs = schemas["select_native_feature"]["$defs"]
+                for name in ("Point", "PolygonPoints", "StrokePoints", "Geometry", "Polygon", "Stroke"):
+                    self.assertEqual(mask_defs[name], select_defs[name])
+                self.assertEqual(select_defs["Predicate"]["discriminator"]["propertyName"], "kind")
+                self.assertEqual(select_defs["Compose"]["properties"]["selector"], {"$ref": "#/$defs/Predicate"})
+                self.assertEqual(select_defs["ColorRange"]["properties"]["minimum"], {"$ref": "#/$defs/Color"})
+                self.assertEqual(schemas["record_edit"]["$defs"]["Placement"]["properties"]["crop"]["anyOf"][0],
+                                 {"$ref": "#/$defs/PlacementCrop"})
                 for tool, arguments, path, item_type in cases:
                     with self.subTest(tool=tool, path=path):
                         schema = schemas[tool]
@@ -562,6 +593,12 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                             self.assertFalse(validator.is_valid(arguments))
                             self.assertTrue((await session.call_tool(tool, arguments)).is_error)
                         coordinate[:] = original
+
+                self.assertEqual((await session.call_tool("record_edit", record)).structured_content["status"],
+                                 "planned")
+                crop[0] = 1.0
+                Draft202012Validator(schemas["record_edit"]).validate(record)
+                self.assertTrue((await session.call_tool("record_edit", record)).is_error)
 
     async def test_native_region_analysis_pins_mask_and_connected_components(self):
         with TemporaryDirectory() as directory:
