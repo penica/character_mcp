@@ -20,6 +20,16 @@ this optional object to the existing project configuration.
         "Presentation/body-strip.png": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
+    "legacy_archive_manifest_pins": {
+      "Releases/Body": {
+        "Releases/Body/Approved/v1.0/SET_MANIFEST.json": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "work_budget": {
+      "max_entries": 30000,
+      "max_read_bytes": 8589934592,
+      "max_hash_file_bytes": 2147483648
+    },
     "source_root": "/tmp/source",
     "transport_root": "/tmp/transport"
   }
@@ -34,7 +44,17 @@ hash with the actual pin. These read grants are independent of publication.
 The source and transport roots are individually optional, absolute operator
 paths disjoint from the project and job. Missing roots and inventory files
 produce unavailable findings. Project documents cannot override the roots.
-`get_context` shows validation grants and which optional roots are configured.
+`get_context` shows validation scope grants, the effective work budget and which
+optional roots are configured.
+
+For a linked legacy archive without a manifest digest, configure the exact
+release key, canonical project-relative manifest path and independently
+reviewed lowercase SHA-256. The grant applies only when the release's archive
+chain links that manifest. Validation checks the digest on a fresh no-symlink
+read before parsing and then checks the archived version and payloads.
+A conflicting manifest digest in the archive pointer fails validation.
+Modern indexed archive pointers still require their own consistent metadata
+and index. Replace the illustrative digest before use.
 
 ## Tool calls
 
@@ -98,9 +118,26 @@ Retained fingerprints are marked `known` or `new`. When the earlier report
 omitted findings, unmatched fingerprints are `unknown`. Baseline comparison
 does not infer resolution from absence.
 
-The scan budget is 20,000 traversal entries and read operations combined and
-2 GiB of bytes read plus charged PNG pixels and ZIP expansion. Individual
-limits are 4 MiB for text, 256 MiB for streamed files, 64 MiB for ZIP and PNG
-snapshots, 32 Mi pixels per PNG, 512 files per release, 32 panels per derivative,
-and 32 linked archives. Exhaustion is reported as an unavailable scan. Results
-include counts for findings omitted by the response limit.
+Each validation call shares one operator-configured budget across all its
+checks, including configured external inventories and linked releases.
+All budget fields are optional positive integers.
+
+| `work_budget` field | Default | Maximum | What it bounds |
+| --- | ---: | ---: | --- |
+| `max_entries` | 20,000 | 100,000 | Traversal entries, inventory rows and file read operations |
+| `max_read_bytes` | 2 GiB | 64 GiB | Snapshot bytes, PNG pixel charges and ZIP expansion. Repeated reads are charged again. |
+| `max_hash_file_bytes` | 256 MiB | 16 GiB | Each pinned file hashed in blocks of up to 1 MiB |
+
+Validation reserves the file's byte charge before reading, checks the open
+file for changes and reopens the path to verify its identity. An oversized
+input produces `input_exceeds_limit`. Exhausting the shared budget stops the
+scan and reports `scan_budget_exhausted` with the exhausted field in
+`detail`. A partial scan is `incomplete` unless it already found errors, in
+which case it is `fail` with an unavailable scan.
+
+The hash limit applies to checksum, asset, release and external inventory
+pins. ZIP CRC checks remain bounded separately at 64 MiB encoded, 256 MiB
+expanded and 20,000 members. A checksum-only ZIP gets a byte digest check.
+Other fixed limits include 4 MiB for text, 64 MiB and 32 Mi pixels per PNG,
+512 files per release, 32 panels per derivative, and 32 linked archives.
+Results include counts for findings omitted by the response limit.

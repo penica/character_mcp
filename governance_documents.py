@@ -6,17 +6,18 @@ import re
 import stat
 from hashlib import sha256
 
-from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
+from approval_set import VERSION, _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _read_file, hash_snapshot
 from png_snapshot import MAX_HEADER_BYTES, png_header
 from project_governance import (
     MAX_ARTIFACT,
     MAX_DOCUMENT,
     ChecksumUpdate,
+    CompletedPublication,
     CreateMarkdown,
     HistoricalMapping,
     PublicationApproval,
-    RetiredChecksum,
+    PublicationStatus,
     ReleaseTransition,
     UpdateSection,
     _inline,
@@ -424,7 +425,7 @@ def _new_row(root, member, grant, limitations):
     return row
 
 
-def _publication_approval(root, before, operation, intent):
+def _publication_decision(root, intent):
     from project_owner_decision import require_publication_decision
 
     manifest = intent["manifest"]
@@ -441,6 +442,13 @@ def _publication_approval(root, before, operation, intent):
     attestation = decision["attestation"]
     if attestation != manifest.get("approval"):
         raise ValueError("The active manifest approval differs from the pinned owner decision.")
+    return reference, attestation
+
+
+def _publication_approval(root, before, operation, intent):
+    reference, attestation = _publication_decision(root, intent)
+    manifest = intent["manifest"]
+    release_root = intent["arguments"]["release_root"]
     original = before.decode("utf-8")
     marker = f"<!-- publication-approval: {operation.manifest.sha256} -->"
     if marker in original.splitlines():
@@ -462,6 +470,37 @@ def _publication_approval(root, before, operation, intent):
     }
     entry = _newline(original).join([
         "", "", marker, "## Published release approval", "",
+        *(f"- {label}: {_inline(value)}" for label, value in fields.items()), "",
+    ])
+    return before + entry.encode(), {"append": entry}
+
+
+def _publication_status(root, before, operation, intent):
+    _publication_decision(root, intent)
+    release_root = intent["arguments"]["release_root"]
+    version = intent["arguments"].get("release_version")
+    manifest = intent["manifest"]
+    review = intent["publication_review"]
+    if (not isinstance(version, str) or not VERSION.fullmatch(version)
+            or any(source.get("release_root") != release_root or source.get("release_version") != version
+                   for source in (manifest, review["inputs"]))
+            or review.get("manifest_path") != operation.manifest.path):
+        raise ValueError("Use the exact release root, version and manifest from the approved publication intent.")
+    original = before.decode("utf-8")
+    marker = f"<!-- publication-status: {operation.manifest.sha256} -->"
+    if marker in original.splitlines():
+        raise ValueError("This publication status is already recorded. Retry the original write.")
+    fields = {
+        "Release root": release_root,
+        "Release version": version,
+        "Manifest path": operation.manifest.path,
+        "Manifest SHA-256": operation.manifest.sha256,
+        "Publication plan SHA-256": operation.publication_plan_sha256,
+        "Publication receipt path": operation.receipt.path,
+        "Publication receipt SHA-256": operation.receipt.sha256,
+    }
+    entry = _newline(original).join([
+        "", "", marker, "## Published release status", "",
         *(f"- {label}: {_inline(value)}" for label, value in fields.items()), "",
     ])
     return before + entry.encode(), {"append": entry}
@@ -490,12 +529,17 @@ def _retired_checksum(root, before, operation, intent):
 
 
 def document_change(root, before, operation, grant, *, config):
-    if isinstance(operation, (PublicationApproval, RetiredChecksum)):
+    if isinstance(operation, CompletedPublication):
         from publish_approved_set import read_completed_publication
 
-        intent = read_completed_publication(root, config, operation.manifest, operation.publication_plan_sha256)
+        receipt_pin = operation.receipt if isinstance(operation, PublicationStatus) else None
+        intent = read_completed_publication(
+            root, config, operation.manifest, operation.publication_plan_sha256, receipt_pin=receipt_pin,
+        )
         if isinstance(operation, PublicationApproval):
             return _publication_approval(root, before, operation, intent)
+        if isinstance(operation, PublicationStatus):
+            return _publication_status(root, before, operation, intent)
         return _retired_checksum(root, before, operation, intent)
     if isinstance(operation, CreateMarkdown):
         if before is not None:

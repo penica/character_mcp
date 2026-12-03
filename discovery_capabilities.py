@@ -67,6 +67,7 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
             **describe("validate_project", bound, bases=("project_root", "job_root")),
             "repository": policy.repository,
             "release_roots": policy.release_roots,
+            "work_budget": policy.work_budget.model_dump(),
             "source_configured": policy.source_root is not None,
             "transport_configured": policy.transport_root is not None,
         }

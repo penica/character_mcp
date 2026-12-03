@@ -21,14 +21,20 @@ MAX_DOCUMENT = 8 * 1024 * 1024
 MAX_ARTIFACT = 32 * 1024 * 1024
 MAX_JOURNAL = 64 * 1024
 STATE_DIR = "governance-receipts"
+PUBLICATION_STATUS_TARGETS = frozenset({
+    "01_Character_Masters/AGENTS.md",
+    "99_Reconstruction/RECONSTRUCTION_PROGRESS.md",
+})
 OperationName = Literal[
     "register_candidate", "register_qc", "development_status", "decision", "update_registry",
     "create_markdown", "update_markdown_section", "record_release_transition",
     "append_historical_mapping", "update_checksum", "record_publication_approval", "remove_retired_checksum",
+    "record_publication_status",
 ]
 NEW_OPERATIONS = {
     "create_markdown", "update_markdown_section", "record_release_transition",
     "append_historical_mapping", "update_checksum", "record_publication_approval", "remove_retired_checksum",
+    "record_publication_status",
 }
 Markdown = Annotated[str, StringConstraints(min_length=1, max_length=8192, pattern=r"^[^\x00]+$")]
 Key = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
@@ -67,6 +73,7 @@ class GovernancePolicy(StrictModel):
     historical_mappings: dict[PathText, list[MappingPaths]] = Field(default_factory=dict)
     checksum_entries: dict[PathText, list[PathText]] = Field(default_factory=dict)
     approval_registries: dict[PathText, list[PathText]] = Field(default_factory=dict)
+    publication_status_releases: dict[PathText, list[PathText]] = Field(default_factory=dict)
     checksum_retirement_releases: dict[PathText, list[PathText]] = Field(default_factory=dict)
     registry_rows: dict[PathText, dict[Key, PathText]] = Field(default_factory=dict)
 
@@ -161,6 +168,11 @@ class PublicationApproval(CompletedPublication):
     kind: Literal["record_publication_approval"]
 
 
+class PublicationStatus(CompletedPublication):
+    kind: Literal["record_publication_status"]
+    receipt: Pin
+
+
 class RetiredChecksum(CompletedPublication):
     kind: Literal["remove_retired_checksum"]
     artifact: Pin
@@ -168,7 +180,7 @@ class RetiredChecksum(CompletedPublication):
 
 Operation = Annotated[
     Candidate | QC | Development | Decision | Registry | CreateMarkdown | UpdateSection |
-    ReleaseTransition | HistoricalMapping | ChecksumUpdate | PublicationApproval | RetiredChecksum,
+    ReleaseTransition | HistoricalMapping | ChecksumUpdate | PublicationApproval | PublicationStatus | RetiredChecksum,
     Field(discriminator="kind"),
 ]
 
@@ -179,12 +191,16 @@ class Review(StrictModel):
     plan_sha256: Digest
 
 
-def _safe_parts(path, *, approval_registry=False):
+def _safe_parts(path, *, kind=None):
     from project_export import ARCHIVE_TIMESTAMP, PROTECTED_NAMES, PROTECTED_TOKEN, _bounded_parts
 
     parts = _bounded_parts(path)
+    if kind == "record_publication_status":
+        if path not in PUBLICATION_STATUS_TARGETS:
+            raise ValueError("Use an exact protected publication status target.")
+        return parts
     for index, part in enumerate(map(_name_key, parts)):
-        if approval_registry and index == len(parts) - 1 and part == "approval_registry.md":
+        if kind == "record_publication_approval" and index == len(parts) - 1 and part == "approval_registry.md":
             continue
         if (part in PROTECTED_NAMES or part in {"agents.md", "security.md"}
                 or PROTECTED_TOKEN.search(part) or ARCHIVE_TIMESTAMP.fullmatch(part)
@@ -224,7 +240,7 @@ def validate_governance(config):
         if not targets:
             raise ValueError("Each enabled governance operation requires an exact target.")
         for path in targets:
-            parts = _safe_parts(path, approval_registry=kind == "record_publication_approval")
+            parts = _safe_parts(path, kind=kind)
             key = tuple(map(_name_key, parts))
             suffix = {
                 "update_registry": ".json", "record_release_transition": ".json",
@@ -250,6 +266,7 @@ def validate_governance(config):
                 raise ValueError("Keep status, decision and registry documents outside release and evidence roots.")
     for kind, releases in (
         ("record_publication_approval", policy.approval_registries),
+        ("record_publication_status", policy.publication_status_releases),
         ("remove_retired_checksum", policy.checksum_retirement_releases),
     ):
         if set(releases) != set(policy.targets.get(kind, [])):
@@ -339,8 +356,11 @@ def _authorize(policy, operation):
                    for row in policy.historical_mappings[operation.target]):
             raise ValueError("Use an exact allowlisted historical path pair.")
     if isinstance(operation, CompletedPublication):
-        releases = (policy.approval_registries if isinstance(operation, PublicationApproval)
-                    else policy.checksum_retirement_releases)
+        releases = {
+            "record_publication_approval": policy.approval_registries,
+            "record_publication_status": policy.publication_status_releases,
+            "remove_retired_checksum": policy.checksum_retirement_releases,
+        }[operation.kind]
         if operation.manifest.path not in {f"{root}/SET_MANIFEST.json" for root in releases[operation.target]}:
             raise ValueError("Use an exact allowlisted active release manifest.")
     if isinstance(operation, (ChecksumUpdate, RetiredChecksum)):
@@ -635,7 +655,7 @@ def run_governance(config, project_id, job_id, operation, execution="plan", revi
     if config.governance is None or (project_id, job_id) != (config.project_id, config.job_id):
         raise ValueError("Use the project and job bound to this governance endpoint.")
     pins = _authorize(config.governance, operation)
-    parts = _safe_parts(operation.target, approval_registry=isinstance(operation, PublicationApproval))
+    parts = _safe_parts(operation.target, kind=operation.kind)
     if (execution == "write") != (review is not None):
         raise ValueError("Pass the reviewed arguments for write, or request a new plan without a review.")
     with config.project_root.open() as root, project_directory_lock(root), config.job_root.open() as job:

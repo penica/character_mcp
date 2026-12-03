@@ -17,6 +17,7 @@ Use this tool to register working evidence or maintain one exact project documen
 | `record_release_transition` | Active `manifest` pin, `member: {"asset_id": "...", "artifact": { ... }}`, optional `previous` of the same shape | Patch the current registry row from the published release. With a distinct predecessor, update its archived path and link the two rows in both directions. |
 | `append_historical_mapping` | `source_path`, `source_sha256`, `archived_path` | Append a source-path-and-hash mapping to a JSON array after verifying the archived bytes. The old source path can be absent or reused. |
 | `record_publication_approval` | Active `manifest` pin and `publication_plan_sha256` from the completed publication | Append the verified owner decision and release pins to the configured approval registry. |
+| `record_publication_status` | Active `manifest` pin, `publication_plan_sha256`, and completed publication `receipt` pin | Append verified release facts to an exactly granted protected status document. |
 | `remove_retired_checksum` | Active `manifest` pin, `publication_plan_sha256`, and `artifact` with the exact retired path and old SHA-256 | Remove the single retired inventory line after verifying archived bytes. |
 | `update_checksum` | `artifact` pin, `previous_sha256` (old entry hash, or null for a new entry) | Replace the exact checksum token or append one GNU-style inventory entry. Preserve the separator, filename, line ending and other bytes. |
 
@@ -45,10 +46,9 @@ Keep separate evidence for technical completion, artistic approval, publication,
 
 Take `manifest.path`, `manifest.sha256`, and `publication_plan_sha256` from the
 completed publication's `manifest_path`, `new_manifest_sha256`, and `plan_sha256`.
-Both operations reopen the active manifest, durable publication intent, and
-completion receipt. A saved publication plan alone cannot authorize either
-change. Pass the current target digest as `expected_before_sha256` and review
-the exact delta before using the returned write arguments.
+These operations reopen the active manifest, durable publication intent, and
+completion receipt. Pass the current target digest as `expected_before_sha256`
+and review the exact delta before using the returned write arguments.
 
 `record_publication_approval` requires a decision-backed publication. It reopens
 the decision referenced by the manifest, verifies its full pin and approved
@@ -57,6 +57,44 @@ literal text. The prior Markdown remains an exact byte prefix. The operation
 takes no approval prose or scope and cannot approve a candidate. The same
 manifest can be recorded once per registry. Reuse the original write arguments
 to retrieve its receipt after a restart.
+
+### Protected publication status
+
+`record_publication_status` supports the exact project-relative paths
+`01_Character_Masters/AGENTS.md` and
+`99_Reconstruction/RECONSTRUCTION_PROGRESS.md`. Grant each selected target
+under `targets.record_publication_status` and list its exact configured
+`revision_roots` in `publication_status_releases`. For example, these
+`governance` settings grant both documents access to the synthetic
+`Releases/Turnaround` root.
+
+```json
+{
+  "targets": {
+    "record_publication_status": [
+      "01_Character_Masters/AGENTS.md",
+      "99_Reconstruction/RECONSTRUCTION_PROGRESS.md"
+    ]
+  },
+  "publication_status_releases": {
+    "01_Character_Masters/AGENTS.md": ["Releases/Turnaround"],
+    "99_Reconstruction/RECONSTRUCTION_PROGRESS.md": ["Releases/Turnaround"]
+  }
+}
+```
+
+Set `operation.receipt` to the completed publication's `receipt_path` and
+`receipt_sha256` as `path` and `sha256`. Set `expected_before_sha256` to the
+current target hash. The operation verifies the recorded owner decision for the
+exact publication and appends the release root, canonical version, manifest
+pin, plan hash, and publication receipt pin. The operation has no free-text
+fields. Every byte of the original document remains at the start of the saved
+file. Each target accepts
+one status block per active manifest. Replay the original reviewed write
+arguments to recover its receipt after interruption or restart. Generic
+governance and export reject these protected targets.
+
+### Retired checksums
 
 `remove_retired_checksum` requires the path and old hash in both the completed
 publication's archive mapping and the inventory. It reopens the archive index,
@@ -118,6 +156,7 @@ The controlled fixture emits the exact configuration and pins. Each of these map
 | `historical_mappings` | Nonempty list of distinct `{"source_path": "...", "archived_path": "..."}` objects. |
 | `checksum_entries` | Nonempty list of exact project-relative inventory entry paths for `update_checksum` or `remove_retired_checksum`. Both may share one inventory. |
 | `approval_registries` | Nonempty list of exact configured revision roots for a `record_publication_approval` target. The target must be an existing `Approval_Registry.md` at an exact granted path outside release and evidence roots. The basename exception applies only to this operation. |
+| `publication_status_releases` | Nonempty list of exact configured revision roots for each `record_publication_status` target. |
 | `checksum_retirement_releases` | Nonempty list of exact configured revision roots for a `remove_retired_checksum` inventory target. Also grant each old entry path in `checksum_entries`. |
 
 Use the bound project's instructions to select applicable records before creating grants. Daisy's root and Character Masters instructions, approval process and versioning rules identify the per-release `SET_MANIFEST.json`, `MASTER_ASSET_REGISTRY.json`, `REFERENCE_HIERARCHY.md` and `00_Project_Management/Approval_Registry.md` as authority sources. Use `PROJECT_STATUS.md`, `CHANGELOG.md`, `00_Project_Management/Decision_Log.md` and applicable development or reconstruction status documents to record progress. Grant only the exact affected headings and registry rows. The checksum inventory is `SHA256SUMS.txt`. Existing publication and candidate archive indexes remain the immutable mapping evidence. Use a separately granted live mapping document for lookups that need an additional pinned mapping.

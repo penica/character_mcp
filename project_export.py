@@ -24,6 +24,7 @@ from file_inspection import MAX_BYTES as INSPECT_MAX_BYTES
 from file_inspection import MAX_PIXELS as INSPECT_MAX_PIXELS
 from file_inspection import MAX_TEXT_BYTES
 from project_config import PORTABLE_ID, ProjectConfig
+from project_governance import PUBLICATION_STATUS_TARGETS
 from project_stage import MAX_INPUTS, MAX_MEMBER_BYTES, MAX_PIXELS, MAX_TOTAL_BYTES
 from publish_approved_set import _atomic_file, _validate_tree
 from review_images import PREVIEW_LIMIT
@@ -33,6 +34,7 @@ PROTECTED_NAMES = PROTECTED | {
     "archive_index.json", "prepare_complete.json",
 }
 PROTECTED_TOKEN = re.compile(r"(?:^|[_. -])(manifest|approval|approved|archive|archives)(?:$|[_. -])")
+PROTECTED_STATUS_PATHS = frozenset(map(_name_key, PUBLICATION_STATUS_TARGETS))
 MAX_NAMED_PREVIEWS = 4
 BUNDLE_ROLES = {"bundle-index", "edit-record", "edit-summary"}
 ARCHIVE_TIMESTAMP = re.compile(r"[0-9]{4}(?:-[0-9]{2}){4}")
@@ -93,6 +95,8 @@ def _destination_parts(config, path, role, allow_markdown, *, bundle=False, gene
     keys = list(map(_name_key, parts))
     if any(key in PROTECTED_NAMES or PROTECTED_TOKEN.search(key) or ARCHIVE_TIMESTAMP.fullmatch(key) for key in keys):
         raise ValueError("Choose a destination outside protected manifests, approvals and archives.")
+    if "/".join(keys) in PROTECTED_STATUS_PATHS:
+        raise ValueError("Protected publication status documents require an exact governance grant.")
     namespace = config.evidence_bundles
     if namespace and not bundle:
         reserved = list(map(_name_key, _bounded_parts(namespace.qc_root)))

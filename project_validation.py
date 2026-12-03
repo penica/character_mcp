@@ -89,6 +89,8 @@ class Report:
     def add(self, check_id, path, code, severity="error", *, root="project", detail=None):
         self.check(check_id)[severity] += 1
         self.counts[severity] += 1
+        if code == "scan_budget_exhausted" and len(self.findings) == MAX_FINDINGS:
+            self.findings.pop()
         if len(self.findings) < MAX_FINDINGS:
             identity = dict(check_id=check_id, root=root, path=path, code=code, severity=severity, detail=detail)
             self.findings.append({**identity, "fingerprint": plan_sha256(identity)})
@@ -160,7 +162,7 @@ def register_validate_project(mcp, config):
 
         identity = {"schema_version": 1, "project_id": project_id, "scope": scope.model_dump()}
         report = Report()
-        budget = Budget()
+        budget = Budget(policy.work_budget)
         try:
             with config.project_root.open() as fd:
                 reader = Reader(fd, budget)
@@ -170,8 +172,8 @@ def register_validate_project(mcp, config):
                         release_checks(reader, report, config, root)
                 else:
                     release_checks(reader, report, config, scope.release_root)
-        except BudgetExhausted:
-            report.add("scan", None, "scan_budget_exhausted", "unavailable")
+        except BudgetExhausted as exc:
+            report.add("scan", None, "scan_budget_exhausted", "unavailable", detail=str(exc))
         except DATA_ERRORS:
             report.add("scan", None, "scan_interrupted", "unavailable")
         result = {**identity, **report.result()}

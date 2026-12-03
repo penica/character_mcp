@@ -10,10 +10,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
+from approval_set import CURRENT_MANIFEST, _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _DIRECTORY, _parts, _read_file, _validate_sha256
 from artifact_source import _check_evidence_text
 from project_governance import GovernancePolicy, validate_governance
+from project_validation_checks import ARCHIVE_VERSION, FILE_LIMIT, MAX_ENTRIES, MAX_READ_BYTES, path_parts
 
 CONFIG_LIMIT = 1024 * 1024
 PORTABLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -57,12 +58,22 @@ class ProtectedPreviewPolicy(BaseModel):
     max_image_blocks: Annotated[int, Field(strict=True, ge=0, le=32)] = 8
 
 
+class ValidationWorkBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_entries: Annotated[int, Field(strict=True, ge=1, le=100_000)] = MAX_ENTRIES
+    max_read_bytes: Annotated[int, Field(strict=True, ge=1, le=64 * 1024**3)] = MAX_READ_BYTES
+    max_hash_file_bytes: Annotated[int, Field(strict=True, ge=1, le=16 * 1024**3)] = FILE_LIMIT
+
+
 class ValidationPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     repository: StrictBool = False
     release_roots: list[str] = Field(default_factory=list, max_length=64)
     external_derivatives: dict[str, dict[str, str]] = Field(default_factory=dict)
+    legacy_archive_manifest_pins: dict[str, dict[str, str]] = Field(default_factory=dict)
+    work_budget: ValidationWorkBudget = Field(default_factory=ValidationWorkBudget)
     source_root: str | None = None
     transport_root: str | None = None
 
@@ -263,6 +274,15 @@ def load_project_config(config_path, edit_root):
             if len(set(releases)) != len(releases) or not set(releases).issubset(fields.revision_roots):
                 raise ValueError("Validation release grants must be distinct exact revision_roots entries.")
             _validate_external_derivatives(validation.external_derivatives, releases, directory_groups)
+            for release, pins in validation.legacy_archive_manifest_pins.items():
+                if release not in releases:
+                    raise ValueError("Legacy archive manifest pins require an exact validation release grant.")
+                for path, digest in pins.items():
+                    parts = path_parts(path)
+                    if (parts[:-3] != _path_parts(release) or parts[-3:-2] != ["Approved"]
+                            or not ARCHIVE_VERSION.fullmatch(parts[-2]) or parts[-1] != CURRENT_MANIFEST):
+                        raise ValueError("Pin the exact Approved/<version>/SET_MANIFEST.json under the granted release.")
+                    _validate_sha256(digest)
             for value in (validation.source_root, validation.transport_root):
                 if value is None:
                     continue

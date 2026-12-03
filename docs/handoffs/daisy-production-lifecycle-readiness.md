@@ -61,3 +61,46 @@ The read-only repository scan identified four over-limit historical ZIPs and
 exhausted its byte budget. The validator returned those as unavailable
 checks. Improve bounds and the exact older archive pin before reporting
 complete production verification.
+
+## Bounded validation implementation
+
+The read-only shape inspection confirmed that the active Body manifest links
+to its predecessor with a version string and that the archived manifest has
+eight angle-tagged members without schema or member ID fields. The
+[validation guide](../mcp-guides/validate_project.md#operator-configuration)
+documents the operator work budget and exact archive manifest grant.
+
+Disposable Streamable HTTP checks reproduced the historical checksum case
+with a 256 MiB plus four byte fixture. The default reported the input limit.
+Raising the per-file hash bound verified the complete digest, and an edit to
+the last byte failed against the original pin. Separate runs exhausted the
+entry and cumulative byte budgets and reported incomplete scans. Direct
+snapshot tests rejected file growth and replacement of a parent directory
+during the read. The legacy MCP fixture passed with the exact grant, reported
+an unavailable check without it, and failed on conflicting pins, changed
+manifest bytes, a matching pin for the wrong archived version, a pointer
+outside the archive, and a symlink.
+
+Production verification remains pending. The operator must independently
+verify the archive manifest pin and choose the work budget before repeating
+the read-only repository and release scans.
+## Protected documentation grants
+
+The production coordinator identified three additional targets:
+`01_Character_Masters/AGENTS.md`,
+`00_Project_Management/Approval_Registry.md`, and
+`99_Reconstruction/RECONSTRUCTION_PROGRESS.md`. Generic governance
+writes reject these paths intentionally. The approval registry uses the
+separate publication-backed approval operation, with exact target and
+release grants. The two status documents use `record_publication_status` with
+separate exact file and release grants. The operation verifies the active
+manifest, the completed receipt and the decision for that publication. It
+preserves the original document byte prefix and appends the release root,
+version, manifest pin, plan hash and receipt pin. See the [protected
+publication status guide](../mcp-guides/govern_project.md#protected-publication-status)
+for the grants and request contract.
+
+Disposable Streamable HTTP verification covers both exact targets, invalid
+evidence and aliases, unchanged bytes on refusal, repeat requests, and receipt
+recovery after a server restart. Production configuration and read-only smoke
+checks remain pending under issue #80.
