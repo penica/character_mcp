@@ -21,7 +21,7 @@ from server import create_server
 from test_project_stage import ProjectFixture
 
 
-class EditRecordBundleTest(ProjectFixture, unittest.IsolatedAsyncioTestCase):
+class EditRecordBundleFixture(ProjectFixture):
     @asynccontextmanager
     async def session(self):
         mcp = create_server(self.job, project_config=self.config, environment="validation")
@@ -116,6 +116,8 @@ class EditRecordBundleTest(ProjectFixture, unittest.IsolatedAsyncioTestCase):
             },
         ])
 
+
+class EditRecordBundleTest(EditRecordBundleFixture, unittest.IsolatedAsyncioTestCase):
     async def test_t15_reopen_immutable_versions_and_owner_evidence(self):
         async with self.session() as session:
             tools = {tool.name: tool for tool in (await session.list_tools()).tools}

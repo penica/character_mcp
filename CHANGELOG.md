@@ -22,6 +22,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Inspect PNG IHDR, alpha representation and color declarations. Use bounded header or hash mode for oversized encoded PNGs without decoding pixels.
 - Compare and normalize pinned job PNGs to a reference color declaration with explicit untagged sRGB assumptions, verified sample-preserving relabels or RGB ICC transforms, and byte-exact alpha preservation.
 - Analyze pinned native PNG regions with optional binary mask and aligned comparison, exact and tolerance counts, bounded components, and a verified job-local mismatch diagnostic.
+- `record_edit` can verify protected-edit receipts. Operator-enabled automatic QC bundles collect pinned evidence from versioned records and receipts through the existing reviewed export flow.
 
 - Opt-in `protected_edit` review receipts pin proposed images and coverage. Receipt-backed applies attest to the exact review and recover the same verified candidate and receipt after an interruption or lost response.
 - `get_context` reports effective public binding policies, registered workflow and file limits, and a deterministic tool schema fingerprint.

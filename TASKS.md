@@ -163,7 +163,11 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
   - Finishing notes: Ruff passed. Each SDK ran 190 tests with one SDK-specific skip. The disposable loopback MCP probe verified discovery, native selection and identical retry. Focused fixtures also verified downstream prepare and preview arguments, immutable packet conflict detection, and source integrity.
   - Lesson learned: Clamp each dilation pass to the allowed region so a multi-pixel dilation cannot jump a hard exclusion. Register the module and its guide in the integrated server before gate 11 deployed acceptance.
 - `[]` P0 Independent coverage. See implementation gate 5 in the linked plan.
-- `[]` P1 Evidence collection. See implementation gate 6 in the linked plan.
+- `[x]` P1 Evidence collection. See implementation gate 6 in the linked plan.
+  - Implemented v1 protected receipt ingestion, preserving canonical bytes for legacy records and independent approval. Automatic bundles expand bounded, typed provenance to configured QC groups and use the existing read-only plan, write preflight and indexed recovery.
+  - Documented the proposed Daisy grouping and the copyable calls in the [export guide](docs/mcp-guides/export_job_results.md#collect-a-bundle-from-a-pinned-record). Disposable loopback MCP verified real receipt joins, stale evidence, preflight conflicts and interrupted export recovery.
+  - Finishing notes: Ruff and both Git whitespace checks passed. Each MCP SDK suite ran 191 tests with 190 passes and one SDK-specific skip. CLI discovery matched the base tool inventory on free loopback ports because 8876 was occupied. The changed schemas are `record_edit` and `export_job_results`. Integrated deployed acceptance remains tracked under gate 11.
+  - Lesson learned: Verify the exact review and apply join while keeping independent verification and artistic decisions in their own evidence fields.
 - `[x]` P1 Effective policies. See implementation gate 7 in the linked plan.
   - Extend `get_context` with allowlisted public policies, effective capability limits and a SHA-256 of the live tool names and schemas. Verify with disposable production-style and validation bindings.
   - Verified exact public derivative grants and redaction of host roots, backend endpoints and private mappings. The fingerprint changes with an advertised schema change and stays stable across private settings. See the [context guide](docs/mcp-guides/get_context.md#effective-policies-and-schema-fingerprint).

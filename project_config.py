@@ -46,6 +46,7 @@ class EvidenceBundles(BaseModel):
     qc_root: str
     groups: dict[str, str]
     generated_markdown: StrictBool = False
+    automatic: StrictBool | None = None
 
 
 class ConfigFields(BaseModel):

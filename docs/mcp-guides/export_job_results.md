@@ -81,3 +81,87 @@ Review the plan's destinations and pins, then call `export_job_results` using `w
 In a fresh session, send each verified output row to `inspect_file` as `{"root":"project","path":"<destination>","expected_sha256":"<destination_sha256>","preview":false}`. Read the index from `structuredContent.json`, compare each member's pin with the corresponding readback, and read the generated summary from `structuredContent.markdown`. Record these independently verified project pins in a new `record_edit` version. Keep the original write arguments and source bytes until recovery is complete. For a partial write or project lock contention, retry those arguments. A competing plan with different indexed members requires a new bundle ID. Restore matching bytes or choose new destinations if readback reports a conflict.
 
 The disposable fixture suite provisions PNGs, a record, and the operator binding, then uses the public Streamable HTTP tool entry points and independent inspection. Run it from the repository root with `.venv/bin/python -m unittest discover -s tests -p test_edit_record_bundles.py -v`.
+
+### Collect a bundle from a pinned record
+
+An operator can enable `evidence_bundles.automatic` and configure the six groups
+below. The caller selects `bundle.automatic: true`, provides a written
+`record_ref`, and can use `outputs: []`. Substitute the exact record ref and
+binding IDs in this plan request.
+
+~~~
+{
+  "project_id": "character",
+  "job_id": "test-edit",
+  "outputs": [],
+  "bundle": {
+    "bundle_id": "back-r02",
+    "record_ref": {
+      "root": "job",
+      "path": "edit-records/fixture-edit/000002.json",
+      "sha256": "<record SHA-256>"
+    },
+    "automatic": true,
+    "generate_markdown": true
+  },
+  "preview_roles": ["comparison", "protected-candidate"]
+}
+~~~
+
+| Group | Automatic members |
+| --- | --- |
+| `sources` | Job source, reference, placement and transform pins, plus the receipt's base. |
+| `masks` | Mask history and receipt mask, exclusion, opacity, feature and restoration pins. |
+| `donor` | Donor history, generation fields and the receipt's aligned donor. |
+| `protected` | Review and apply receipts, preview images and a QC copy of the exact candidate under role `protected-candidate`. |
+| `verification` | Coverage, review evidence and independent verification. Add a pinned replay result to `review_evidence`. |
+| `records` | Pinned predecessors in descending version order. The selected record is copied to `record.json`. |
+
+Automatic collection follows exact predecessor pins and the typed fields of
+canonical records and v1 protected-edit receipts. It copies job PNG and JSON
+members, verifies project refs and other source file types in place, and treats
+free text and unrelated document fields as terminal. Owner decision evidence is
+verified in place. The bundle includes the protected edit's original attestation
+in the receipt and records artistic state as it appears in the selected record.
+The candidate QC copy uses QC authorization. An explicit candidate export still
+requires its own authorized candidate destination.
+
+Member names use the typed role or field and list position. Distinct roles
+remain visible when they refer to identical bytes. Changed evidence from earlier
+versions uses a `v<version>-` role prefix. The plan returns all member pins and
+destinations. It creates no job or project files. Use the returned write arguments
+verbatim to re-verify the graph and export. The index reserves the bundle ID at
+the start of the write. A completed retry verifies existing files in place.
+
+Collection is capped at 32 record versions, 128 distinct source paths, 128 source
+MiB, and the normal bundle limit of 128 output rows with the existing PNG and
+JSON inspection limits. A stale or missing input, invalid record edge, disabled
+policy, or unauthorized path can block the plan. Restore the exact input or use
+a new record and reviewed plan. A conflicting member or index requires restoring
+the expected bytes or choosing a new destination or bundle ID.
+
+#### Proposed Daisy QC grouping
+
+This fragment is an operator proposal for a Daisy binding that authorizes
+`QC` in `qc_dirs`. The operator would merge it into the binding after review.
+
+~~~
+{
+  "evidence_bundles": {
+    "qc_root": "QC/Character_MCP_Evidence",
+    "automatic": true,
+    "groups": {
+      "sources": "Sources",
+      "masks": "Masks",
+      "donor": "Donor",
+      "protected": "Protected_Edit",
+      "verification": "Verification",
+      "records": "Records"
+    },
+    "generated_markdown": true
+  }
+}
+~~~
+
+Run the disposable MCP tests with
+`.venv/bin/python -m unittest discover -s tests -p test_receipt_evidence_bundles.py -v`.

@@ -41,6 +41,7 @@ class BundleDestinations(TypedDict):
     qc_root: str
     groups: dict[str, str]
     generated_markdown: bool
+    automatic: NotRequired[bool]
 
 
 class Destinations(TypedDict):
@@ -180,7 +181,7 @@ def register_discovery(
             "allow_markdown": config.allow_markdown,
         }
         bundle_destinations = (
-            {"evidence_bundles": config.evidence_bundles.model_dump(mode="json")}
+            {"evidence_bundles": config.evidence_bundles.model_dump(mode="json", exclude_none=True)}
             if config and config.evidence_bundles else {}
         )
         if destinations is not None:

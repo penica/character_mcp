@@ -18,6 +18,7 @@ from typing_extensions import NotRequired, TypedDict
 
 from approval_set import PROTECTED, _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _read_file, _validate_sha256, canonical_json, plan_sha256
+from bundle_provenance import collect_outputs
 from edit_record import FileRef, Identifier, decode_version
 from file_inspection import MAX_BYTES as INSPECT_MAX_BYTES
 from file_inspection import MAX_PIXELS as INSPECT_MAX_PIXELS
@@ -55,6 +56,7 @@ class ExportBundle(BaseModel):
     bundle_id: Identifier
     record_ref: FileRef | None = None
     generate_markdown: bool = False
+    automatic: Literal[True] | None = None
 
 
 class BundleCandidateMismatch(ValueError):
@@ -339,7 +341,9 @@ def _install_verified(project_fd, destination, item, data):
         return actual
 
 
-def _export_locked(config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result, generated):
+def _export_locked(
+    config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result, generated, explicit_count,
+):
     snapshots = []
     previews = {}
     selected_roles = request.get("preview_roles") or ([request["preview_role"]] if request["preview_role"] else [])
@@ -397,9 +401,9 @@ def _export_locked(config, project_fd, job_fd, paths, request, execution, expect
         if execution == "write" and expected_plan_sha256 != digest:
             blockers.append(_block("plan_mismatch", "Pass the digest and exact write_arguments from the reviewed plan."))
         else:
-            result.update(
-                plan_sha256=digest, write_arguments={**request, "execution": "write", "expected_plan_sha256": digest},
-            )
+            write_arguments = {**request, "execution": "write", "expected_plan_sha256": digest}
+            write_arguments["outputs"] = request["outputs"][:explicit_count]
+            result.update(plan_sha256=digest, write_arguments=write_arguments)
     if blockers:
         if any(item["state"] == "conflict" for item in result["outputs"]):
             result["status"] = "conflict"
@@ -495,19 +499,23 @@ def register_export_job_results(mcp, config: ProjectConfig):
                     raise ValueError("Choose distinct preview_roles or a single legacy preview_role.")
                 if preview_role == "":
                     raise ValueError("Select the exact role of a PNG output for preview.")
-                paths, generated = _prepare_request(config, outputs, execution, selected_roles, allow_markdown, bundle)
+                if not (bundle and bundle.automatic):
+                    paths, generated = _prepare_request(
+                        config, outputs, execution, selected_roles, allow_markdown, bundle,
+                    )
                 if execution == "write":
                     _validate_sha256(expected_plan_sha256)
             except ValueError as exc:
                 result["blockers"].append(_block("invalid_request", str(exc)))
             else:
-                result["outputs"] = [dict(row.model_dump(exclude_none=True), state="unexamined") for row in outputs]
                 request = {
                     "project_id": project_id, "job_id": job_id, "preview_role": preview_role,
                     "allow_markdown": allow_markdown,
                 }
                 if bundle is not None:
                     request["bundle"] = bundle.model_dump(mode="json")
+                    if bundle.automatic is None:
+                        request["bundle"].pop("automatic")
                 if preview_roles is not None:
                     request["preview_roles"] = preview_roles
                 try:
@@ -515,9 +523,26 @@ def register_export_job_results(mcp, config: ProjectConfig):
                         config.project_root.open() as project_fd, project_directory_lock(project_fd),
                         config.job_root.open() as job_fd,
                     ):
-                        previews = _export_locked(
-                            config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result, generated,
-                        )
+                        explicit_count = len(outputs)
+                        if bundle and bundle.automatic:
+                            try:
+                                if explicit_count > MAX_INPUTS:
+                                    raise ValueError(f"Supply at most {MAX_INPUTS} explicit outputs.")
+                                collected = collect_outputs(config, job_fd, project_fd, bundle)
+                                outputs = [*outputs, *(ProjectOutput.model_validate(row) for row in collected)]
+                                paths, generated = _prepare_request(
+                                    config, outputs, execution, selected_roles, allow_markdown, bundle,
+                                )
+                            except (OSError, ValueError, RecursionError) as exc:
+                                result["blockers"].append(_block("invalid_automatic_bundle", str(exc)))
+                        if not result["blockers"]:
+                            result["outputs"] = [
+                                dict(row.model_dump(exclude_none=True), state="unexamined") for row in outputs
+                            ]
+                            previews = _export_locked(
+                                config, project_fd, job_fd, paths, request, execution, expected_plan_sha256, result,
+                                generated, explicit_count,
+                            )
                 except ProjectLockBusy as exc:
                     result["blockers"].append(_block("project_busy", str(exc)))
                 except (OSError, ValueError):

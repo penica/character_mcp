@@ -1,0 +1,28 @@
+# Back 180° r02 validation matrix
+
+Track the acceptance sequence from [issue #45](https://github.com/penica/character_mcp/issues/45). Each deployed result must come from the disposable HTTPS binding. Record its build, run ID and pinned evidence. A developer-harness result covers only the fixture and behavior it exercises. Production artwork and release operations are outside this run.
+
+| Step | Evidence to record | Developer harness | Deployed HTTPS |
+|---|---|---|---|
+| 1. Discover | Context build, project/job IDs, policy values, guide and actual schema fingerprint | PASS for production-style discovery and fingerprint | NOT RUN |
+| 2. Inspect | Input byte pins, dimensions, and raw sRGB/ICC/gAMA/cHRM declarations | PASS for disposable PNG metadata | NOT RUN |
+| 3. Normalize | Explicit interpretation, normalized PNG pin, alpha and sample checks | PASS for relabel, ICC conversion and `prepare_donor` handoff | NOT RUN |
+| 4. Author permission | Native permission mask and immutable definition | NOT RUN on the integrated head fixture | NOT RUN |
+| 5. Derive selections | Independent ROI, outgoing and incoming counts, masks and matte pins | PASS for isolated selection fixtures | NOT RUN |
+| 6. Detect omission | Verified out-of-permission feature and separate heuristic diagnostics | NOT RUN | NOT RUN |
+| 7. Refine | Updated definition, inward transition and unchanged hard exclusions | PASS for isolated selection refinements | NOT RUN |
+| 8. Restore exterior | Donor preparation receipt, restoration mask and exact background samples | NOT RUN on the integrated head fixture | NOT RUN |
+| 9. Preview exact composite | Review ID, review receipt, exact decoded-pixel digest and strict conditions | PASS for protected receipt fixture | NOT RUN |
+| 10. View comparisons | Native comparison image blocks, crop offsets and saved pins | NOT RUN for new diagnostic modes | NOT RUN |
+| 11. Approve disposable preview | Owner confirmation referencing the actual sealed preview and scope | NOT RUN for the independent review | NOT RUN |
+| 12. Apply | Apply receipt and independently reopened candidate pin | PASS for isolated receipt fixtures | NOT RUN |
+| 13. Retry apply | Same transaction identity, candidate and receipt after reconnect | PASS for lost-response and interruption harness | NOT RUN |
+| 14. Verify pixels | Known changes, no off-permission or exclusion changes, and unchanged alpha | PASS for isolated exact-composite fixtures | NOT RUN on the integrated head fixture |
+| 15. Replay | Supported alpha-replay recipe, independent decoded-pixel identity | NOT RUN on the integrated head fixture | NOT RUN |
+| 16. Record edit | Versioned record with verified review/apply receipt references | NOT RUN | NOT RUN |
+| 17. Export QC bundle | Read-only plan and verified write, evidence index, grouped artifact pins | NOT RUN | NOT RUN |
+| 18. Reopen exports | Candidate and key QC pins match under the project root | NOT RUN | NOT RUN |
+| 19. Resume fresh client | Reconnect using run endpoint and verify record and candidate paths | NOT RUN | NOT RUN |
+| 20. Verify untouched assets | Starting and final active manifests, release members and unrelated file pins match | NOT RUN on the integrated head fixture | NOT RUN |
+
+The original production endpoint returned build `e0a5394cdc6856e6f0bcf45c57465eb2d633c779`, contract `1.0`, environment `production` and 19 tools during the read-only hostname check. The previous validation bootstrap returned build `d4e37e712079a9da50f6cc5536ccc52f128aac59` and two bootstrap tools. These observations establish the baseline for preserving both services when adding the r02 fixture.

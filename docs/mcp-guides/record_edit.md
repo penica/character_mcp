@@ -45,3 +45,25 @@ Example draft call with the IDs used in the disposable bundle tests.
 4. Pass the written `record_ref` as `export_job_results.bundle.record_ref`. After independent project readback, append a version with `phase: "exported"`, the verified project refs in `export_pins`, and the next action. The index and copied record remain pinned to the snapshot reviewed for that bundle.
 
 A retry with the exact write arguments verifies the existing record in place, even if a historical input has since moved. A different record at the same version returns `version_conflict` with the actual SHA-256. A changed predecessor, evidence pin, or plan blocks a new write. Restore the reviewed bytes or make a fresh plan from the appropriate predecessor. If storage is interrupted, retry the same write arguments. A job lock serializes cooperating record writers.
+
+## Ingest protected-edit receipts
+
+Copy the `review_receipt` value from receipt-backed `protected_edit` preview to
+`provenance.review_receipt`. It has exactly `path` and `sha256`, relative to the
+job root. A reviewed record can carry this pin before apply. After apply, add
+`provenance.apply_receipt` from the apply result and set
+`provenance.candidate` to
+`{"root":"job","path":<output_path>,"sha256":<output_sha256>}`.
+
+The server verifies the v1 receipt files, the matching review ID and apply key,
+the attested review pin, the proposed and output pixel digests, the exact
+candidate pin, and encoded hashes at the documented receipt edges. The
+protected-edit attestation authorizes the reviewed apply. Supply independent
+technical verification and an explicit artistic decision with their respective
+evidence when recording those states. See the [receipt edge contract](../handoffs/daisy-back-r02-tooling.md#gate-3-receipts-and-gate-6-handoff).
+
+Receipt documents are capped at 128 KiB and each referenced PNG at 40 MiB within
+the call's 128 MiB source budget. If the tool returns
+`invalid_protected_evidence`, restore the pinned files or use the receipt pair
+and candidate returned together by the intended edit. Send the original
+`write_arguments` after an interrupted write.

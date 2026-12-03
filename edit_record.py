@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
 from pydantic import (
-    BaseModel, ConfigDict, Field, StrictInt, StringConstraints, field_validator, model_validator,
+    BaseModel, ConfigDict, Field, StrictInt, StringConstraints, field_validator, model_serializer, model_validator,
 )
 from typing_extensions import NotRequired, TypedDict
 
@@ -14,6 +14,7 @@ from approval_set import _path_parts
 from artifact_io import canonical_json, plan_sha256
 from file_inspection import MAX_TEXT_BYTES
 from project_config import ProjectConfig
+from receipt_evidence import JobReceiptPin, read_pin, receipt_edges
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4096)]
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
@@ -125,6 +126,8 @@ class EditProvenance(RecordModel):
     coverage: list[FileRef] = Field(default_factory=list, max_length=32)
     review_evidence: list[FileRef] = Field(default_factory=list, max_length=32)
     candidate: FileRef | None = None
+    review_receipt: JobReceiptPin | None = None
+    apply_receipt: JobReceiptPin | None = None
     technical: Technical = Field(default_factory=Technical)
     artistic: Artistic = Field(default_factory=Artistic)
     visual_findings: list[Text] = Field(default_factory=list, max_length=32)
@@ -133,8 +136,18 @@ class EditProvenance(RecordModel):
     superseded_by: FileRef | None = None
     next_action: NextAction
 
+    @model_serializer(mode="wrap")
+    def serialize_provenance(self, serialize):
+        data = serialize(self)
+        for field in ("review_receipt", "apply_receipt"):
+            if data.get(field) is None:
+                data.pop(field, None)
+        return data
+
     @model_validator(mode="after")
     def check_subjects(self):
+        if self.apply_receipt and not (self.review_receipt and self.candidate):
+            raise ValueError("Supply the exact review receipt and candidate with the apply receipt.")
         if self.candidate and PurePosixPath(self.candidate.path).suffix.lower() != ".png":
             raise ValueError("Pin a PNG as the candidate.")
         if self.phase in {"applied", "verified", "exported"} and self.candidate is None:
@@ -156,6 +169,22 @@ class EditProvenance(RecordModel):
             if PurePosixPath(decision.evidence.path).suffix.lower() not in {".json", ".md"}:
                 raise ValueError("Pin a JSON or Markdown record of the owner instruction.")
         return self
+
+
+def protected_evidence(provenance, read):
+    if provenance.review_receipt is None:
+        return {}
+    edges = receipt_edges(read, provenance.review_receipt, provenance.apply_receipt)
+    candidate = edges.get("candidate")
+    if candidate and provenance.candidate != FileRef(root="job", **candidate.model_dump()):
+        raise ValueError("Use the exact job candidate pin from the apply receipt.")
+    technical = provenance.technical.independent_verification
+    decision = provenance.artistic.owner_decision
+    independent_refs = [technical, decision.evidence if decision else None]
+    receipt_paths = {pin.path for role, pin in edges.items() if role in {"review_receipt", "apply_receipt"}}
+    if any(ref and ref.root == "job" and ref.path in receipt_paths for ref in independent_refs):
+        raise ValueError("Supply separate independent verification and artistic decision evidence.")
+    return edges
 
 
 class EditVersion(RecordModel):
@@ -297,6 +326,18 @@ def register_record_edit(mcp, config: ProjectConfig):
                             ))
                             return result
                     remaining = MAX_TOTAL_BYTES
+
+                    def read_receipt(path, digest, limit):
+                        nonlocal remaining
+                        snapshot = read_pin(job_fd, path, digest, min(limit, remaining))
+                        remaining -= len(snapshot)
+                        return snapshot
+
+                    try:
+                        protected_evidence(provenance, read_receipt)
+                    except (OSError, ValueError) as exc:
+                        result["blockers"].append(_block("invalid_protected_evidence", str(exc)))
+                        return result
                     refs = {(ref.root, ref.path, ref.sha256) for ref in _file_refs(provenance)}
                     decision = provenance.artistic.owner_decision
                     with config.project_root.open() as project_fd:
