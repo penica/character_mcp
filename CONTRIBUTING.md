@@ -11,6 +11,10 @@ Follow the [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities through
 5. Review the diff, run `git diff --check`, and verify MCP initialization and tool discovery if the server changes. Add targeted checks for new behavior. Merge after applicable checks and review, then remove the topic branch.
 6. Confirm the linked issue's acceptance criteria are met and record the outcome and verification in the issue or linked PR. Verify that a closing PR closed the issue after merge. Close completed issues without a closing PR directly. Keep unfinished issues open and record what remains. Review open issues before each release.
 
+## Coordinate Zellij workers
+
+Reuse the current tab for up to four worker panes in the right column. For a larger assignment, share a work-named tab across its workers. Follow the [coordinator instructions](AGENTS.md#coordinator-and-coding-agents) for session targeting, pane capacity, branch isolation, and cleanup.
+
 ## Version and release
 
 Use Semantic Versioning, starting with `0.1.0` for the first release. During `0.x`, use patch releases for compatible fixes and minor releases for features or breaking changes. Call out breaking changes and migration steps. Once the API is stable at `1.0.0`, use major releases for breaking changes, minor releases for compatible features, and patch releases for compatible fixes.
