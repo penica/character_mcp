@@ -51,3 +51,7 @@ The sealed preview independently matched digest `daa1d7a93225d9af6b47c826ba346ec
 ## Deployed owner-approved checkpoint
 
 The pinned disposable review was applied after explicit owner approval. Using the same HTTPS run, independent clients reopened the sealed result, replay, QC index, both record versions and the project candidate under their byte pins. The run remains available for follow-up. The private run URL and pins were supplied separately. Production and the previous validation service were rechecked through HTTPS and remained on their original builds. Production rollout remains subject to separate authorization.
+
+## GitHub consolidation
+
+[PR #47](https://github.com/penica/character_mcp/pull/47) brings the deployed history and rollout documentation into `main`. The branch contains the heads of PRs #5, #6, #9, #11, #14, #15, #19, #22, #23, and #26. Reconcile those PRs after the required check and merge. Compare the remaining sibling PRs against the integrated changes before closing them. In particular, PR #51 contains a different diagnostic path for ICC profiles accompanied by gAMA or cHRM fallback declarations. Its coverage needs separate review.
