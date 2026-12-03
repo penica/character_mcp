@@ -2,7 +2,6 @@
 
 from hashlib import sha256
 from pathlib import PurePosixPath
-import re
 
 from PIL import Image
 
@@ -10,10 +9,11 @@ from approval_set import CURRENT_MANIFEST, _basename, _path_parts
 from artifact_io import _validate_sha256
 from lifecycle_scope import authorize_release_file
 from native_image import NATIVE_MODES
-from project_validation_checks import DATA_ERRORS, TEXT_LIMIT, attempt, json_value, verify_zip
+from project_validation_checks import (
+    ARCHIVE_VERSION, BudgetExhausted, DATA_ERRORS, TEXT_LIMIT, attempt, json_value, verify_zip,
+)
 from publish_approved_set import ARCHIVE_INDEX, _archive_spec, _prior_files
 
-ARCHIVE_VERSION = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 MAX_ARCHIVES = 32
 MAX_RELEASE_FILES = 512
 MAX_PANELS = 32
@@ -196,11 +196,18 @@ def verify_archive(reader, report, config, release, pointer, seen):
         raise ValueError("Archive chain contains a repeated version.")
     seen.add(version)
     authorize_release_file(config, parts, folder)
+    authorize_release_file(config, parts, path)
     declared = pointer if isinstance(pointer, dict) else {}
     expected = declared.get("archived_manifest_sha256")
+    grant = config.validation.legacy_archive_manifest_pins.get(release, {}).get(path)
+    rows = declared.get("archived_files")
+    if expected is not None and grant is not None and expected != grant:
+        report.add(check, path, "archive_manifest_pin_conflict")
+        return None
+    if expected is None and not isinstance(rows, dict):
+        expected = grant
     if expected is None:
         report.add(check, path, "archive_manifest_pin_unavailable", "unavailable")
-    rows = declared.get("archived_files")
     if isinstance(rows, list) and expected is None:
         # Some Daisy releases predate manifests. Reopen their explicitly pinned files.
         locations = set()
@@ -254,7 +261,10 @@ def verify_archive(reader, report, config, release, pointer, seen):
         attempt(report, check, index_path, "archive_index_invalid", verify_index)
     elif isinstance(rows, list):
         expected_rows = {(row["archived_path"], row["sha256"]) for row in archived_files.values()}
-        observed = {(row["archived_path"], row["sha256"]) for row in rows}
+        observed = set()
+        for row in rows:
+            reader.budget.entry()
+            observed.add((row["archived_path"], row["sha256"]))
         if expected_rows != observed or len(rows) != len(observed):
             report.add(check, active_path, "legacy_archive_inventory_mismatch", detail=version)
     elif rows is not None:
@@ -289,5 +299,8 @@ def release_checks(reader, report, config, release):
     try:
         if sha256(reader.raw(path)).hexdigest() != active[4]:
             report.add(check, path, "active_manifest_changed", "unavailable")
+    except BudgetExhausted as exc:
+        report.add(check, path, "check_budget_exhausted", "unavailable", detail=str(exc))
+        raise
     except DATA_ERRORS:
         report.add(check, path, "active_manifest_reread_failed", "unavailable")

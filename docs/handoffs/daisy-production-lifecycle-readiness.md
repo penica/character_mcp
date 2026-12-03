@@ -58,3 +58,26 @@ The read-only repository scan identified four over-limit historical ZIPs and
 exhausted its byte budget. The validator returned those as unavailable
 checks. Improve bounds and the exact older archive pin before reporting
 complete production verification.
+
+## Bounded validation implementation
+
+The read-only shape inspection confirmed that the active Body manifest links
+to its predecessor with a version string and that the archived manifest has
+eight angle-tagged members without schema or member ID fields. The
+[validation guide](../mcp-guides/validate_project.md#operator-configuration)
+documents the operator work budget and exact archive manifest grant.
+
+Disposable Streamable HTTP checks reproduced the historical checksum case
+with a 256 MiB plus four byte fixture. The default reported the input limit.
+Raising the per-file hash bound verified the complete digest, and an edit to
+the last byte failed against the original pin. Separate runs exhausted the
+entry and cumulative byte budgets and reported incomplete scans. Direct
+snapshot tests rejected file growth and replacement of a parent directory
+during the read. The legacy MCP fixture passed with the exact grant, reported
+an unavailable check without it, and failed on conflicting pins, changed
+manifest bytes, a matching pin for the wrong archived version, a pointer
+outside the archive, and a symlink.
+
+Production verification remains pending. The operator must independently
+verify the archive manifest pin and choose the work budget before repeating
+the read-only repository and release scans.

@@ -25,6 +25,7 @@ MAX_ENTRIES = 20_000
 MAX_READ_BYTES = 2 * 1024**3
 TEXT_LIMIT = 4 * 1024**2
 FILE_LIMIT = 256 * 1024**2
+ARCHIVE_VERSION = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 PNG_LIMIT = 64 * 1024**2
 PIXEL_LIMIT = 32 * 1024**2
 DATA_ERRORS = (
@@ -44,18 +45,19 @@ class BudgetExhausted(Exception):
 
 
 class Budget:
-    def __init__(self):
+    def __init__(self, limits):
+        self.limits = limits
         self.entries = 0
         self.bytes = 0
 
     def entry(self):
+        if self.entries >= self.limits.max_entries:
+            raise BudgetExhausted("max_entries")
         self.entries += 1
-        if self.entries > MAX_ENTRIES:
-            raise BudgetExhausted
 
     def read(self, size):
-        if self.bytes + size > MAX_READ_BYTES:
-            raise BudgetExhausted
+        if self.bytes + size > self.limits.max_read_bytes:
+            raise BudgetExhausted("max_read_bytes")
         self.bytes += size
 
 
@@ -79,22 +81,9 @@ class Reader:
         self.fd = fd
         self.budget = budget
 
-    def _limit(self, limit):
-        remaining = MAX_READ_BYTES - self.budget.bytes
-        if remaining <= 0:
-            raise BudgetExhausted
-        return min(limit, remaining)
-
     def raw(self, path, limit=TEXT_LIMIT):
         self.budget.entry()
-        try:
-            raw = _read_file(self.fd, path_parts(path), self._limit(limit))
-        except SnapshotTooLarge:
-            if self._limit(limit) < limit:
-                raise BudgetExhausted from None
-            raise
-        self.budget.read(len(raw))
-        return raw
+        return _read_file(self.fd, path_parts(path), limit, reserve=self.budget.read)
 
     def json(self, path):
         return json_value(self.raw(path))
@@ -102,13 +91,9 @@ class Reader:
     def digest(self, path, expected, size=None):
         self.budget.entry()
         _validate_sha256(expected)
-        try:
-            actual, length, _ = hash_snapshot(self.fd, path_parts(path), self._limit(FILE_LIMIT))
-        except SnapshotTooLarge:
-            if self._limit(FILE_LIMIT) < FILE_LIMIT:
-                raise BudgetExhausted from None
-            raise
-        self.budget.read(length)
+        actual, length, _ = hash_snapshot(
+            self.fd, path_parts(path), self.budget.limits.max_hash_file_bytes, reserve=self.budget.read,
+        )
         if actual != expected or (size is not None and length != size):
             raise ValueError("Payload pin mismatch.")
 
@@ -159,6 +144,9 @@ def attempt(report, check, path, code, fn, *, root="project", missing="error", d
     report.checked(check)
     try:
         return fn()
+    except BudgetExhausted as exc:
+        report.add(check, path, "check_budget_exhausted", "unavailable", root=root, detail=str(exc))
+        raise
     except SnapshotTooLarge:
         report.add(check, path, "input_exceeds_limit", "unavailable", root=root, detail=detail)
     except FileNotFoundError:
@@ -305,9 +293,10 @@ def verify_zip(reader, path, digest):
             reader.budget.entry()
             if item.flag_bits & 1:
                 raise ValueError("Encrypted ZIP member.")
+            reader.budget.read(item.file_size)
             with archive.open(item) as stream:
-                while block := stream.read(1024 * 1024):
-                    reader.budget.read(len(block))
+                while stream.read(1024 * 1024):
+                    pass
 
 
 def check_reconstruction(reader, report, files, directories):

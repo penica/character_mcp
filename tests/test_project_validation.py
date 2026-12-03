@@ -1,13 +1,17 @@
 """Disposable gate 4 acceptance over the Streamable HTTP MCP transport."""
 
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from PIL import Image
 
+from artifact_io import SnapshotChanged, hash_snapshot
+from project_config import load_project_config
+from project_validation_checks import FILE_LIMIT
 import test_streamable_http as http
 
 
@@ -106,10 +110,12 @@ class ProjectValidationTest(unittest.IsolatedAsyncioTestCase):
         }
 
     def refresh_checksums(self):
-        rows = [
-            f"{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(self.project).as_posix()}"
-            for path in sorted(self.project.rglob("*")) if path.is_file() and path.name != "SHA256SUMS.txt"
-        ]
+        rows = []
+        for path in sorted(self.project.rglob("*")):
+            if path.is_file() and path.name != "SHA256SUMS.txt":
+                with path.open("rb") as stream:
+                    digest = file_digest(stream, "sha256").hexdigest()
+                rows.append(f"{digest}  {path.relative_to(self.project).as_posix()}")
         self.put("SHA256SUMS.txt", ("\n".join(rows) + "\n").encode())
 
     def session(self):
@@ -281,3 +287,136 @@ class ProjectValidationTest(unittest.IsolatedAsyncioTestCase):
             result = await self.call(session, "repository")
             self.assertIn("transport_inventory", result["unavailable_checks"])
             self.assertIn("root_not_configured", {row["code"] for row in result["findings"]})
+
+    async def test_streamed_historical_checksum_and_work_budget(self):
+        relative = "Historical/large.zip"
+        self.put(relative, b"start")
+        file = self.project / relative
+        with file.open("r+b") as stream:
+            stream.seek(FILE_LIMIT)
+            stream.write(b"tail")
+        with file.open("rb") as stream:
+            expected = file_digest(stream, "sha256").hexdigest()
+        self.put("Unrelated/bad.json", b"{}")
+        self.put("README.md", b"# Valid\n")
+        self.refresh_checksums()
+
+        async def scan(**budget):
+            self.config["validation"]["work_budget"] = budget
+            self.config_path.write_text(json.dumps(self.config))
+            async with self.session() as session:
+                return await self.call(session, "repository")
+
+        result = await scan()
+        self.assertIn(("input_exceeds_limit", relative), {(r["code"], r["path"]) for r in result["findings"]})
+        limit = FILE_LIMIT + 4
+        result = await scan(max_hash_file_bytes=limit)
+        self.assertEqual(result["checks"]["checksum_inventory"]["status"], "pass", result)
+        self.assertIn(f"{expected}  {relative}", (self.project / "SHA256SUMS.txt").read_text())
+
+        for budget, exhausted in (
+            ({"max_hash_file_bytes": limit, "max_read_bytes": limit - 1}, "max_read_bytes"),
+            ({"max_entries": 1}, "max_entries"),
+        ):
+            result = await scan(**budget)
+            self.assertEqual(result["status"], "incomplete", result)
+            self.assertIn("scan", result["unavailable_checks"])
+            self.assertIn(("scan_budget_exhausted", exhausted), {(r["code"], r["detail"]) for r in result["findings"]})
+
+        with file.open("r+b") as stream:
+            stream.seek(-1, os.SEEK_END)
+            stream.write(b"!")
+        result = await scan(max_hash_file_bytes=limit)
+        self.assertIn(("checksum_payload_mismatch", relative), {(r["code"], r["path"]) for r in result["findings"]})
+
+    def test_hash_rejects_changes_during_snapshot(self):
+        relative = "sub/payload"
+        payload = b"some bytes" * (256 * 1024)
+        digest = self.put(relative, payload)
+        fd = os.open(self.project, os.O_DIRECTORY)
+        self.addCleanup(os.close, fd)
+        charged = []
+        self.assertEqual(hash_snapshot(fd, relative.split("/"), len(payload), reserve=charged.append),
+                         (digest, len(payload), b""))
+        self.assertEqual(charged, [len(payload)])
+
+        def append(_size):
+            with (self.project / relative).open("ab") as stream:
+                stream.write(b"growth")
+
+        with self.assertRaises(SnapshotChanged):
+            hash_snapshot(fd, relative.split("/"), len(payload), reserve=append)
+        self.put(relative, payload)
+
+        def swap_parent(_size):
+            (self.project / "sub").rename(self.project / "old-sub")
+            self.put(relative, payload)
+
+        with self.assertRaises(SnapshotChanged):
+            hash_snapshot(fd, relative.split("/"), len(payload), reserve=swap_parent)
+
+    async def test_exact_legacy_archive_manifest_grant(self):
+        # Daisy Body uses a string pointer and a manifest without schema or member IDs.
+        old = self.release_doc("v1.0", "old.png", sha256((self.project / self.archived_member).read_bytes()).hexdigest())
+        for key in ("schema_version", "status", "release_root"):
+            del old[key]
+        old["members"][0].pop("member_id")
+        old["members"][0].update(angle_degrees=0, view="Front")
+        old["approval"] = {"approval_status": "APPROVED"}
+        pin = self.put_json(self.archived_manifest, old)
+        self.active["supersedes"] = "v1.0"
+        self.put_json(self.active_manifest, self.active)
+        async with self.session() as session:
+            result = await self.call(session)
+            self.assertEqual(result["status"], "incomplete", result)
+            self.assertIn("archive_manifest_pin_unavailable", {r["code"] for r in result["findings"]})
+
+        self.config["validation"]["legacy_archive_manifest_pins"] = {self.release: {self.archived_manifest: pin}}
+        self.config_path.write_text(json.dumps(self.config))
+        async with self.session() as session:
+            result = await self.call(session)
+            self.assertEqual(result["status"], "pass", result)
+            self.assertEqual(result["checks"]["release_archive"]["checked"], 3)
+            self.active["supersedes"] = {"release_version": "v1.0", "archived_manifest_sha256": "0" * 64}
+            self.put_json(self.active_manifest, self.active)
+            result = await self.call(session)
+            self.assertIn("archive_manifest_pin_conflict", {r["code"] for r in result["findings"]})
+            self.active["supersedes"] = {
+                "release_version": "v1.0", "archived_manifest_path": "Unrelated/bad.json",
+            }
+            self.put_json(self.active_manifest, self.active)
+            result = await self.call(session)
+            self.assertIn("invalid_archive_pointer", {r["code"] for r in result["findings"]})
+            self.active["supersedes"] = "v1.0"
+            self.put_json(self.active_manifest, self.active)
+            (self.project / self.archived_manifest).rename(self.root / "outside.json")
+            (self.project / self.archived_manifest).symlink_to(self.root / "outside.json")
+            result = await self.call(session)
+            self.assertEqual(result["status"], "fail", result)
+            self.assertIn("archived_manifest_invalid", {r["code"] for r in result["findings"]})
+            (self.project / self.archived_manifest).unlink()
+            wrong_version = self.put_json(self.archived_manifest, {**old, "release_version": "v1.2"})
+            result = await self.call(session)
+            self.assertIn("archived_manifest_invalid", {r["code"] for r in result["findings"]})
+
+        self.config["validation"]["legacy_archive_manifest_pins"][self.release][self.archived_manifest] = wrong_version
+        self.config_path.write_text(json.dumps(self.config))
+        async with self.session() as session:
+            result = await self.call(session)
+            self.assertEqual(result["status"], "fail", result)
+            self.assertIn("invalid_archive_pointer", {r["code"] for r in result["findings"]})
+
+    def test_invalid_budget_and_archive_grants(self):
+        for options in (
+            {"work_budget": {"max_entries": True}},
+            {"work_budget": {"max_read_bytes": 64 * 1024**3 + 1}},
+            {"legacy_archive_manifest_pins": {"Releases/Other": {self.archived_manifest: "a" * 64}}},
+            {"legacy_archive_manifest_pins": {self.release: {self.active_manifest: "a" * 64}}},
+            {"legacy_archive_manifest_pins": {self.release: {self.archived_manifest: "A" * 64}}},
+        ):
+            with self.subTest(options=options):
+                self.config_path.write_text(json.dumps({
+                    **self.config, "validation": {**self.config["validation"], **options},
+                }))
+                with self.assertRaises(ValueError):
+                    load_project_config(self.config_path, self.job)

@@ -70,37 +70,45 @@ class SnapshotChanged(ValueError):
 
 
 @contextmanager
-def _snapshot_stream(root_fd, parts, limit):
+def _snapshot_stream(root_fd, parts, limit, *, reserve=None):
+    """Reserve snapshot bytes before I/O and recheck the path for budgeted reads."""
     with _directory(root_fd, parts[:-1]) as parent:
         if not stat.S_ISREG(os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode):
             raise ValueError("Select a regular file without symbolic links.")
         fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-        with os.fdopen(fd, "rb") as stream:
+        with os.fdopen(fd, "rb", buffering=0 if reserve is not None else -1) as stream:
             before = os.fstat(stream.fileno())
             if not stat.S_ISREG(before.st_mode):
                 raise ValueError("Select a regular file without symbolic links.")
             if before.st_size > limit:
                 raise SnapshotTooLarge("Select an input within the file size limit.")
+            if reserve is not None:
+                reserve(before.st_size)
             yield stream, before.st_size
             after = os.fstat(stream.fileno())
             if stream.tell() > limit:
                 raise SnapshotTooLarge("Select an input within the file size limit.")
             if stream.tell() != before.st_size or _identity(before) != _identity(after):
                 raise SnapshotChanged("The file changed during the read. Pin it again once stable.")
+            if reserve is not None:
+                with _directory(root_fd, parts[:-1]) as reopened:
+                    named = os.stat(parts[-1], dir_fd=reopened, follow_symlinks=False)
+                    if _identity(before) != _identity(named):
+                        raise SnapshotChanged("The file was replaced during the read. Pin it again once stable.")
 
 
-def _read_file(root_fd, parts, limit):
-    with _snapshot_stream(root_fd, parts, limit) as (stream, _):
-        return stream.read(limit + 1)
+def _read_file(root_fd, parts, limit, *, reserve=None):
+    with _snapshot_stream(root_fd, parts, limit, reserve=reserve) as (stream, size):
+        return stream.read(size if reserve is not None else limit + 1)
 
 
-def hash_snapshot(root_fd, parts, limit, *, prefix_bytes=0):
+def hash_snapshot(root_fd, parts, limit, *, prefix_bytes=0, reserve=None):
     """Hash a bounded snapshot in blocks and retain only the requested prefix."""
     digest = hashlib.sha256()
-    with _snapshot_stream(root_fd, parts, limit) as (stream, size):
+    with _snapshot_stream(root_fd, parts, limit, reserve=reserve) as (stream, size):
         prefix = stream.read(max(0, min(prefix_bytes, size)))
         digest.update(prefix)
-        remaining = limit + 1 - len(prefix)
+        remaining = (size if reserve is not None else limit + 1) - len(prefix)
         while remaining and (block := stream.read(min(remaining, 1024 * 1024))):
             digest.update(block)
             remaining -= len(block)
