@@ -33,7 +33,11 @@ from publication_identity import (
     predecessor_record,
     manifest_policy,
     registry_member,
+    registry_state,
+    release_registry_mapping,
     require_asset_id,
+    verify_manifest_registry_review,
+    verify_registry_companions,
 )
 
 DECODER = json.JSONDecoder(object_pairs_hook=_unique_pairs, parse_constant=_reject_json_constant)
@@ -273,6 +277,20 @@ def _published_transition(root, operation, grant, config):
     member_id = member["member_id"]
     _evidence(root, artifact.path, artifact.sha256)
     policy = manifest_policy(active, config)
+    if artifact.path in grant.manifest_new_rows:
+        from publish_approved_set import read_completed_publication
+
+        if not policy:
+            raise ValueError("The active manifest must declare the configured asset ID policy.")
+        mapping = release_registry_mapping(grant, operation.target, active, member, artifact.path, policy)
+        if operation.member.asset_id != mapping["asset_id"]:
+            raise ValueError("Use the configured asset ID derived from the verified published PNG SHA-256.")
+        intent = read_completed_publication(root, config, operation.manifest, operation.publication_plan_sha256)
+        _publication_decision(root, intent)
+        verify_manifest_registry_review(
+            intent["publication_review"], operation.target, active, member, artifact.path, mapping,
+        )
+        return active, None
     if policy:
         expected = require_asset_id(policy, member.get("asset_id"), artifact.sha256, artifact.path)
         grant_id(grant, operation.target, artifact.path, expected)
@@ -368,7 +386,13 @@ def _registry(root, before, operation, grant, config):
     artifact = operation.member.artifact
     path = artifact.path
     prior_path = None if old_path is None or operation.previous else old_path
-    new_grant = grant.new_rows.get(operation.member.asset_id)
+    new_grant = grant.manifest_new_rows.get(path)
+    if new_grant:
+        registry_state(rows, operation.target, grant, {
+            "asset_id": operation.member.asset_id, "sha256": artifact.sha256,
+        }, path)
+    else:
+        new_grant = grant.new_rows.get(operation.member.asset_id)
     index, row = find(operation.member, allow_missing=new_grant is not None and prior_path is None)
     if row is None:
         row = _new_row(root, operation.member, new_grant, active["approval"].get("limitations", []))
@@ -439,13 +463,7 @@ def _new_row(root, member, grant, limitations):
     artifact = member.artifact
     if not artifact.path.lower().endswith(".png"):
         raise ValueError("A new canonical registry row requires a published PNG.")
-    for path in grant.companion_documentation:
-        with _open_evidence(root, path) as folder:
-            name = _path_parts(path)[-1]
-            _check_alias(folder, name)
-            info = os.stat(name, dir_fd=folder, follow_symlinks=False)
-            if not stat.S_ISREG(info.st_mode):
-                raise ValueError(f"Supply an existing Markdown companion document at {path!r}.")
+    verify_registry_companions(root, grant.companion_documentation)
     filename = _path_parts(artifact.path)[-1]
     row = {
         "asset_id": member.asset_id, "sha256": artifact.sha256, "category": grant.category,

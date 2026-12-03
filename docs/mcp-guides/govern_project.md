@@ -152,7 +152,7 @@ The controlled fixture emits the exact configuration and pins. Each of these map
 | --- | --- |
 | `targets` | At the policy level, map operation kind to a list of exact targets. The same Markdown file can grant creation, section updates and decision appends. A registry can grant working limitations and release transitions independently. |
 | `markdown_sections` | Nonempty list of exact ATX heading labels for `update_markdown_section`. |
-| `release_registries` | Object with `release_root` and `rows`. Map each permitted asset ID to its exact active or archived artifact paths under that release root. Optional `new_rows` maps an explicitly insertable ID to `{"category": "character_master", "companion_documentation": ["PROJECT_STATUS.md"]}` or the project's equivalent metadata. |
+| `release_registries` | Object with `release_root` and exact destination grants. `rows` maps permitted asset IDs to exact active or archived paths. Optional `new_rows` maps an insertable static ID to its category and companion documents. Optional `manifest_new_rows` grants exact member destinations for the first publication at the configured `manifest_release_version`. |
 | `historical_mappings` | Nonempty list of distinct `{"source_path": "...", "archived_path": "..."}` objects. |
 | `checksum_entries` | Nonempty list of exact project-relative inventory entry paths for `update_checksum` or `remove_retired_checksum`. Both may share one inventory. |
 | `approval_registries` | Nonempty list of exact configured revision roots for a `record_publication_approval` target. The target must be an existing `Approval_Registry.md` at an exact granted path outside release and evidence roots. The basename exception applies only to this operation. |
@@ -166,3 +166,59 @@ manifest and its exact registry destination grant. For changed bytes, supply
 the predecessor's granted ID and archived artifact pin. For identical encoded
 bytes, update the existing row and omit `previous`. This applies to both an
 explicit carry-forward and a new candidate selection of the same bytes.
+
+### First manifest-backed regional release
+
+The operator can grant exact v1.2 PNG destinations before the future encoded
+SHA-256 values are available. This example shows the relevant project binding
+fields for two synthetic members. List every destination intended for the
+release and use existing, exact case-sensitive Markdown companion paths.
+
+```json
+{
+  "allow_project_lifecycle": true,
+  "revision_roots": ["Releases/Regional"],
+  "candidate_dirs": ["Releases/Regional/Candidates"],
+  "publication_version_token": "dotted",
+  "publication_asset_id_policy": {"scheme": "sha256", "prefix": "REGIONAL-SHA256-"},
+  "governance": {
+    "targets": {"record_release_transition": ["Docs/Asset_Registry.json"]},
+    "release_registries": {
+      "Docs/Asset_Registry.json": {
+        "release_root": "Releases/Regional",
+        "manifest_release_version": "v1.2",
+        "manifest_new_rows": {
+          "Releases/Regional/Rear_v.1.2.png": {
+            "category": "regional_master",
+            "companion_documentation": ["Docs/Regional_Status.md"]
+          },
+          "Releases/Regional/Side_v.1.2.png": {
+            "category": "regional_master",
+            "companion_documentation": ["Docs/Regional_Status.md"]
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+Seal the selected regional working candidates, call `plan_publication_intent`
+for `publication_kind: "first"` and `release_version: "v1.2"`, and record the
+owner decision against that exact intent. Publish using its `decision_ref`.
+The registry must have free destination paths, encoded SHA-256 values and
+computed asset IDs. A conflicting existing row or path alias blocks publication.
+
+After publication completes, plan `record_release_transition` with
+`expected_before_sha256` for the registry, `manifest` pinned by the result's
+`manifest_path` and `new_manifest_sha256`, and `publication_plan_sha256` set to
+the result's `plan_sha256`. Pass the exact member artifact path, SHA-256 and
+asset ID, and omit `previous`. Governance reopens the active manifest, completed
+receipt, owner decision and PNG bytes before appending. Use the returned write
+arguments to apply or retry, and refresh the expected registry SHA-256 for each
+subsequent append.
+
+Static `rows` can coexist at other destinations. A static path or asset ID
+that also matches a manifest-backed grant is a conflict. Later releases and
+archive mappings require the existing static grants. A registry grant
+authorizes only the described row and assigns no authority to source files.

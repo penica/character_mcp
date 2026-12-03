@@ -249,7 +249,12 @@ existing registry row establish that mapping. A first or changed member must
 have a compatible working row or an explicit `new_rows` grant. Identical bytes
 require the existing approved row at the predecessor's path. Resolve missing
 grants, conflicts, and duplicate content assignments before requesting an
-owner decision. Publication leaves the registry transition to `govern_project`.
+owner decision. For a first regional v1.2 release, the operator can opt into
+exact `manifest_new_rows` destinations with predefined row metadata. The
+owner intent binds the verified candidate SHA-256 values and computed IDs
+for those destinations. Use the project's pinned `decision_ref` to publish.
+Publication leaves the registry transition to `govern_project`.
+[Exact configuration and transition](govern_project.md#first-manifest-backed-regional-release)
 
 The owner reviews the policy, member IDs, applicable registry grants, and
 existing destination and retirement evidence as part of the exact intent. A

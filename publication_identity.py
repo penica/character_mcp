@@ -1,11 +1,13 @@
 """Resolve encoded-content identities and exact release registry mappings."""
 
 import json
+import os
+import stat
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from approval_set import _json_object, _name_key, _path_parts
+from approval_set import _check_alias, _checked_directory, _json_object, _name_key, _path_parts
 from artifact_io import _validate_sha256
 
 
@@ -29,6 +31,8 @@ def require_configured_identity_policy(config, release, predecessors, selected):
     """Recognize legacy content identities without guessing a project policy."""
     if config is None or identity_policy(config) is not None:
         return
+    if any(grant.manifest_new_rows for grant in release_grants(config, release).values()):
+        raise ValueError("Configure publication_asset_id_policy for manifest-backed registry grants.")
 
     def content_addressed(asset_id, digest):
         return isinstance(asset_id, str) and bool(digest) and asset_id.endswith(digest)
@@ -88,6 +92,56 @@ def grant_id(grant, target, path, expected=None):
     return granted
 
 
+def release_registry_mapping(grant, target, manifest, member, path, policy):
+    """Resolve the approved member's exact destination and configured row metadata."""
+    digest = member["sha256"]
+    asset_id = require_asset_id(policy, member.get("asset_id"), digest, path)
+    if row := grant.manifest_new_rows.get(path):
+        if (manifest.get("release_root") != grant.release_root or manifest.get("release_version") != grant.manifest_release_version
+                or manifest.get("supersedes") is not None or member.get("prior_member") is not None
+                or member.get("carry_forward") is not False):
+            raise ValueError("Manifest-backed registry grants require a new member of the configured first release.")
+        source = member.get("source_candidate_path")
+        if not isinstance(source, str) or not source.startswith(grant.release_root + "/"):
+            raise ValueError("Use a reviewed candidate from the configured regional release's own working directory.")
+        if (any(_name_key(path) == _name_key(candidate) for paths in grant.rows.values() for candidate in paths)
+                or any(_name_key(asset_id) == _name_key(key) for key in grant.rows)):
+            raise ValueError(f"Resolve mixed registry grants for {path!r} in {target!r}.")
+        return {"asset_id": asset_id, "manifest_new_row": row.model_dump()}
+    if any(_name_key(path) == _name_key(candidate) for candidate in grant.manifest_new_rows):
+        raise ValueError(f"Use the exact manifest-backed registry path {path!r} in {target!r}.")
+    grant_id(grant, target, path, asset_id)
+    mapping = {"asset_id": asset_id}
+    if row := grant.new_rows.get(asset_id):
+        mapping["new_row"] = row.model_dump()
+    return mapping
+
+
+def verify_manifest_registry_review(review, target, manifest, member, path, mapping):
+    """Match the active member and grant to the review pinned by the owner decision."""
+    inputs = review["inputs"]
+    packet = manifest["review_packet"]
+    if (manifest.get("schema_version") != 1 or manifest.get("status") != "approved_active"
+            or inputs["release_root"] != manifest["release_root"] or inputs["release_version"] != manifest["release_version"]
+            or inputs["publication_kind"] != "first" or inputs["expected_current_manifest_sha256"] is not None
+            or inputs["review_manifest_path"] != packet["path"] or inputs["review_manifest_sha256"] != packet["sha256"]
+            or review["archive"] is not None or review["members"] != manifest["members"]
+            or review["policy"]["asset_id_policy"] != manifest["asset_id_policy"]
+            or review["policy"]["registry_grants"].get(target, {}).get(path) != mapping
+            or review["destinations"].get(path) != member["sha256"]):
+        raise ValueError("The owner decision does not bind the exact first release and manifest-backed registry grant.")
+
+
+def verify_registry_companions(root, paths):
+    for path in paths:
+        *parent, name = _path_parts(path)
+        with _checked_directory(root, parent) as folder:
+            _check_alias(folder, name)
+            info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError(f"Supply an existing Markdown companion document at {path!r}.")
+
+
 def _reject_constant(value):
     raise ValueError(f"Invalid registry JSON value {value!r}.")
 
@@ -126,10 +180,24 @@ class MissingRegistryMember(ValueError):
     """No registry row or exact authorization to create it."""
 
 
-def registry_state(rows, target, grant, member, path, version=None):
+def registry_state(rows, target, grant, member, path, version=None, *, manifest_evidence=None):
     """Return whether registration is current or a permitted transition is pending."""
     asset_id, digest = member["asset_id"], member["sha256"]
     row = registry_member(rows, target, asset_id, path, digest)
+    if metadata := grant.manifest_new_rows.get(path):
+        if row is None:
+            return "pending"
+        if (manifest_evidence is not None and row["relative_path"] == path
+                and row.get("filename") == _path_parts(path)[-1] and row.get("version") == version
+                and row.get("approval_status") in APPROVED_REGISTRY_STATES
+                and row.get("category") == metadata.category
+                and row.get("companion_documentation") == metadata.companion_documentation
+                and row.get("approved_scope") == [manifest_evidence["statement"]]
+                and row.get("approval_evidence") == [manifest_evidence]
+                and isinstance(row.get("approved_applications"), list)
+                and row.get("supersedes") == [] and "superseded_by" in row and row["superseded_by"] is None):
+            return "current"
+        raise ValueError(f"Manifest-backed registry grants require an unused ID, SHA-256 and path in {target!r}.")
     prior = member.get("prior_member") or {}
     same_bytes = prior.get("sha256") == digest
     if row is None:

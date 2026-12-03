@@ -164,3 +164,8 @@ registration without an authorized row, conflicting identity or paths, and
 inconsistent predecessor links are errors. Archived releases with an identity
 policy use the policy recorded in their archived manifest. Legacy manifests
 continue through the existing byte, archive and derivative checks.
+
+For manifest-backed regional grants, the validator reopens the pinned owner
+decision and checks its member and registry destination bindings. An absent row
+reports pending registration. An existing row must match the verified member,
+configured metadata and active manifest approval evidence.
