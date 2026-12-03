@@ -20,10 +20,11 @@ from uuid import UUID, uuid4
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from PIL import Image
-from pydantic import BeforeValidator, Field, StrictInt
+from pydantic import BeforeValidator, Field, StrictFloat, StrictInt
 from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import plan_sha256
+import flux_image_recipes as flux_images
 import flux_text_to_image as flux
 import qwen_masked_graph as native
 from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX_PIXELS, decode_edit_png, load_png
@@ -34,6 +35,7 @@ PNG_LIMIT = 2 * 1024 * 1024
 SOLID_MAX_EDGE = 512
 QWEN_MAX_STEPS = 50
 QWEN_SEED_BITS = 64
+FLUX_VERSIONS = {"text_to_image": flux.RECIPE_VERSION, **flux_images.IMAGE_RECIPE_VERSIONS}
 QWEN_ROLES = ("target_canvas", "primary_reference", "secondary_reference")
 
 
@@ -66,7 +68,7 @@ class GenerationFile(TypedDict):
 class GenerationInput(GenerationFile):
     slot: int
     role: Literal["target_canvas", "primary_reference", "secondary_reference", "primary",
-                  "generation_mask", "visual_reference"]
+                  "generation_mask", "visual_reference", "source", "target", "appearance"]
     upload_name: NotRequired[str]
 
 
@@ -85,7 +87,10 @@ class GenerationResult(TypedDict):
     error: NotRequired[str]
     running: NotRequired[int]
     pending: NotRequired[int]
-    settings: NotRequired[SolidSettings | QwenSettings | FixtureSettings | flux.TextToImageSettings | native.NativeSettings]
+    settings: NotRequired[
+        SolidSettings | QwenSettings | FixtureSettings | flux.TextToImageSettings | native.NativeSettings
+        | flux_images.ImageToImageSettings | flux_images.MultiReferenceSettings
+    ]
     seed: NotRequired[int | None]
     inputs: NotRequired[list[GenerationInput]]
     prompt_id: NotRequired[str | None]
@@ -346,6 +351,31 @@ def capture_native_inputs(root_fd, settings):
     return inputs, snapshots, list(images[0].size)
 
 
+def capture_flux_inputs(root_fd, settings):
+    if settings["workflow_id"] == "image_to_image":
+        pins = [{"role": "source", **settings["source"]}]
+        size = None
+    else:
+        pins = settings["references"]
+        size = (flux_images.REFERENCE_EDGE, flux_images.REFERENCE_EDGE)
+    inputs, snapshots = [], []
+    for slot, pin in enumerate(pins, start=1):
+        raw = capture_png_bytes(root_fd, pin["path"])
+        try:
+            with Image.open(BytesIO(raw), formats=["PNG"]) as image:
+                image.verify()
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise ExpectedJobError(f"Use a valid PNG in slot {slot}.") from exc
+        decoded = decode_edit_png(raw, {"RGB"})
+        if size is not None and decoded.size != size:
+            raise ExpectedJobError(f"Use a {size[0]} × {size[1]} PNG.")
+        if sha256(raw).hexdigest() != pin["sha256"]:
+            raise ExpectedJobError(f"PNG SHA-256 mismatch in slot {slot}. Supply the exact pinned PNG bytes.")
+        inputs.append({"slot": slot, **pin})
+        snapshots.append(raw)
+    return inputs, snapshots
+
+
 def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload, flux_template, working_size=None):
     try:
         queue = client.object("/queue")
@@ -364,9 +394,9 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
         "inputs": inputs, "prompt_id": None, "record_path": f"{job.name}/job.json",
     }
     workflow = settings["workflow_id"]
-    text_to_image = workflow == "text_to_image"
+    flux_recipe = workflow in FLUX_VERSIONS
     inpaint = workflow in native.WORKFLOWS
-    tracked = text_to_image or inpaint
+    tracked = flux_recipe or inpaint
     if inputs:
         upload_id = uuid4().hex
         for item in inputs:
@@ -376,10 +406,13 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
         template = native.recipe_template(workflow)
         recipe_version = native.RECIPE_VERSION
         record["working_size"] = working_size
-    elif text_to_image:
-        graph = flux.render_graph(flux_template, job.name, settings)
+    elif flux_recipe:
+        graph = (
+            flux.render_graph(flux_template, job.name, settings) if workflow == "text_to_image"
+            else flux_images.render_graph(flux_template, job.name, settings, inputs)
+        )
         template = flux_template
-        recipe_version = flux.RECIPE_VERSION
+        recipe_version = FLUX_VERSIONS[workflow]
     if tracked:
         try:
             backend = flux.resolve_dependencies(client, graph)
@@ -393,7 +426,8 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
             recipe_version=recipe_version, template_sha256=plan_sha256(template),
             graph_sha256=plan_sha256(graph), backend=backend, readiness="resolved",
         )
-    if not retry_upload and not inpaint:
+    stage_upload = tracked and bool(inputs) and not retry_upload
+    if not retry_upload and not stage_upload:
         job.mkdir(mode=0o700)
     if inputs:
         # A stopped upload can be retried with fresh names. A possibly sent prompt cannot.
@@ -401,7 +435,7 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
             **record, "status": "uploading",
             "recovery": "Retry submit with the same key and unchanged settings and PNGs.",
         }
-        if inpaint and not retry_upload:
+        if stage_upload:
             # Expose the directory and its first receipt together before any backend write.
             with TemporaryDirectory(dir=job.parent, prefix=".comfy-upload-") as staging:
                 save_record(Path(staging), uploading)
@@ -414,10 +448,10 @@ def submit(client, root_fd, job, key, settings, inputs, snapshots, *, retry_uplo
                 client.upload_png(item["upload_name"], raw)
         except ComfyResponseError as exc:
             return save_record(job, {**uploading, "status": "upload_error", "error": str(exc)})
-        if not inpaint:
+        if not tracked:
             graph = (fixture_graph(job.name, inputs) if workflow == "r03_fixture"
                      else qwen_graph(job.name, settings, inputs))
-    elif not text_to_image:
+    elif not tracked:
         graph = workflow_graph(job.name, settings["width"], settings["height"], settings["color"])
     record.update(status="ambiguous", graph=graph,
                   recovery="Inspect ComfyUI queue and history before authorizing a new submission key.")
@@ -451,12 +485,12 @@ def download_output(client, job, record, history):
     settings = record["settings"]
     workflow = settings["workflow_id"]
     qwen = workflow == "qwen_reference"
-    text_to_image = workflow == "text_to_image"
+    flux_recipe = workflow in FLUX_VERSIONS
     inpaint = workflow in native.WORKFLOWS
     outputs = history.get("outputs")
     if inpaint:
         save_node = native.OUTPUT_NODE
-    elif text_to_image:
+    elif flux_recipe:
         save_node = flux.SAVE_NODE
     else:
         save_node = "save" if qwen else "2"
@@ -473,18 +507,18 @@ def download_output(client, job, record, history):
         raise ExpectedJobError("ComfyUI reported a file outside this job's expected output.")
 
     query = urlencode({"filename": filename, "subfolder": "", "type": kind})
-    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen or text_to_image or inpaint else PNG_LIMIT)
+    raw = client.request("/view?" + query, limit=MAX_BYTES if qwen or flux_recipe or inpaint else PNG_LIMIT)
     with NamedTemporaryFile(dir=job, suffix=".png") as temporary:
         temporary.write(raw)
         temporary.flush()
         saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
     expected_size = record["working_size"] if inpaint else (
-        [settings["width"], settings["height"]] if text_to_image or workflow == "solid_color" else None
+        [settings["width"], settings["height"]] if flux_recipe or workflow == "solid_color" else None
     )
     if expected_size is not None and list(saved.size) != expected_size:
         raise ExpectedJobError("ComfyUI returned a PNG with unexpected dimensions.")
     destination = job / ("raw.png" if inpaint else filename)
-    if text_to_image or inpaint:
+    if flux_recipe or inpaint:
         try:
             atomic_write(destination, raw, replace=False)
         except FileExistsError:
@@ -498,7 +532,7 @@ def download_output(client, job, record, history):
 
 def refresh(client, job, record):
     workflow = record["settings"].get("workflow_id")
-    tracked = workflow == "text_to_image" or workflow in native.WORKFLOWS
+    tracked = workflow in FLUX_VERSIONS or workflow in native.WORKFLOWS
     recovering = tracked and record["status"] == "ambiguous"
     if record["status"] != "submitted" and not recovering:
         return record
@@ -540,7 +574,9 @@ def refresh(client, job, record):
 
 def generation_status(client, job, record):
     result = refresh(client, job, record)
-    if result["status"] == "completed" and result["settings"]["workflow_id"] in ("qwen_reference", *native.WORKFLOWS):
+    if result["status"] == "completed" and result["settings"]["workflow_id"] in (
+        "qwen_reference", *native.WORKFLOWS, *flux_images.IMAGE_RECIPE_VERSIONS,
+    ):
         return {**result, "record_ref": {
             "path": f"{job.name}/job.json", "sha256": sha256(record_bytes(result)).hexdigest(),
         }}
@@ -584,6 +620,8 @@ def run_generation(
             working_size = None
             if settings["workflow_id"] in native.WORKFLOWS:
                 inputs, snapshots, working_size = capture_native_inputs(root_fd, settings)
+            elif settings["workflow_id"] in flux_images.IMAGE_RECIPE_VERSIONS:
+                inputs, snapshots = capture_flux_inputs(root_fd, settings)
             elif settings["workflow_id"] == "qwen_reference":
                 inputs, snapshots = capture_inputs(root_fd, settings)
             elif settings["workflow_id"] == "r03_fixture":
@@ -598,6 +636,8 @@ def run_generation(
                     raise ExpectedJobError("Use the original PNG bytes or a new submission key.")
                 if record["status"] not in {"uploading", "upload_error"}:
                     return generation_status(client, job, record)
+                if flux_template is not None and record.get("template_sha256") != plan_sha256(flux_template):
+                    raise ExpectedJobError("Restore the original recipe template or use a new submission key.")
             return submit(
                 client, root_fd, job, key, settings, inputs, snapshots,
                 retry_upload=record is not None, flux_template=flux_template, working_size=working_size,
@@ -629,7 +669,8 @@ def normalize_text_to_image(prompt, width, height, steps, seed) -> flux.TextToIm
 
 
 def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False,
-                   enable_text_to_image=False, enable_native_inpaint=False):
+                   enable_text_to_image=False, enable_native_inpaint=False,
+                   enable_image_to_image=False, enable_multi_reference_generate=False):
     """Register local generation with an operator-provided job root and ComfyUI URL."""
     root = Path(root)
     client = ComfyHTTP(url)
@@ -638,19 +679,25 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         workflows.append("qwen_reference")
     if enable_r03_fixture:
         workflows.append("r03_fixture")
-    flux_template = flux.load_template() if enable_text_to_image else None
+    flux_templates = {}
     if enable_text_to_image:
-        workflows.append("text_to_image")
+        flux_templates["text_to_image"] = flux.load_template()
+    for workflow, enabled in (
+        ("image_to_image", enable_image_to_image), ("multi_reference_generate", enable_multi_reference_generate),
+    ):
+        if enabled:
+            flux_templates[workflow] = flux_images.load_template(FLUX_VERSIONS[workflow])
+    workflows.extend(flux_templates)
     if enable_native_inpaint:
         workflows.extend(native.WORKFLOWS)
     workflow_choices = Literal[tuple(workflows)]
 
     def validate_edge(value, info):
-        if info.data.get("workflow_id") == "text_to_image" and value is not None and type(value) is not int:
-            raise ValueError("Text-to-image dimensions must be JSON integers.")
+        if info.data.get("workflow_id") in FLUX_VERSIONS and value is not None and type(value) is not int:
+            raise ValueError("FLUX dimensions must be JSON integers.")
         return value
 
-    edge_type = Annotated[int, BeforeValidator(validate_edge)] if enable_text_to_image else int
+    edge_type = Annotated[int, BeforeValidator(validate_edge)] if flux_templates else int
 
     @mcp.tool()
     def comfy_generate(
@@ -668,6 +715,12 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         seed: StrictInt | None = None,
         steps: StrictInt | None = None,
         generation_mask: native.GenerationMaskRef | None = None,
+        source: flux_images.PinnedPNG | None = None,
+        references: Annotated[
+            list[flux_images.PinnedReference], Field(min_length=2, max_length=2,
+                                                    description="Ordered target and appearance PNG pins.")
+        ] | None = None,
+        denoise: StrictFloat | None = None,
     ) -> Annotated[CallToolResult, GenerationResult]:
         """Submit an enabled bundled ComfyUI workflow or poll by submission key.
 
@@ -675,6 +728,9 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         and an edit prompt. Seed defaults to 0 and steps to 25. Generated PNGs are raw candidates.
         Inspect reference-guided output before placement with align_reference.
         For text_to_image, supply a prompt and optionally width, height, steps and seed.
+        For image_to_image, also supply an RGB PNG source pin and optional denoise.
+        For multi_reference_generate, supply a prompt and exactly two ordered 512 × 512 RGB PNG pins,
+        one target and one appearance. Role names label the prompt, and output is a raw candidate.
         For masked_inpaint and reference_inpaint, supply target_path, a pinned generation_mask,
         and a prompt. Reference_inpaint also requires exactly one reference_paths entry.
         """
@@ -684,10 +740,13 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             raise ActionableToolError("Supply a UUID submission key.") from exc
         solid_options = any(value is not None for value in (width, height, color))
         qwen_options = any(value is not None for value in (target_path, reference_paths, prompt, seed, steps))
+        image_options = any(value is not None for value in (source, references, denoise))
+        if image_options and workflow_id not in flux_images.IMAGE_RECIPE_VERSIONS:
+            raise ActionableToolError("Source, references and denoise are specific to FLUX image workflows.")
         if generation_mask is not None and (action != "submit" or workflow_id not in native.WORKFLOWS):
             raise ActionableToolError("Use generation_mask only when submitting a native inpaint recipe.")
         if action == "status":
-            if solid_options or qwen_options or workflow_id != "solid_color":
+            if solid_options or qwen_options or image_options or workflow_id != "solid_color":
                 raise ActionableToolError("Use the submission key alone to look up status.")
             settings = None
         elif action != "submit":
@@ -703,10 +762,33 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
                 raise ActionableToolError("Supply a solid color in #RRGGBB form.")
             settings = {"workflow_id": workflow_id, "width": width, "height": height, "color": color.lower()}
-        elif workflow_id == "text_to_image" and enable_text_to_image:
+        elif workflow_id in flux_templates:
             if any(value is not None for value in (color, target_path, reference_paths)):
-                raise ActionableToolError("Use only prompt, width, height, steps and seed for text_to_image.")
-            settings = normalize_text_to_image(prompt, width, height, steps, seed)
+                raise ActionableToolError("Omit color, target_path and reference_paths for FLUX workflows.")
+            recipe_inputs = {}
+            if not prompt or not prompt.strip():
+                raise ActionableToolError("Supply a nonempty prompt.")
+            rendered_prompt = prompt
+            if workflow_id == "image_to_image":
+                if source is None or references is not None:
+                    raise ActionableToolError("Supply a source PNG pin for image_to_image and omit references.")
+                strength = flux_images.DEFAULT_DENOISE if denoise is None else denoise
+                recipe_inputs = {"source": source, "denoise": strength}
+            elif workflow_id == "multi_reference_generate":
+                if (references is None or {pin["role"] for pin in references} != set(flux_images.ROLE_PROMPT)
+                        or len({pin["path"] for pin in references}) != 2):
+                    raise ActionableToolError("Supply two distinct ordered PNG pins, one target and one appearance.")
+                if any(value is not None for value in (source, denoise, width, height)):
+                    raise ActionableToolError("Omit source, denoise, width and height for multi_reference_generate.")
+                recipe_inputs = {"references": references}
+                rendered_prompt = flux_images.reference_prompt([pin["role"] for pin in references], prompt)
+                width = height = flux_images.REFERENCE_EDGE
+            settings = normalize_text_to_image(rendered_prompt, width, height, steps, seed)
+            if workflow_id == "image_to_image":
+                strength = recipe_inputs["denoise"]
+                if not 0 < strength <= 1 or round(settings["steps"] * strength) < 1:
+                    raise ActionableToolError("Supply denoise in (0, 1] that retains at least one sampling step.")
+            settings = {**settings, "workflow_id": workflow_id, "prompt": prompt, **recipe_inputs}
         elif workflow_id in native.WORKFLOWS and enable_native_inpaint:
             if solid_options or not target_path or generation_mask is None:
                 raise ActionableToolError("Supply target_path and generation_mask. Omit width, height and color.")
@@ -757,7 +839,7 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         else:
             raise ActionableToolError("Choose a workflow enabled by the operator.")
         try:
-            result = run_generation(client, root, action, key, settings, flux_template=flux_template)
+            result = run_generation(client, root, action, key, settings, flux_template=flux_templates.get(workflow_id))
         except ExpectedJobError as exc:
             raise ActionableToolError(str(exc)) from exc
         return CallToolResult(
@@ -776,4 +858,4 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
     if enable_text_to_image:
         from generation_variations import register_variations
 
-        register_variations(mcp, root, client, flux_template)
+        register_variations(mcp, root, client, flux_templates["text_to_image"])

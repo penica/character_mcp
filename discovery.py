@@ -13,6 +13,7 @@ from comfy_generation import (
 )
 from discovery_capabilities import describe_capabilities
 from discovery_policies import PublicPolicies, describe_policies, tool_schema_sha256
+import flux_image_recipes as flux_images
 from flux_text_to_image import describe_recipe
 from qwen_masked_graph import WORKFLOWS as NATIVE_INPAINT_WORKFLOWS, describe_recipe as describe_inpaint
 from project_config import ProjectConfig
@@ -86,7 +87,7 @@ class Workflow(TypedDict):
     runtime_state: Literal["unchecked", "not_applicable"]
     required_inputs: list[str]
     optional_inputs: list[str]
-    defaults: dict[str, int | str]
+    defaults: dict[str, int | float | str]
     limits: dict[str, int]
     recipe_version: NotRequired[str]
     template_sha256: NotRequired[str]
@@ -95,6 +96,9 @@ class Workflow(TypedDict):
     node_classes: NotRequired[list[str]]
     model_files: NotRequired[dict[str, str]]
     validation_evidence: NotRequired[dict[str, str]]
+    method: NotRequired[str]
+    limitation: NotRequired[str]
+    output_dimensions: NotRequired[str | list[int]]
 
 
 class Guide(TypedDict):
@@ -129,6 +133,7 @@ class ContextResult(TypedDict):
     path_bases: dict[str, LifecycleBase | PathConvention | None]
     validation: ValidationEntry | CompactValidationEntry
     generation_workflows: list[str] | dict[str, str]
+    generation_methods: NotRequired[dict[str, dict[str, str]]]
     tools: list[str]
     guide_calls: dict[str, ToolCall]
     # Fields specific to the full response.
@@ -204,6 +209,7 @@ def register_discovery(
         review_packet = "<candidates_path>/_For_Approval/<release_version>/<selection_id>"
         validation_call = {"name": "open_validation_run", "arguments": {}} if validation_url else None
         enabled_workflows = workflows if "comfy_generate" in tools else []
+        image_workflows = [workflow for workflow in enabled_workflows if workflow in flux_images.IMAGE_RECIPE_VERSIONS]
         path_bases: dict[str, PathBase | PathConvention | None] = {
             "job_paths": job_base,
             "project_paths": project_base,
@@ -303,6 +309,9 @@ def register_discovery(
                     workflow: "connectivity_probe" if workflow == "solid_color" else "unchecked"
                     for workflow in enabled_workflows
                 },
+                **({"generation_methods": {
+                    workflow: flux_images.describe_method(workflow) for workflow in image_workflows
+                }} if image_workflows else {}),
                 "guide_calls": guide_calls,
                 "first_call": guide_calls["lifecycle_validation" if lifecycle_validation else SKILL_NAME],
                 "validation": {
@@ -376,6 +385,7 @@ def register_discovery(
                 **({"text_to_image": describe_recipe()} if "text_to_image" in enabled_workflows else {}),
                 **{name: describe_inpaint(name, QWEN_MAX_STEPS, QWEN_SEED_BITS) for name in NATIVE_INPAINT_WORKFLOWS
                    if name in enabled_workflows},
+                **{workflow: flux_images.describe_recipe(workflow) for workflow in image_workflows},
                 "qwen_reference": {
                     "enabled": qwen_enabled,
                     "runtime_state": "unchecked" if qwen_enabled else "not_applicable",

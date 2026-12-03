@@ -1,4 +1,6 @@
 from contextlib import contextmanager
+from email import policy
+from email.parser import BytesParser
 from hashlib import sha256
 from http.server import ThreadingHTTPServer
 from io import BytesIO
@@ -31,9 +33,9 @@ def graph_hash(graph):
     return sha256(json.dumps(graph, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
-def png_bytes(width, height):
+def png_bytes(width, height, color="teal", mode="RGB"):
     buffer = BytesIO()
-    Image.new("RGB", (width, height), "teal").save(buffer, format="PNG")
+    Image.new(mode, (width, height), color).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -54,10 +56,22 @@ class FluxComfyHandler(FakeComfyHandler):
     def do_POST(self):
         backend = self.server
         backend.requests.append((self.path, {}))
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/upload/image":
+            header = f'Content-Type: {self.headers["Content-Type"]}\r\n\r\n'.encode()
+            form = BytesParser(policy=policy.default).parsebytes(header + raw)
+            kind, image = list(form.iter_parts())
+            name = image.get_filename()
+            backend.uploads.append((name, image.get_payload(decode=True)))
+            if backend.lose_upload_response:
+                self.close_connection = True
+            else:
+                self.send({"name": name, "type": kind.get_payload(), "subfolder": ""})
+            return
         if self.path != "/prompt":
             self.send({}, 404)
             return
-        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        payload = json.loads(raw)
         backend.prompts.append(payload)
         if backend.reject_prompt:
             self.send({"error": {"type": "prompt_outputs_failed_validation"}}, 400)
@@ -69,9 +83,10 @@ class FluxComfyHandler(FakeComfyHandler):
 @contextmanager
 def simulated_backend():
     with ThreadingHTTPServer(("127.0.0.1", 0), FluxComfyHandler) as backend:
-        backend.requests, backend.prompts = [], []
+        backend.requests, backend.prompts, backend.uploads = [], [], []
         backend.queue, backend.queue_status = {"queue_running": [], "queue_pending": []}, 200
         backend.redirect_queue = backend.reject_prompt = backend.lose_prompt_response = False
+        backend.lose_upload_response = False
         backend.history = {}
         backend.png = b""
         backend.stats = {"system": {"comfyui_version": "0.47.0"}, "devices": [{"name": "Simulated Arc Pro B70"}]}

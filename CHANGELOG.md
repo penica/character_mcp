@@ -9,6 +9,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Add bounded `generate_variations` on FLUX-enabled job endpoints, with serial ComfyUI admission, stable child UUIDs and seeds, and restart recovery. [Issue #87](https://github.com/penica/character_mcp/issues/87)
 - Configure publication member IDs as a project prefix plus verified encoded SHA-256. Publication, governance, and release validation agree on exact registry mappings and report pending registration separately from identity conflicts. [Issue #89](https://github.com/penica/character_mcp/issues/89)
 - Stage and restore native crops through the Qwen-enabled `regional_generation` MCP tool. Restore verifies the server's completed generation receipt and returns pinned donor and protected-edit preview arguments.
+- Add opt-in FLUX.2 Klein image-to-image and two-reference generation with exact PNG pins and recoverable raw output receipts.
 - Add opt-in FLUX.2 Klein text-to-image with exact graph pins, local dependency checks, and UUID-based recovery.
 - Add opt-in Qwen masked and reference inpainting with pinned generation masks, recoverable raw PNG receipts, and protected regional restore.
 - Prepare and verify protected native outpaint through `canvas_geometry`, with separately pinned generation and border permission masks. The tool also exposes bounded deterministic Lanczos enlargement.
