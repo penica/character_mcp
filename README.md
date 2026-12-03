@@ -4,7 +4,7 @@ Character MCP is a standalone Streamable HTTP server for AI-assisted character p
 
 ## Daisy production deployment
 
-On the authorized private network, connect to `https://mcp.hp-z4.penic.net/character/mcp` and call `get_context({})`. The r02 rollout uses build `3a6a2ededa6a016dca1d6c4ea57705f6c7694639`, contract `1.0`, and the `daisy / master-body` binding with 22 callable tools. Use the returned policies to check what the binding permits. The production filename token is dotted. Project lifecycle writes and automatic QC bundles are disabled for this binding.
+On the authorized private network, connect to `https://mcp.hp-z4.penic.net/character/mcp` and call `get_context({})`. The current build is `5a04e27e5efb3a4612d383a3060ce93689109033`, contract `1.0`, with 27 callable tools on the `daisy / master-body` binding. The production filename token is dotted. Project lifecycle writes are enabled for the authorized Master Body release root. Publication still requires explicit owner approval tied to the exact reviewed selection and publication plan. Effective permissions and path bases are returned by `get_context`.
 
 For the disposable acceptance workflow, see the [r02 runbook](docs/mcp-guides/r02_validation.md) and [verification matrix](docs/handoffs/daisy-back-r02-acceptance-matrix.md).
 
