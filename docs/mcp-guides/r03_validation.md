@@ -163,3 +163,16 @@ workspace are harness operations.
 - Keep separate developer and HTTPS verdicts. Record gaps by specific evidence
   or operation and keep #53 open until the registered HTTPS run and actual
   review authorization are verified.
+
+## Authorized HTTPS completion
+
+The owner explicitly approved the sealed disposable preview on build
+`d96da8e`. Apply returned the reviewed decoded pixel digest and a fresh
+client returned the same receipt on retry. The reopened composite and
+independent replay matched the encoded bytes and decoded pixels. There
+were 66,261 RGB changes, zero outside-permission changes, zero exclusion
+changes and zero alpha changes. The follow-up verified 99 evidence bundle
+members, exact replay, and scoped fixture governance. The HTTPS
+continuation used 69 MCP calls after apply and retry. Fault injection and
+job-offline verification were exercised separately in the developer
+harness. No production artwork was involved.

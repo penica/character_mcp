@@ -183,3 +183,29 @@ configuration occurred. Production enabling requires separate approval
 and an operator review of exact project release, derivative, governance
 and validator grants. The independent coordinator can use the copyable
 MCP-only runbook and the existing run's retained review and readback pins.
+
+## Authorized production rollout
+
+Daisy production now runs build `5a04e27e5efb3a4612d383a3060ce93689109033`
+with contract `1.0`, 27 tools and the existing `daisy / master-body`
+binding. The owner separately authorized rollout and enabling project
+lifecycle writes. The operator enabled only the existing Master Body
+release grant and retained the dotted naming policy. Extra derivative,
+governance, Markdown and validation grants were unchanged. Exact owner
+approval remains required before committing a production publication.
+
+The staged release passed synthetic preflight using the existing
+dependencies. A read-only post-rollout HTTPS check matched 26 baseline file
+hashes, including both active manifests, eight working seeds and all eight
+r04 candidates, and verified the r04 hashes against the export record. It
+confirmed project-root review discovery, plan-only Back staging, existing
+MCP tools and Qwen discovery. The existing ComfyUI API responded. No
+production generation or publication was run. The old Back r01 candidate
+path was unavailable before rollout. Its retained raw donor, alignment and
+mask evidence remained readable.
+
+Rollback uses the previous installed release and unchanged operator
+configuration. Remove the newly added `60-lifecycle-rollout.conf` override,
+reload the service manager, restart Character MCP and reverify the prior
+build `3a6a2ed`, binding, tool inventory and file pins. The existing proxy,
+network restrictions and disposable validation routes were preserved.
