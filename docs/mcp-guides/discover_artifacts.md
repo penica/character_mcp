@@ -9,6 +9,7 @@ Call `get_context({"detail":"full"})` for the exact discovery scopes. The tool i
 | `qc` | Configured QC directory or a descendant. Omit `path` when exactly one root is configured. | Immediate directories and files. Follow directories to the relevant QC evidence. |
 | `job` | Optional job-relative directory. Omit `path` for the job root. | Immediate job directories and files, including supported receipt and image suffixes. |
 | `asset` | Exact `asset_id` from the operator mapping. | Mapped project path, pinned and observed SHA-256, verification and configured authority. |
+| `registry` | Omit `path` and `asset_id`. | Project-wide registry catalogue with project-relative paths and verified file hashes. |
 
 Release metadata comes from the manifest, including explicit member scopes when present. A release manifest with an explicit inactive or unsupported approval status is blocked. Legacy manifests may omit approval metadata. A candidate, QC, or job directory entry carries path information only. Use release or mapped authority evidence when making an approval decision.
 
@@ -39,3 +40,19 @@ Open a fresh validation fixture as described in the acceptance guide, then run t
 ```
 
 The first release row gives the case member's project-relative `path` and `sha256`. Copy the values into `inspect_file` as `path` and `expected_sha256` with `root: "project"`.
+
+## Project registry discovery
+
+Call `discover_artifacts({"scope":"registry"})` on the existing project
+connection. Follow `next_offset` to enumerate the configured catalogue. Open
+each JSON or Markdown entry with `inspect_file` using `root: "project"` and
+the returned `path` and `sha256` as `expected_sha256`. Operators configure
+the read catalogue with `registry_paths`. The catalogue grants read
+discovery. For writes, use the separate exact governance grants advertised
+in full context and the applicable plan and owner approval.
+
+For larger JSON documents, pass `json_offset: 0` to `inspect_file`. Read
+`json_page.next_offset` until it is null. Keep using the original file pin
+so a changed registry cannot mix snapshots across pages. Use `json_field`
+to page an exact top-level array or object within a registry. Each page
+returns up to `json_limit` entries within the response budget.

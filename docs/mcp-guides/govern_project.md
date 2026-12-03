@@ -222,3 +222,13 @@ Static `rows` can coexist at other destinations. A static path or asset ID
 that also matches a manifest-backed grant is a conflict. Later releases and
 archive mappings require the existing static grants. A registry grant
 authorizes only the described row and assigns no authority to source files.
+
+### Several release roots sharing one registry
+
+A `release_registries` target accepts the existing single grant or an array
+of grants. Use an array when one registry stores members from distinct
+authorized release roots. Each grant specifies its exact `release_root`.
+Publication and validation use the grant for the requested release.
+`record_release_transition` selects its grant from the pinned active
+`SET_MANIFEST.json` path and checks the requested member against that
+grant's exact destinations. Use one grant per root.

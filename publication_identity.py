@@ -69,8 +69,8 @@ def require_asset_id(policy, declared, digest, path):
 def release_grants(config, release):
     if config.governance is None:
         return {}
-    return {target: grant for target, grant in config.governance.release_registries.items()
-            if grant.release_root == release}
+    return {target: grant for target in config.governance.release_registries
+            for grant in config.governance.registry_grants(target) if grant.release_root == release}
 
 
 class MissingRegistryGrant(ValueError):

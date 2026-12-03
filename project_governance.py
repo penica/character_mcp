@@ -77,13 +77,24 @@ class GovernancePolicy(StrictModel):
     candidate_files: list[PathText] = Field(default_factory=list)
     qc_files: list[PathText] = Field(default_factory=list)
     markdown_sections: dict[PathText, list[Line]] = Field(default_factory=dict)
-    release_registries: dict[PathText, RegistryGrant] = Field(default_factory=dict)
+    release_registries: dict[PathText, RegistryGrant | list[RegistryGrant]] = Field(default_factory=dict)
     historical_mappings: dict[PathText, list[MappingPaths]] = Field(default_factory=dict)
     checksum_entries: dict[PathText, list[PathText]] = Field(default_factory=dict)
     approval_registries: dict[PathText, list[PathText]] = Field(default_factory=dict)
     publication_status_releases: dict[PathText, list[PathText]] = Field(default_factory=dict)
     checksum_retirement_releases: dict[PathText, list[PathText]] = Field(default_factory=dict)
     registry_rows: dict[PathText, dict[Key, PathText]] = Field(default_factory=dict)
+
+
+    def registry_grants(self, target):
+        grants = self.release_registries.get(target, [])
+        return [grants] if isinstance(grants, RegistryGrant) else grants
+
+    def registry_grant_for_manifest(self, target, manifest):
+        for grant in self.registry_grants(target):
+            if manifest == f"{grant.release_root}/SET_MANIFEST.json":
+                return grant
+        raise ValueError("Use the configured release root's active SET_MANIFEST.json pin.")
 
 
 class Pin(StrictModel):
@@ -299,31 +310,35 @@ def validate_governance(config):
         if set(grants) != set(policy.targets.get(kind, [])):
             raise ValueError(f"Supply exact scoped grants for every {kind} target.")
         for target, grant in grants.items():
-            if isinstance(grant, RegistryGrant):
-                if grant.release_root not in config.revision_roots:
-                    raise ValueError("Use an exact configured revision root in release_registries.")
-                for paths in grant.rows.values():
-                    _validate_paths(paths, target, within=grant.release_root)
-                if not grant.new_rows.keys() <= grant.rows.keys():
-                    raise ValueError("Grant exact row paths for every new registry row.")
-                if grant.manifest_new_rows:
-                    version = grant.manifest_release_version
-                    if version is None or not VERSION.fullmatch(version):
-                        raise ValueError("Configure a canonical manifest_release_version for manifest_new_rows.")
-                    if config.publication_asset_id_policy is None or config.publication_version_token != "dotted":
-                        raise ValueError("Manifest-backed registry grants require an asset ID policy and dotted versions.")
-                    static_paths = {_name_key(path) for paths in grant.rows.values() for path in paths}
-                    _validate_paths(grant.manifest_new_rows, target, within=grant.release_root)
-                    for path in grant.manifest_new_rows:
-                        parts = _path_parts(path)
-                        if ("/".join(parts[:-1]) != grant.release_root or not path.endswith(".png")
-                                or _name_key(path) in static_paths):
-                            raise ValueError("Grant distinct direct release PNG paths without overlapping static grants.")
-                        _validate_version_token(parts[-1], version, "dotted")
-                for row in (*grant.new_rows.values(), *grant.manifest_new_rows.values()):
-                    _validate_paths(row.companion_documentation, target)
-                    if any(PurePosixPath(path).suffix != ".md" for path in row.companion_documentation):
-                        raise ValueError("Grant exact Markdown companion paths for new registry rows.")
+            if kind == "record_release_transition":
+                registry_grants = policy.registry_grants(target)
+                if not registry_grants or len({row.release_root for row in registry_grants}) != len(registry_grants):
+                    raise ValueError("Grant each exact release root at most once per registry.")
+                for grant in registry_grants:
+                    if grant.release_root not in config.revision_roots:
+                        raise ValueError("Use an exact configured revision root in release_registries.")
+                    for paths in grant.rows.values():
+                        _validate_paths(paths, target, within=grant.release_root)
+                    if not grant.new_rows.keys() <= grant.rows.keys():
+                        raise ValueError("Grant exact row paths for every new registry row.")
+                    if grant.manifest_new_rows:
+                        version = grant.manifest_release_version
+                        if version is None or not VERSION.fullmatch(version):
+                            raise ValueError("Configure a canonical manifest_release_version for manifest_new_rows.")
+                        if config.publication_asset_id_policy is None or config.publication_version_token != "dotted":
+                            raise ValueError("Manifest-backed registry grants require an asset ID policy and dotted versions.")
+                        static_paths = {_name_key(path) for paths in grant.rows.values() for path in paths}
+                        _validate_paths(grant.manifest_new_rows, target, within=grant.release_root)
+                        for path in grant.manifest_new_rows:
+                            parts = _path_parts(path)
+                            if ("/".join(parts[:-1]) != grant.release_root or not path.endswith(".png")
+                                    or _name_key(path) in static_paths):
+                                raise ValueError("Grant distinct direct release PNG paths without overlapping static grants.")
+                            _validate_version_token(parts[-1], version, "dotted")
+                    for row in (*grant.new_rows.values(), *grant.manifest_new_rows.values()):
+                        _validate_paths(row.companion_documentation, target)
+                        if any(PurePosixPath(path).suffix != ".md" for path in row.companion_documentation):
+                            raise ValueError("Grant exact Markdown companion paths for new registry rows.")
             elif kind == "append_historical_mapping":
                 if not grant or len({(row.source_path, row.archived_path) for row in grant}) != len(grant):
                     raise ValueError("List distinct exact historical path pairs.")
@@ -368,9 +383,7 @@ def _authorize(policy, operation):
         if operation.heading not in policy.markdown_sections[operation.target]:
             raise ValueError("Use an exact allowlisted Markdown heading.")
     if isinstance(operation, ReleaseTransition):
-        grant = policy.release_registries[operation.target]
-        if operation.manifest.path != f"{grant.release_root}/SET_MANIFEST.json":
-            raise ValueError("Use the configured release root's active SET_MANIFEST.json pin.")
+        grant = policy.registry_grant_for_manifest(operation.target, operation.manifest.path)
         if operation.member.artifact.path in grant.manifest_new_rows:
             if operation.previous or not operation.publication_plan_sha256:
                 raise ValueError("Supply the completed first publication plan SHA-256 and omit the predecessor.")
@@ -535,7 +548,8 @@ def _candidate_bytes(root, before, operation, config):
     if operation.kind in NEW_OPERATIONS:
         from governance_documents import document_change
 
-        grant = policy.release_registries.get(operation.target)
+        grant = (policy.registry_grant_for_manifest(operation.target, operation.manifest.path)
+                 if isinstance(operation, ReleaseTransition) else None)
         after, change = document_change(root, before, operation, grant, config=config)
     else:
         after, change = (
