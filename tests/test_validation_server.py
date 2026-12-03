@@ -290,4 +290,9 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
                     "review_manifest_sha256": ready["review_manifest_sha256"],
                     "expected_current_manifest_sha256": args.get("expected_current_manifest_sha256"),
                 }
-                await call("publish_approved_set", publish, error=True)
+                draft = await call("publish_approved_set", publish)
+                self.assertEqual(draft["state"], "planned")
+                self.assertIsNone(draft["write_arguments"])
+                await call("publish_approved_set", {
+                    **publish, "execution": "write", "expected_plan_sha256": "0" * 64,
+                }, error=True)

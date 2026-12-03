@@ -188,8 +188,8 @@ class ArtifactGuidesTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
             })
             self.assertEqual(staged.structured_content["status"], "planned")
             for review, publication, owner_key in (
-                (approval[:3], publish[:3], "first"),
-                (approval[3:], publish[3:], "supersession"),
+                (approval[:3], publish[:4], "first"),
+                (approval[3:], publish[4:], "supersession"),
             ):
                 for call in review:
                     await self.execute(session, call, names)
@@ -202,9 +202,13 @@ class ArtifactGuidesTest(ProjectSession, unittest.IsolatedAsyncioTestCase):
                     "limitations": ["Disposable files"], "evidence_reference": "Synthetic test scenario",
                 }
                 self.assertEqual(names[review[-1]["save"]], reviewed)
-                for call in publication:
+                await self.execute(session, publication[0], names)
+                draft = names[publication[0]["save"]]
+                self.assertIsNone(draft["write_arguments"])
+                names["owner"][owner_key]["publication_review_sha256"] = draft["publication_review_sha256"]
+                for call in publication[1:]:
                     await self.execute(session, call, names)
-                self.assertEqual(names[publication[-1]["save"]], names[publication[1]["save"]])
+                self.assertEqual(names[publication[-1]["save"]], names[publication[-2]["save"]])
 
         prepared = names["prepare_write"]
         self.assertEqual(prepared, names["prepare_retry"])

@@ -374,20 +374,18 @@ manifest and prior member pin. Reopen and show the sealed overview using
 
 ### Publication approval gate
 
-Before planning a publication, present the exact sealed review manifest pin,
-ordered selection, selection ID, overview, release version, proposed scope
-and, for supersession, prior manifest and retiring overview. Obtain explicit
-owner approval of this release and packet. Keep the actual evidence reference.
-An edit confirmation, passing technical checks and sealing a packet each
-have their own scope. If approval is pending, mark publication BLOCKED.
-On resume revalidate both the sealed and active pins. Get a fresh decision
-if the sealed packet changes. Supersession and first publication require
-independent decisions.
+Call `publish_approved_set` with the body below and omit `owner_approval` for the
+read-only plan. Save the result as PublicationReview. Present the sealed packet, overview, `publication_review` and
+`publication_review_sha256` to the owner, including the scope, prior manifest,
+archive and retirements. Keep the actual evidence reference. If approval is
+pending, mark publication BLOCKED. On resume revalidate both the sealed and
+active pins and obtain a fresh decision if the publication review digest
+changes. Supersession and first publication require independent decisions.
 
-After approval, call `publish_approved_set` on the selected lifecycle route.
+After approval, repeat the plan with the attestation and save its write arguments.
 
 ```json
-{"project_id":"@C.project_id","release_root":"Test Set","release_version":"@Seal.manifest.release_version","review_manifest_path":"@Seal.review_manifest_path","review_manifest_sha256":"@Seal.review_manifest_sha256","publication_kind":"supersession","expected_current_manifest_sha256":"@F.lifecycle.release.active_manifest.sha256","owner_approval":{"mode":"caller_attested","review_manifest_sha256":"@Seal.review_manifest_sha256","release_version":"@Seal.manifest.release_version","date":"@Owner.date","scope":"@Owner.scope","intended_use":"@Owner.intended_use","limitations":"@Owner.limitations","evidence_reference":"@Owner.evidence_reference"},"derived_files":[{"review_path":"@Seal.manifest.overview.path","sha256":"@Seal.manifest.overview.sha256","published_path":"Test Set/overview_v.1.2.png","role":"overview"}]}
+{"project_id":"@C.project_id","release_root":"Test Set","release_version":"@Seal.manifest.release_version","review_manifest_path":"@Seal.review_manifest_path","review_manifest_sha256":"@Seal.review_manifest_sha256","publication_kind":"supersession","expected_current_manifest_sha256":"@F.lifecycle.release.active_manifest.sha256","owner_approval":{"mode":"caller_attested","publication_review_sha256":"@PublicationReview.publication_review_sha256","review_manifest_sha256":"@Seal.review_manifest_sha256","release_version":"@Seal.manifest.release_version","date":"@Owner.date","scope":"@Owner.scope","intended_use":"@Owner.intended_use","limitations":"@Owner.limitations","evidence_reference":"@Owner.evidence_reference"},"derived_files":[{"review_path":"@Seal.manifest.overview.path","sha256":"@Seal.manifest.overview.sha256","published_path":"Test Set/overview_v.1.2.png","role":"overview"}]}
 ```
 
 Review `state: "planned"`, members, derivatives, archive, prior pin and
@@ -405,11 +403,11 @@ the candidate and sealed packet retain their pins.
 For first publication, call `prepare_approval_set` with
 `F.lifecycle.first_review` plus `project_id: "@C.project_id"` and
 `overview: [{"member_id":"emblem","label":"Emblem"}]`. Plan, write and
-read back as above. After a separate approval, reuse the publication body
-with the first packet's fields and its own owner decision, `release_root:
+read back as above. Reuse the read-only publication body
+with the first packet's fields, `release_root:
 "First Set"`, `publication_kind: "first"` and derivative destination
 `"First Set/overview_v.1.0.png"`. Omit `expected_current_manifest_sha256`.
-Require null `previous_manifest_sha256` and `archive`. Inspect the active
+Require null `previous_manifest_sha256` and `archive`. Obtain separate owner approval for the first publication digest, then repeat the plan and write. Inspect the active
 manifest, member and derivative with the same checks.
 
 ### External overview variant
@@ -441,15 +439,15 @@ overview path and SHA-256 to match `X.replacement.review_path` and
 `X.replacement.sha256`.
 
 Follow the **Publication approval gate** above with a separate, actual owner
-decision for this packet and external replacement. Present the sealed
+decision for this packet and external replacement. First run the body below without `owner_approval` and save the result as ExternalReview. Present the sealed
 manifest pin and selection ID, the member and overview, the prior manifest and
-retiring overview pins, and the proposed replacement path and pin. If the
+retiring overview pins, the proposed replacement path and pin, and the exact publication review and its digest. If the
 decision is pending, stop and mark publication BLOCKED. Save the actual
 decision as ExternalOwner and use its evidence reference in
 `publish_approved_set`.
 
 ```json
-{"project_id":"@C.project_id","release_root":"@X.review.release_root","release_version":"@X.review.release_version","publication_kind":"supersession","review_manifest_path":"@ExternalSeal.review_manifest_path","review_manifest_sha256":"@ExternalSeal.review_manifest_sha256","expected_current_manifest_sha256":"@X.active_manifest.sha256","owner_approval":{"mode":"caller_attested","review_manifest_sha256":"@ExternalSeal.review_manifest_sha256","release_version":"@X.review.release_version","date":"@ExternalOwner.date","scope":"@ExternalOwner.scope","intended_use":"@ExternalOwner.intended_use","limitations":"@ExternalOwner.limitations","evidence_reference":"@ExternalOwner.evidence_reference"},"derived_files":["@X.replacement"]}
+{"project_id":"@C.project_id","release_root":"@X.review.release_root","release_version":"@X.review.release_version","publication_kind":"supersession","review_manifest_path":"@ExternalSeal.review_manifest_path","review_manifest_sha256":"@ExternalSeal.review_manifest_sha256","expected_current_manifest_sha256":"@X.active_manifest.sha256","owner_approval":{"mode":"caller_attested","publication_review_sha256":"@ExternalReview.publication_review_sha256","review_manifest_sha256":"@ExternalSeal.review_manifest_sha256","release_version":"@X.review.release_version","date":"@ExternalOwner.date","scope":"@ExternalOwner.scope","intended_use":"@ExternalOwner.intended_use","limitations":"@ExternalOwner.limitations","evidence_reference":"@ExternalOwner.evidence_reference"},"derived_files":["@X.replacement"]}
 ```
 
 Before sending the exact plan above, send a copy with `.extra.png` appended to

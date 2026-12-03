@@ -258,9 +258,9 @@ Reopen `Seal.review_manifest_path` on the project side and match `Seal.review_ma
 
 ### Owner publication gate and resume
 
-Show the stored overview and exact ordered selection to the owner, with release root, release version, selection ID, review manifest path and digest, carry-forward and proposed publication scope. For supersession, identify the prior manifest and the overview that will be retired. Record BLOCKED if a publication decision is pending. Preserve the run endpoint and all packet, export and prior manifest pins. At resume, read the sealed manifest and active manifest again, compare both pins and verify that the decision covers this exact packet. If the pins drift, reconcile and obtain approval of any newly sealed packet.
+Start with the read-only supersession plan below. Show the owner the stored overview, exact ordered selection, `publication_review` and `publication_review_sha256`. Include the proposed scope, prior manifest and paths that will be retired. Record BLOCKED if a publication decision is pending. Preserve the run endpoint and all packet, export and prior manifest pins. At resume, recheck the sealed and active pins and obtain fresh approval if the publication digest changes.
 
-Call `publish_approved_set` only after a real, explicit owner decision. The JSON below is the supersession plan body before inserting the required `owner_approval` object. Add that object with `mode: "caller_attested"`, the exact `review_manifest_sha256` and `release_version` from `Seal`, and the actual owner's `date` (YYYY-MM-DD), `scope`, `intended_use`, `limitations` (array of strings), and `evidence_reference` to the actual instruction. These decision fields come from the owner, and neither a preview approval nor a sealed review supplies them.
+After explicit owner approval, repeat the plan with `owner_approval`. Supply `mode: "caller_attested"`, the exact `publication_review_sha256`, `review_manifest_sha256` and `release_version`, and the actual owner's `date` (YYYY-MM-DD), `scope`, `intended_use`, `limitations` (string array) and `evidence_reference`.
 
 ```json
 {
@@ -286,7 +286,7 @@ For the stale-source negative in step 6, save a staging plan for the prior front
 }
 ```
 
-Save those `write_arguments` for the negative case. Return to the publication plan result.
+Save those `write_arguments` for the negative case. Return to the attested publication plan result.
 
 Expect `state: "planned"`. Check `members`, `derived_files`, `previous_manifest_sha256`, `new_manifest_sha256`, `archive` and `owner_approval`. Save the exact publication `write_arguments` and send them to the same tool. After a disconnect, resume with those exact arguments, including the original prior pin. Save `state: "completed"` as `Pub`. Retry identically and compare the full receipt. Keep `receipt_path`, if returned, and reopen it.
 
@@ -300,7 +300,7 @@ Inspect the first release's absence of `SET_MANIFEST.json` by joining `F.lifecyc
 {"overview":[{"member_id":"@F.lifecycle.first_review.expected_member_ids[0]","label":"Emblem"}]}
 ```
 
-Plan, send the returned `write_arguments`, verify the sealed packet and show its own native overview as above. Save the verified result as `First`. Pause for a separate, explicit owner decision on this digest, release version and first-publication scope. With that approval add its actual `owner_approval` object using the same fields as above, and call `publish_approved_set` with:
+Plan, send the returned `write_arguments`, verify the sealed packet and show its own native overview as above. Save the verified result as `First`. Get the read-only first-publication review with:
 
 ```json
 {
@@ -311,7 +311,7 @@ Plan, send the returned `write_arguments`, verify the sealed packet and show its
 }
 ```
 
-Require null `previous_manifest_sha256` and `archive`. Submit and retry the exact planned write, then reopen the active manifest, single member, overview and receipt with the same pin checks. A pending owner response for either release can be recorded independently.
+Require null `previous_manifest_sha256` and `archive`. Obtain separate owner approval for this review digest and repeat the plan with its attestation. Submit and retry the exact planned write, then reopen the active manifest, single member, overview and receipt with the same pin checks. A pending owner response for either release can be recorded independently.
 
 ## 6. Second layout and negative cases
 
@@ -339,7 +339,7 @@ Run negatives on the validation endpoint. A captured expected blocker and the re
 | Missing/duplicate review member | From the step 5 mixed review plan with the actual candidate pin, remove `selection[1]` while leaving both expected IDs. Separately append a duplicate of `selection[0]`. | Missing-member and duplicate-selection errors, respectively. |
 | Carry-forward mismatch | Before supersession, change only `selection[1].sha256` to `F.negative_requests.wrong_sha256`. | Carry-forward/source verification rejects the wrong prior member pin. |
 | Stale active manifest | After supersession, repeat the original mixed review **plan** with its original prior manifest pin but change the first overview label to `Stale manifest probe` so this requests a fresh packet. | Rejects the original active manifest pin. Verify the new active pin remains `Pub.new_manifest_sha256`. The identical completed review **write** is a separate replay of a sealed packet. |
-| Missing approval and wrong review pin | Before publication, send the supersession plan JSON without `owner_approval`. Once actual approval exists, send a separate plan using that real attestation and replace only the top-level `review_manifest_sha256` with `F.negative_requests.wrong_sha256`. | Required approval error and review-pin/attestation mismatch, respectively. No write call. |
+| Missing approval and wrong review pin | Before publication, send the supersession plan without `owner_approval` and verify null `write_arguments`. Send an otherwise valid write request with `expected_plan_sha256` set and omit the attestation. Once actual approval exists, send a separate plan with that attestation and replace only the top-level `review_manifest_sha256` with `F.negative_requests.wrong_sha256`. | Required approval error on write and review-pin/attestation mismatch on plan. No files change. |
 | Already prepared and replay digest | Immediately after a successful preparation, plan the same release again and expect a seed or timestamp collision. Separately retry the completed write with only `expected_plan_sha256` replaced by `F.negative_requests.wrong_sha256`. | Fresh plan cannot overwrite seeds. Mutated digest cannot replay the receipt. The original write verifies. |
 | Same-minute archive collision | Immediately after step 2, repeat the preparation plan with `mappings: {"front_v.1.1.png":"probe-front_v.1.2.png","rear_v.1.1.png":"probe-rear_v.1.2.png"}` and remove `archive_names`. | With a distinct seed mapping in the same service minute, expect an occupied archive timestamp. If the minute rolled over, leave a successful plan unexecuted and use the developer clock test for this boundary. |
 | Offline replay wrong pin | Call `artifact_verify_replay` with `F.offline_replay` but set `expected_ref.sha256` to `F.negative_requests.wrong_sha256`. | `status: "blocked"`, identifying the invalid expected artifact pin. |
