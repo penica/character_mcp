@@ -115,11 +115,54 @@ fresh session recomputed both intent digests unchanged.
 | --- | --- |
 | Discover, stage, review and seal Turnaround v1.2 and Kit v1.0 | PASS |
 | Independent intent readback and matching digests | PASS |
-| Record owner decisions, publish, and retry | BLOCKED pending explicit authorization for both exact intents |
-| Independently read back publication, archive, governance and validation | NOT RUN |
+| Record owner decisions, publish, and retry | PASS after explicit owner authorization for both exact intents |
+| Reopen publication, archive, governance and validation in a fresh coordinator session | PASS |
+| Separate Codex verifier using only the supplied MCP connection | IN PROGRESS |
 
 The private run and both exact intents are retained for review. GitHub
 Actions and the HP Z4 local hook run the same synthetic acceptance entry
 point. [GitHub disposable run](https://github.com/penica/character_mcp/actions/runs/47181690335).
 The local acceptance run on merged main `5a04e27` recorded PASS. No Daisy
 production data or configuration was changed.
+
+## Owner-authorized HTTPS results
+
+The coordinator bound the owner's explicit instruction to both sealed
+publication intents with scope `release_and_derivatives`. The requests
+were caller-attested. The server verified the content digests and release scope. The owner's
+identity is supplied by the caller.
+
+| Fixture | Active manifest SHA-256 | Verified results |
+| --- | --- | --- |
+| Turnaround v1.2 | `0f2763aae847e7d51bfb9b9d487e9494e736623fc37227caa6344be7aac48243` | 8 published members, 7 current native panels, 8 archived members and the archived external strip with 7 native panels, byte-identical prior manifest, retired old paths |
+| Kit v1.0 | `f2cde903db0c76049831a8ba92b674ba9b47bf4bc93c90cdf0af23cf03fc96b33885` | 3 published members, 2 native panels, first publication with no prior archive |
+
+The 134 post-approval calls include exact decision, publication and
+document retries, two validation reports, fresh-session independent digest
+readback, and two negative probes removing approved derivatives from the
+publication call. Both probes were rejected. Registry readback confirmed
+archived predecessor links and preserved unrelated entries. Both status
+documents preserved the unrelated independent-validation section. The
+coordinator reran scope validation without persistence after reopening each
+report. Developer-only fault injection, an unavailable dependency check and
+job filesystem isolation remain distinct from hosted checks.
+
+### Implementation and rollout
+
+The implementation changed project config and tool registration, approval
+and publication, native overview assembly, governed documents, release and
+repository validation, set provenance and compact discovery. The exact
+file lists and reviews are in [PR #76](https://github.com/penica/character_mcp/pull/76),
+[PR #77](https://github.com/penica/character_mcp/pull/77) and
+[PR #78](https://github.com/penica/character_mcp/pull/78). The first preserves
+inline approval, historical receipt replay and single-image provenance.
+The second introduces a separate lifecycle fixture mode that retains
+default, r02 and r03 behavior. The third adds a commit-pinned synthetic
+automation and leaves the required CI check in place. The operator
+bootstrap and generated fixture describe all validation-only grants.
+
+No production rollout, publication capability enablement, or Daisy
+configuration occurred. Production enabling requires separate approval
+and an operator review of exact project release, derivative, governance
+and validator grants. The independent coordinator can use the copyable
+MCP-only runbook and the existing run's retained review and readback pins.
