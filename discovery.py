@@ -160,7 +160,7 @@ def public_endpoint(url: str | None, option: str) -> str | None:
 def register_discovery(
     mcp, *, config: ProjectConfig | None, has_job_root: bool,
     workflows: list[str], server_version: str, environment: Environment,
-    validation_url: str | None, lifecycle_project_root: bool, r02_validation: bool = False,
+    validation_url: str | None, lifecycle_project_root: bool, r02_validation: bool = False, r03_validation: bool = False,
 ):
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     async def get_context() -> ContextResult:
@@ -168,6 +168,8 @@ def register_discovery(
         inventory = await mcp.list_tools()
         tools = sorted(tool.name for tool in inventory)
         extra_guides = {"r02_validation"} if r02_validation else set()
+        if r03_validation:
+            extra_guides.add("r03_validation")
         guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES} | extra_guides)
         guide_calls = {
             name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
@@ -285,6 +287,11 @@ def register_discovery(
                     "limits": {"min_edge": 1, "max_edge": SOLID_MAX_EDGE, "output_bytes": PNG_LIMIT}
                     if solid_enabled else {},
                 },
+                **({"r03_fixture": {
+                    "enabled": True, "runtime_state": "unchecked",
+                    "required_inputs": ["action", "submission_key", "workflow_id", "target_path"],
+                    "optional_inputs": [], "defaults": {}, "limits": {"output_bytes": PNG_LIMIT},
+                }} if "r03_fixture" in enabled_workflows else {}),
                 "qwen_reference": {
                     "enabled": qwen_enabled,
                     "runtime_state": "unchecked" if qwen_enabled else "not_applicable",
@@ -322,7 +329,8 @@ def register_discovery(
             if tool_name in WORKFLOW_GUIDES:
                 markdown = read_packaged_file(REPO_ROOT, WORKFLOW_GUIDES[tool_name]).decode("utf-8")
             elif re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool_name) and (
-                tool_name != "r02_validation" or r02_validation
+                (tool_name != "r02_validation" or r02_validation)
+                and (tool_name != "r03_validation" or r03_validation)
             ):
                 markdown = read_packaged_file(GUIDE_DIRECTORY, f"{tool_name}.md").decode("utf-8")
         except (OSError, ValueError):

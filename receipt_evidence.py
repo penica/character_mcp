@@ -84,8 +84,12 @@ def _edges(section, roles, required):
             yield role, JobReceiptPin(path=edge["path"], sha256=edge["sha256"])
 
 
-def receipt_edges(read, review_ref, apply_ref):
-    """Verify receipt identity and joins, returning only the v1 public pin roles."""
+def receipt_edges(read, review_ref, apply_ref, *, verify_files=True):
+    """Verify receipt joins and optionally read every referenced PNG.
+
+    A caller using a different evidence store must verify the returned pins
+    before claiming that their files are available.
+    """
     try:
         review = _receipt(read, review_ref, REVIEW_FAMILY)
         key = review["apply_key"]
@@ -177,7 +181,8 @@ def receipt_edges(read, review_ref, apply_ref):
                 continue
             if PurePosixPath(pin.path).suffix.lower() != ".png":
                 raise ValueError(f"Use a PNG pin for receipt role {role!r}.")
-            read(pin.path, pin.sha256, OUTPUT_LIMIT)
+            if verify_files:
+                read(pin.path, pin.sha256, OUTPUT_LIMIT)
         return edges
     except (OSError, ValueError, AttributeError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError(f"Verify the protected-edit receipts and their evidence. {exc}") from exc

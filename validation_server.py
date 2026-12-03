@@ -186,6 +186,7 @@ def create_validation_app(
             job, project_config=config, comfy_url=comfy_url, enable_qwen_reference=enable_qwen_reference,
             server_version=server_version, environment="validation", lifecycle_project_root=True,
             validation_url=origin + bootstrap_path, r02_validation=fixture_mode == "r02",
+            r03_validation=fixture_mode == "r03",
         )
         _register_fixture_tools(mcp, fixture, binding)
         return transport(mcp, run_path.format(run_id=run_id))

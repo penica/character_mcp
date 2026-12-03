@@ -42,7 +42,10 @@ ROOT_TOOLS = DISCOVERY_TOOLS | {
 }
 
 
-BOUND_TOOLS = {"inspect_file", "stage_project_inputs", "export_job_results", "discover_artifacts", "record_edit"}
+BOUND_TOOLS = {
+    "inspect_file", "stage_project_inputs", "export_job_results", "discover_artifacts", "record_edit",
+    "resume_protected_workflow",
+}
 
 
 class CommandLineTest(unittest.TestCase):
