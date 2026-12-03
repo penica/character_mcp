@@ -221,3 +221,50 @@ Publication archives and verifies the prior manifest and files, installs and ver
 Readers should capture one manifest and verify every file against it. A reader paused on v1.1 can finish with already-open handles and verify the bytes, or use the archived v1.1 manifest and `archive.archived_files` mapping to verify the exact old files. If a file disappears or fails a hash check and the pinned archive cannot be resolved, discard the partial read and restart the entire read from a fresh active manifest.
 
 Use a local filesystem with working advisory `flock`, exclusive creation, no-replace rename, atomic same-directory replacement, and file and directory `fsync`. Keep the job tree on a single filesystem and use a disposable root when qualifying storage. The durability assumptions require validation before use on network shares or mounts with different semantics. Keep other writers from modifying the release tree during publication, since advisory locks coordinate only cooperating processes.
+
+## Review and publish a configured project
+
+Add `"allow_project_lifecycle": true` to the operator-owned project config and grant endpoint access to callers authorized to review and publish. Use the bound `project_id` on both calls. The project route uses exact `revision_roots` and `candidate_dirs` entries. To use the default working path, explicitly list `<release>/Candidates`. Discover both route bases in `get_context.path_bases`.
+
+For a disposable fixture, use `project_id: "sample-project"`, `revision_roots: ["Release"]` and `candidate_dirs: ["Release/Candidates"]`. Export a synthetic PNG as `Release/Candidates/rear-r01.png`. Save the verified export result and independently reopen its `outputs[0].destination` with `inspect_file`, using `root: "project"` and the returned `destination_sha256`.
+
+Use the first-publication fixture below with an empty release. Replace the illustrative `$export.outputs.0.destination_sha256` string with the verified SHA-256. For supersession, supply the existing `SET_MANIFEST.json` byte pin and add any exact carry-forwards as described above.
+
+```json
+{
+  "project_id": "sample-project",
+  "release_root": "Release",
+  "release_version": "v1.0",
+  "expected_member_ids": ["rear"],
+  "selection": [
+    {
+      "member_id": "rear",
+      "source_path": "Release/Candidates/rear-r01.png",
+      "source_revision": "r01",
+      "sha256": "$export.outputs.0.destination_sha256",
+      "published_filename": "rear_v.1.0.png"
+    }
+  ],
+  "overview": [{"member_id": "rear", "label": "Rear"}]
+}
+```
+
+Send the entire `prepare_approval_set.write_arguments` back to that tool and save the completed result as `Seal`. Reopen `Seal.review_manifest_path` and the PNG at `Seal.packet_path` plus `Seal.manifest.overview.path` with `inspect_file` on the project root and their returned pins. Show the owner the sealed selection.
+
+After the owner explicitly approves the exact review manifest, use these `publish_approved_set` arguments with the actual values substituted. Supply an attestation containing the digest and version and the owner's actual date, scope, intended use, limitations and evidence reference.
+
+```json
+{
+  "project_id": "sample-project",
+  "release_root": "Release",
+  "release_version": "v1.0",
+  "review_manifest_path": "$Seal.review_manifest_path",
+  "review_manifest_sha256": "$Seal.review_manifest_sha256",
+  "publication_kind": "first",
+  "owner_approval": "$owner.attestation"
+}
+```
+
+For supersession, use `publication_kind: "supersession"` and the original `expected_current_manifest_sha256`. Project publication accepts derivatives from a sealed `review_path`. Publication destinations and prior files to archive or retire must be inside the selected release and outside other configured release, candidate and QC directories. An out-of-scope legacy derivative blocks the plan.
+
+Send the complete publication `write_arguments` and keep that object for retry. Project writes share the export lock, and the active manifest switch commits publication. After completion, independently reopen the active manifest, members, and any `archive.archived_manifest_path` and `archive.archived_files` entries on the project root using their receipt pins.

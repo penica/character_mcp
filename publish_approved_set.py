@@ -39,7 +39,6 @@ from approval_set import (
     _validate_text,
 )
 from artifact_io import (
-    _DIRECTORY,
     _packet_entries,
     _parts,
     _read_file,
@@ -183,6 +182,10 @@ def _review_packet(root, spec, release):
         spec["release_root"], working, spec["release_version"], ids, selection, review_prior,
         [OverviewPanel.model_validate(panel) for panel in overview["panels"]] if overview else [],
     )
+    if review.get("project_id") != spec.get("project_id"):
+        raise ValueError("The review packet belongs to a different lifecycle route.")
+    if "project_id" in spec:
+        normalized["project_id"] = spec["project_id"]
     selection_id = plan_sha256(normalized)
     if review.get("selection_id") != selection_id or parts != [
         *working_parts, "_For_Approval", spec["release_version"], selection_id, REVIEW_MANIFEST,
@@ -362,7 +365,9 @@ def _archive_spec(release, version, old, prior_pin):
             "archived_files": files}
 
 
-def _plan(root, release, spec, active):
+def _plan(root, release, spec, active, scope=None):
+    from lifecycle_scope import authorize_release_file
+
     pin = spec["expected_current_manifest_sha256"]
     if _manifest_pin(active) != pin:
         raise ValueError("The active manifest changed or already exists. Reconcile the current release.")
@@ -375,6 +380,9 @@ def _plan(root, release, spec, active):
         version, prior_members, old = _prior_files(prior, release, spec["prior_derived_pins"])
         if tuple(map(int, spec["release_version"][1:].split("."))) <= tuple(map(int, version[1:].split("."))):
             raise ValueError("A supersession must publish a newer release version.")
+        if scope is not None:
+            for path in old:
+                authorize_release_file(scope, release, path)
         archive = _archive_spec(release, version, old, pin)
     elif spec["prior_derived_pins"]:
         raise ValueError("First publication has no prior derived pins.")
@@ -384,6 +392,8 @@ def _plan(root, release, spec, active):
             if proof != row.get("carry_forward_proof"):
                 raise ValueError("The carry-forward proof differs from the pinned active manifest.")
     for path in new:
+        if scope is not None:
+            authorize_release_file(scope, release, path)
         parts = _publication_path_parts(path)
         if set(map(_name_key, parts)).intersection(
             PROTECTED | {_name_key(CURRENT_MANIFEST), _name_key(REVIEW_MANIFEST), "artifact-packets"}
@@ -700,11 +710,13 @@ def _spec(release_root, review_manifest_path, review_manifest_sha256, release_ve
     return release, spec
 
 
-def _write(root, release_fd, release, spec, active, transaction):
+def _write(root, release_fd, release, spec, active, transaction, scope=None):
+    from lifecycle_scope import authorize_release_file
+
     intent_name = f"{transaction}.intent.json"
     saved = _optional(release_fd, [CONTROL, intent_name], JOURNAL_LIMIT)
     if saved is None:
-        intent, files = _plan(root, release, spec, active)
+        intent, files = _plan(root, release, spec, active, scope)
         if transaction != plan_sha256(intent):
             raise ValueError("The plan changed. Run a fresh plan before writing.")
         if len(canonical_json(intent)) > JOURNAL_LIMIT:
@@ -720,6 +732,8 @@ def _write(root, release_fd, release, spec, active, transaction):
             raise ValueError("The durable publication intent conflicts with the supplied write arguments.")
         for path in intent["files"].keys() | _records(intent["archive"]).keys():
             _publication_path_parts(path)
+            if scope is not None:
+                authorize_release_file(scope, release, path)
         files = {}
         if _manifest_pin(active) == spec["expected_current_manifest_sha256"]:
             _, pins, files, _ = _review_packet(root, spec, release)
@@ -751,7 +765,11 @@ class PublicationResult(TypedDict):
     receipt_path: NotRequired[str]
 
 
-def register_publish_approved_set(mcp, root: Path):
+def register_publish_approved_set(mcp, root: Path, *, config=None):
+    from lifecycle_scope import (
+        authorize_release_file, authorize_review, open_lifecycle_root, project_scope,
+    )
+
     @mcp.tool()
     def publish_approved_set(
         release_root: str,
@@ -767,8 +785,11 @@ def register_publish_approved_set(mcp, root: Path):
         prior_derived_pins: list[PriorDerivedPin] | None = None,
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: str | None = None,
+        project_id: str | None = None,
     ) -> PublicationResult:
-        """Plan first publication or supersession under this tool's job root.
+        """Plan first publication or supersession under the endpoint's default root.
+
+        Supply project_id to use an operator-authorized project binding.
 
         Supply a sealed review manifest pin and actual owner approval for its digest,
         version and scope. Supersession also requires the active manifest pin.
@@ -783,18 +804,24 @@ def register_publish_approved_set(mcp, root: Path):
                 publication_kind, owner_approval, expected_current_manifest_sha256,
                 derived_files or [], prior_derived_pins or [],
             )
-            root_fd = os.open(root, _DIRECTORY)
-            try:
+            scope = project_scope(config, project_id, release_root)
+            if scope is not None:
+                authorize_review(scope, review_manifest_path, release_version)
+                for row in spec["derived_files"]:
+                    if "project_path" in row:
+                        raise ValueError("Use a sealed review_path for project publication derivatives.")
+                for row in spec["prior_derived_pins"]:
+                    authorize_release_file(scope, release, row["path"])
+                spec["project_id"] = project_id
+            with open_lifecycle_root(root, scope, execution) as root_fd:
                 with _checked_directory(root_fd, release) as release_fd:
                     with _release_lock(release_fd) if execution == "write" else nullcontext():
                         active = _optional(release_fd, [CURRENT_MANIFEST], MANIFEST_LIMIT)
                         if execution == "write":
                             _validate_sha256(expected_plan_sha256)
-                            return _write(root_fd, release_fd, release, spec, active, expected_plan_sha256)
-                        intent, _ = _plan(root_fd, release, spec, active)
+                            return _write(root_fd, release_fd, release, spec, active, expected_plan_sha256, scope)
+                        intent, _ = _plan(root_fd, release, spec, active, scope)
                         return _result(intent, plan_sha256(intent), "planned")
-            finally:
-                os.close(root_fd)
         except ValueError as exc:
             raise ActionableToolError(str(exc)) from exc
         except OSError as exc:

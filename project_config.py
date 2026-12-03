@@ -50,6 +50,7 @@ class ConfigFields(BaseModel):
     revision_roots: list[str]
     assets: dict[str, AssetMapping] | None = None
     allow_markdown: StrictBool = False
+    allow_project_lifecycle: StrictBool = False
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,7 @@ class ProjectConfig:
     revision_roots: tuple[str, ...]
     assets: dict[str, AssetMapping]
     allow_markdown: bool = False
+    allow_project_lifecycle: bool = False
 
 
 def _directory_identity(fd):
@@ -193,6 +195,7 @@ def load_project_config(config_path, edit_root):
             revision_roots=tuple(fields.revision_roots),
             assets=assets,
             allow_markdown=fields.allow_markdown,
+            allow_project_lifecycle=fields.allow_project_lifecycle,
         )
     except (OSError, UnicodeError) as exc:
         raise ValueError("Choose readable operator directories without aliases or symlinks.") from exc

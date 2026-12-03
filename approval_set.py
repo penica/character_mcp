@@ -350,6 +350,8 @@ def _build_packet(root_fd, spec, release):
         "expected_current_manifest_sha256": pin,
         "members": members,
     }
+    if "project_id" in spec:
+        manifest["project_id"] = spec["project_id"]
     if spec["overview"]:
         data, (width, height) = _render_overview(spec["overview"], member_files)
         files[OVERVIEW_NAME] = data
@@ -386,6 +388,7 @@ def _verify_completed(parent, selection_id, spec, digest):
             manifest = json.loads(data)
             if (
                 canonical_json(manifest) != data
+                or manifest.get("project_id") != spec.get("project_id")
                 or manifest["selection_id"] != selection_id
                 or manifest["schema_version"] != 1
                 or manifest["state"] != "pending_owner_review"
@@ -489,7 +492,9 @@ class ApprovalSetResult(TypedDict):
     write_arguments: dict[str, Any]
 
 
-def register_prepare_approval_set(mcp, root: Path):
+def register_prepare_approval_set(mcp, root: Path, *, config=None):
+    from lifecycle_scope import authorize_working, open_lifecycle_root, project_scope
+
     @mcp.tool()
     def prepare_approval_set(
         release_root: str,
@@ -501,8 +506,11 @@ def register_prepare_approval_set(mcp, root: Path):
         overview: list[OverviewPanel] | None = None,
         execution: Literal["plan", "write"] = "plan",
         expected_plan_sha256: str | None = None,
+        project_id: str | None = None,
     ) -> ApprovalSetResult:
-        """Plan or seal an owner-review selection under this tool's job root.
+        """Plan or seal an owner-review selection under the endpoint's default root.
+
+        Supply project_id to use an operator-authorized project binding.
 
         The optional labeled PNG overview is stored in the packet.
 
@@ -512,14 +520,17 @@ def register_prepare_approval_set(mcp, root: Path):
         try:
             if execution == "write":
                 _validate_sha256(expected_plan_sha256)
+            scope = project_scope(config, project_id, release_root)
             spec, release, working = _normalize(
                 release_root, candidates_path, release_version, expected_member_ids, selection,
                 expected_current_manifest_sha256, overview,
             )
+            if scope is not None:
+                authorize_working(scope, working)
+                spec["project_id"] = project_id
             selection_id = plan_sha256(spec)
             destination = ["_For_Approval", release_version]
-            root_fd = os.open(root, _DIRECTORY)
-            try:
+            with open_lifecycle_root(root, scope, execution) as root_fd:
                 with _checked_directory(root_fd, working) as work_fd:
                     with _operation_lock(work_fd) if execution == "write" else nullcontext():
                         manifest = None
@@ -546,8 +557,6 @@ def register_prepare_approval_set(mcp, root: Path):
                                     pass
                         else:
                             digest = expected_plan_sha256
-            finally:
-                os.close(root_fd)
             packet_path = "/".join([*working, *destination, selection_id])
             return {
                 "state": "completed" if execution == "write" else "planned",

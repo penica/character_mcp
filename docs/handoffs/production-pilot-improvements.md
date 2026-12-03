@@ -37,6 +37,26 @@ Compare the worker's observations using the archived receipts and saved values. 
 10. **P2 · Approval and publication integration. Start after production path discovery and export readback.** Verify the current job/project separation. Prefer authorized project-relative lifecycle calls on the exact exported bytes. If a staged route is required, specify byte-verified input and publication handoffs. Test a new candidate and carry-forward through review, explicit owner approval, manifest commit, archive readback, retries and recovery with separate disposable roots.
 11. **P2 · Complete guides and deployed verification. Update each guide as its implementation lands.** After integration, run the continuous lifecycle via a fresh MCP validation binding. Every affected tool needs public input/output schemas, root bases, ID origins, defaults and limits, exact handoffs, error/retry behavior, image content, approval requirements, and a working example. Coordinate `get_context` and `get_tool_guide` edits with #28 and reuse the canonical workflow. Include a smaller replacement silhouette with contaminated donor background and protected pixels. Keep production art trials separate.
 
+### Phase 4 approval and publication handoff
+
+The live loopback service reported build `db9f24e49bdab389ed5fd51c83629175b1a4bbdc` through read-only MCP initialization. Its project binding has disjoint job and project roots, one configured revision root, and one candidate directory under that release. Both lifecycle tools reported job-relative defaults. The active release manifest declares a derivative outside its release directory. The new project route rejects that layout before writing because supersession would retire a file outside the selected release. Daisy and the live service and configuration were inspected read-only.
+
+The operator enables `allow_project_lifecycle` in the project config and restricts endpoint access to authorized operators. Both lifecycle tools accept the exact bound `project_id` as an optional selector and preserve it in their write arguments. Project review uses the verified export path and byte pin directly. The sealed v1 review manifest records the selector and its selection ID binds it. Lifecycle writes share the export project lock and retain the existing review and release locks. Existing calls keep their endpoint root, including the validation service's project-relative default. The discovery contract remains `1.0`.
+
+| Acceptance | Developer harness | Isolated public MCP tools over TCP | Deployed MCP |
+| --- | --- | --- | --- |
+| T17 | PASS | PASS. Exact exported copy, native overview, carry-forward, digest-bound owner evidence, active and archived readback. | NOT RUN |
+| T18 | PASS | PASS. Stale plan and conflicting destination rejected, project lock contention, interruption after the manifest switch, identical retries after restart. | NOT RUN |
+| T20 | PASS | PASS. Job-relative calls and unchanged tool inventory. Compared 2 default and 15 configured schemas against the starting commit. The two optional selectors are the only schema additions. | NOT RUN |
+
+Use the [configured project example](../../skills/character-protected-edit/references/asset-lifecycle.md#review-and-publish-a-configured-project) for the MCP handoffs. To rerun the synthetic acceptance on the standard server with isolated TCP ports, run:
+
+```bash
+PYTHONPATH=tests .venv/bin/python -m unittest test_streamable_http.StreamableHTTPTest.test_project_lifecycle_t17_t18_t20 -v
+```
+
+The fixture creates separate job and project directories, exports a new candidate, carries forward one active member, and supplies synthetic owner evidence. It checks hashes independently, decodes the MCP review image, and injects a fixture-only I/O failure immediately after the active manifest replacement. The restarted server reconciles the original pinned write and verifies the archived bytes.
+
 ## Regression and delivery gates
 
 Start every row at **NOT RUN**. Report separate developer-harness and deployed-MCP verdicts for each using PASS, FAIL, BLOCKED or NOT RUN. An expected blocker observed in a negative test is a pass. Use independent expected pixel values and pins. Simulate interruption, competing writes and environmental faults in the harness.
@@ -65,3 +85,21 @@ Start every row at **NOT RUN**. Report separate developer-harness and deployed-M
 | T20 | Existing calls and compatible schemas remain usable. |
 
 Hand back the deployed build and contract versions, full inventory, changed files and schemas, tests and verdicts, a fresh fixture entry point, copyable MCP-only calls with exact response fields, rendered review evidence, and compatibility and remaining limitations. The independent coordinator must be able to inspect, prepare, preview, confirm, apply, verify, export, reopen, replay and continue to review through MCP alone.
+
+## Mask refinement handoff
+
+Phase 2 item 6 extends the existing `build_edit_mask` tool. Version 1 evidence remains a valid starting point and the legacy response remains available on existing calls. Version 2 evidence carries the complete resolved recipe and the pinned prior reference for a revision. The source pin must match at each revision. Outputs are full native size on disk. The PNGs are reopened and compared before the job directory becomes visible. The definition and difference overlay can be reopened by path and file SHA-256. The public guide specifies operation order, point and morphology limits, feather rounding, artifact fields, and MCP arguments. [Mask refinement contract and calls](../mcp-guides/build_edit_mask.md#revise-a-pinned-definition)
+
+| Test | Developer harness | Isolated MCP | Deployed MCP | Evidence |
+| --- | --- | --- | --- | --- |
+| T06 | PASS | PASS | NOT RUN | Pinned version 1 → 2 → 2. First revision adds six pixels and removes six. Read back the original and revised artifacts by hash, verify the difference overlay colors and dimensions, and reject a stale pin without writing a job. A subsequent revision replaces geometry and dilates up to a retained hard exclusion. |
+| T07 | PASS | PASS | NOT RUN | Check every native mask and opacity sample, including the exclusion, width override, explicit zero and nonzero opacity marks. Preview and apply white to the black fixture and verify that each saved RGB channel equals the expected single opacity weight. |
+| T20 | PASS | PASS | NOT RUN | Existing arguments, whole-valued coordinates, inline permission preview and version 1 definition work. The server advertises the same tool inventory. |
+
+Run the complete isolated fixture from the repository root with the following command. The harness provisions two disposable roots, starts `server.py` on a free loopback port, initializes a fresh Streamable HTTP session, lists tools, and exercises the build, revision, inspection and protected edit calls. For manual replay in a configured job, place a black 10×10 RGB PNG at `source.png` and use the two guide calls. The revision returns an inline native difference image and its durable `difference_path` and `difference_sha256`.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p test_streamable_http.py -k pinned_mask -v
+```
+
+The deployed column remains pending for a separate integration run. Coverage diagnostics, donor preparation, and the next artwork trial stay tracked separately under issue #33.

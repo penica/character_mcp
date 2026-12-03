@@ -203,4 +203,9 @@ def provision_fixture(staging: Path, final: Path, run_id: str):
         "project_root": str(final / "project"),
         "candidate_dirs": [f"{RELEASE}/Candidates", f"{FIRST}/Candidates", PROP_WORK],
         "qc_dirs": [QC], "revision_roots": [RELEASE, PROP],
+        "assets": {
+            "props/case.png": {
+                "project_path": prop["members"][0]["path"], "sha256": prop["members"][0]["sha256"],
+            },
+        },
     })
