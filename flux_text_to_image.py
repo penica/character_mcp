@@ -72,7 +72,7 @@ def describe_recipe():
         },
         "validation_evidence": {
             "selector_resolution": "observed during planning on ComfyUI 0.47.0 Intel Arc Pro B70",
-            "live_execution": "pending", "artistic_approval": "pending",
+            "live_execution": "passed on one local XPU fixture", "artistic_approval": "pending",
         },
     }
 

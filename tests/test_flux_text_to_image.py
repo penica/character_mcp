@@ -118,7 +118,7 @@ class FluxTextToImageTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(recipe["template_sha256"], TEMPLATE_SHA256)
                 self.assertEqual(recipe["runtime_state"], "unchecked")
                 self.assertEqual(set(recipe["node_classes"]), CLASSES)
-                self.assertEqual(recipe["validation_evidence"]["live_execution"], "pending")
+                self.assertEqual(recipe["validation_evidence"]["live_execution"], "passed on one local XPU fixture")
                 guide = await self.call(client, "get_tool_guide", {"tool_name": "comfy_generate"})
                 self.assertIn("flux2_klein_9b_v1", guide["markdown"])
                 for bad in (
