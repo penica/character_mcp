@@ -13,9 +13,13 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## Task Log
 
-- `[o]` Verify the opt-in SEP-2640 Skills over MCP prototype. [Issue #16](https://github.com/penica/character_mcp/issues/16) · [Prototype plan](https://github.com/penica/character_mcp/blob/feat/16-skills-over-mcp/docs/skills-over-mcp.md)
+- `[x]` Verify the opt-in SEP-2640 Skills over MCP prototype. [Issue #16](https://github.com/penica/character_mcp/issues/16) · [Prototype plan](docs/skills-over-mcp.md)
   - Reviewed the published plan and local prototype. The pinned compatible SDK install did not complete in the coder sandbox, and the isolated Claude Code profile had no authenticated session.
-  - Remaining work: review and publish the prototype against the current baseline, validate protocol negotiation, exact resource pins and isolation on an isolated compatible SDK, and verify Claude Code discovery. Production rollout remains separate.
+  - Ported the prototype from `feat/16-skills-coder` onto the discoverability baseline. The catalog includes the project job and asset lifecycle references. The protocol regression checks exact bytes and pins and compares all 15 fully configured tool schemas.
+  - Verified on SDK 2.3.0 with Ruff, Git whitespace checks, the catalog tests, and flag-off ASGI Streamable HTTP discovery with two default and 15 fully configured tools. The full suite recorded nine socket permission errors across eight tests and skipped the pinned-SDK protocol test.
+  - Finishing notes: Ran the full TCP suite on SDK 2.3.0 and in an isolated environment pinned to upstream commit `77001c96f9507be0f4d009b83210a384a5e08bda`. Each suite reported 148 passes and one dependency-specific skip. Authenticated Claude Code 2.1.335 listed `character-protected-edit` as an MCP skill on the current integration.
+  - Lesson learned: Verify runtime discovery in an interactive Claude Code session. SDK 2.3.0 supports the default server path, while this prototype depends on the isolated upstream revision.
+
 Fresh-client acceptance tracking: [Issue #25](https://github.com/penica/character_mcp/issues/25) · [PR #26](https://github.com/penica/character_mcp/pull/26).
 
 - `[x]` Implement client context discovery, guide transport and binding mismatch contract. [Plan](docs/handoffs/fresh-client-acceptance.md#contracts-and-discovery)

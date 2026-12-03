@@ -6,6 +6,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Opt-in `--serve-skills` prototype for the canonical Character MCP skill and its references via SEP-2640 with a compatible staging SDK.
+
 - Typed MCP result envelopes for project input staging and candidate preparation, plus client guides for starting an isolated validation run, reading its fixture manifest, and independently checking stored files and decoded PNG pixels.
 - Standalone Character MCP server with Streamable HTTP and standard request and lifecycle logging.
 - Loopback endpoint at `http://127.0.0.1:8765/mcp` with a configurable port.
