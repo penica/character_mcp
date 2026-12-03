@@ -16,7 +16,8 @@ from PIL import Image, ImageChops, ImageDraw
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
-from image_coordinates import NativeBox, NativeInteger, NativePair
+from artifact_io import publish_packet
+from image_coordinates import NativeBox, NativeInteger, NativePair, coordinate_schema
 from pixel_digest import PIXEL_DIGEST_VERSION, decoded_pixel_sha256
 from protected_edit import load_mask, load_png
 
@@ -25,6 +26,9 @@ PREVIEW_LIMIT = 512
 HEADER_HEIGHT = 24
 PANEL_GAP = 8
 MIN_LABEL_WIDTH = 52
+MAX_SHEET_EDGE = 4096
+MAX_SHEET_PIXELS = 8_000_000
+MAX_PACKET_BYTES = 128 * 1024 * 1024
 
 
 Box = tuple[int, int, int, int]
@@ -55,7 +59,7 @@ View = Literal[
 ImageOutput = (
     Literal["preview", "none", "comparison", "panels"]
     | View
-    | Annotated[str, Field(pattern=r"^native-[1-8]$")]
+    | Annotated[str, Field(pattern=r"^(?:native|detail|defect)-[1-8]$")]
 )
 Channel = Annotated[NativeInteger, Field(ge=0, le=255)]
 
@@ -71,7 +75,26 @@ class NativeCropRequest(PanelRequest):
 
 class BackgroundRequest(TypedDict):
     mask_path: str
-    rgba: tuple[Channel, Channel, Channel, Channel]
+    rgba: Annotated[
+        tuple[Channel, Channel, Channel, Channel],
+        coordinate_schema("integer", 4, "Four RGBA channels from 0 to 255."),
+    ]
+
+
+class DefectBox(TypedDict):
+    label: Label
+    box: CropBox
+
+
+class Presentation(TypedDict, total=False):
+    native_scale: bool
+    sheet_size: NativePair
+    overlay_opacity: Annotated[float, Field(ge=0, le=1)]
+    difference_gain: Annotated[NativeInteger, Field(ge=1, le=32)]
+    magnification: Annotated[NativeInteger, Field(ge=1, le=16)]
+    grid: bool
+    rulers: bool
+    defect_boxes: Annotated[list[DefectBox], Field(max_length=8)]
 
 
 class LabeledImage(ImageFile):
@@ -127,6 +150,10 @@ class CropComparison(Comparison):
     box: Box
 
 
+class DetailComparison(CropComparison):
+    label: str
+
+
 class OrderedComparison(DisplayArtifact):
     layout: Layout
     panels: list[PanelPlacement]
@@ -164,6 +191,8 @@ class ReviewArtifacts(TypedDict):
     panels: NotRequired[OrderedComparison]
     native_crops: NotRequired[list[NativeCrop]]
     views: NotRequired[dict[View, DisplayArtifact]]
+    defects: NotRequired[list[DetailComparison]]
+    details: NotRequired[list[DetailComparison]]
 
 
 class ReviewResult(TypedDict):
@@ -173,6 +202,9 @@ class ReviewResult(TypedDict):
     artifacts: ReviewArtifacts
     checks: NotRequired[ExactChecks]
     image_output: NotRequired[ImageOutput]
+    presentation: NotRequired[Presentation]
+    artifact_id: NotRequired[str]
+    evidence: NotRequired[ReviewFile]
 
 
 def metadata(path, digest, image):
@@ -227,29 +259,83 @@ def pixel_counts(base, changed, alpha, mask):
     return counts
 
 
-def save_pair(base, result, path, **png_options):
-    scale = min(1.0, PANEL_LIMIT / max(*base.size, *result.size))
-    panels = [
-        image.convert("RGBA").resize(
-            tuple(max(1, round(length * scale)) for length in image.size),
-            Image.Resampling.LANCZOS,
+def sheet_scale(images, columns, rows, label_width, presentation, *, magnification=None, rulers=False):
+    width, height = presentation.get("sheet_size", (MAX_SHEET_EDGE, MAX_SHEET_EDGE))
+    cell_width = (width - (columns - 1) * PANEL_GAP) // columns
+    cell_height = (height - (rows - 1) * PANEL_GAP) // rows - HEADER_HEIGHT - (10 if rulers else 0)
+    gutter = 36 if rulers else 0
+    if cell_width < max(label_width, gutter + 1) or cell_height <= 0:
+        raise ToolError("Increase sheet_size to fit labels and at least one pixel per panel.")
+    widest = max(image.width for image in images)
+    tallest = max(image.height for image in images)
+    if magnification is not None or presentation.get("native_scale"):
+        scale = magnification or 1
+        if widest * scale + gutter > cell_width or tallest * scale > cell_height:
+            raise ToolError("Increase sheet_size or use smaller crops or lower magnification to fit at the requested scale.")
+        return scale
+    return min(1.0, PANEL_LIMIT / max(widest, tallest), cell_width / widest, cell_height / tallest)
+
+
+def render_panel(image, scale, sampling):
+    panel = image.convert("RGBA")
+    size = tuple(max(1, round(length * scale)) for length in image.size)
+    return panel if panel.size == size else panel.resize(size, sampling)
+
+
+def new_sheet(size, presentation):
+    if presentation is not None and size[0] * size[1] > MAX_SHEET_PIXELS:
+        raise ToolError("Use a smaller sheet_size or smaller crops to stay within 8,000,000 sheet pixels.")
+    return Image.new("RGBA", size, (32, 32, 32, 255))
+
+
+def annotate_detail(sheet, x, y, panel, origin, scale, grid, rulers):
+    draw = ImageDraw.Draw(sheet)
+    if grid:
+        # Draw on pixel boundaries, leaving the interior of each enlarged sample visible.
+        for offset in range(scale, panel.width, scale):
+            draw.line((x + offset, y, x + offset, y + panel.height - 1), fill=(120, 120, 120, 255))
+        for offset in range(scale, panel.height, scale):
+            draw.line((x, y + offset, x + panel.width - 1, y + offset), fill=(120, 120, 120, 255))
+    if rulers:
+        stride = max(1, ceil(40 / scale))
+        for offset in range(0, panel.width, stride * scale):
+            label = str(origin[0] + offset // scale)
+            if offset == 0 or offset + draw.textlength(label) <= panel.width:
+                draw.text((x + offset, y - 12), label, fill="white")
+        for offset in range(0, panel.height, stride * scale):
+            draw.text((x - 34, y + offset), str(origin[1] + offset // scale), fill="white")
+
+
+def save_pair(base, result, path, presentation=None, *, detail_origin=None, **png_options):
+    detail = detail_origin is not None
+    rulers = detail and presentation.get("rulers", False)
+    gutter = 36 if rulers else 0
+    scale = (
+        min(1.0, PANEL_LIMIT / max(*base.size, *result.size)) if presentation is None else
+        sheet_scale(
+            (base, result), 2, 1, MIN_LABEL_WIDTH, presentation,
+            magnification=presentation.get("magnification", 4) if detail else None, rulers=rulers,
         )
-        for image in (base, result)
-    ]
-    result_x = max(MIN_LABEL_WIDTH, panels[0].width) + PANEL_GAP
-    sheet = Image.new(
-        "RGBA",
-        (
-            result_x + max(MIN_LABEL_WIDTH, panels[1].width),
-            HEADER_HEIGHT + max(panel.height for panel in panels),
-        ),
-        (32, 32, 32, 255),
+    )
+    sampling = Image.Resampling.NEAREST if detail else Image.Resampling.LANCZOS
+    panels = [render_panel(image, scale, sampling) for image in (base, result)]
+    result_x = max(MIN_LABEL_WIDTH, panels[0].width + gutter) + PANEL_GAP
+    sheet = new_sheet(
+        (result_x + max(MIN_LABEL_WIDTH, panels[1].width + gutter),
+         HEADER_HEIGHT + max(panel.height for panel in panels) + (10 if rulers else 0)),
+        presentation,
     )
     draw = ImageDraw.Draw(sheet)
     boxes = {}
     for label, x, panel in zip(("Base", "Result"), (0, result_x), panels):
-        draw.text((x, 4), label, fill="white")
+        draw.text((x, 0 if rulers else 4), label, fill="white")
+        x += gutter
         sheet.paste(panel, (x, HEADER_HEIGHT))
+        if detail:
+            annotate_detail(
+                sheet, x, HEADER_HEIGHT, panel, detail_origin, scale,
+                presentation.get("grid", False), rulers,
+            )
         boxes[label.lower()] = [x, HEADER_HEIGHT, x + panel.width, HEADER_HEIGHT + panel.height]
     return {**save_image(sheet, path, scale, **png_options), "panel_boxes": boxes}
 
@@ -260,25 +346,22 @@ def bounded_box(image, box):
         raise ToolError(f"Supply a nonempty native crop within its image ({image.width} × {image.height}).")
 
 
-def save_ordered_panels(panels, layout, path):
-    scale = min(1.0, PANEL_LIMIT / max(max(image.size) for _, image in panels))
-    rendered = [
-        image.convert("RGBA").resize(
-            tuple(max(1, round(length * scale)) for length in image.size), Image.Resampling.LANCZOS
-        )
-        for _, image in panels
-    ]
+def save_ordered_panels(panels, layout, path, presentation=None):
+    images = [image for _, image in panels]
     columns = len(panels) if layout == "side_by_side" else isqrt(len(panels) - 1) + 1
     rows = ceil(len(panels) / columns)
     draw = ImageDraw.Draw(Image.new("L", (1, 1)))
-    cell_width = max(max(panel.width for panel in rendered), *(
-        ceil(draw.textlength(request["label"])) + 4 for request, _ in panels
-    ))
+    label_width = max(ceil(draw.textlength(request["label"])) + 4 for request, _ in panels)
+    scale = (
+        min(1.0, PANEL_LIMIT / max(max(image.size) for image in images)) if presentation is None else
+        sheet_scale(images, columns, rows, label_width, presentation)
+    )
+    rendered = [render_panel(image, scale, Image.Resampling.LANCZOS) for image in images]
+    cell_width = max(max(panel.width for panel in rendered), label_width)
     cell_height = HEADER_HEIGHT + max(panel.height for panel in rendered)
-    sheet = Image.new(
-        "RGBA",
+    sheet = new_sheet(
         (columns * (cell_width + PANEL_GAP) - PANEL_GAP, rows * (cell_height + PANEL_GAP) - PANEL_GAP),
-        (32, 32, 32, 255),
+        presentation,
     )
     draw = ImageDraw.Draw(sheet)
     placements = []
@@ -342,18 +425,21 @@ def exact_checks(result, changed, alpha, permission, protections, exclusions, ba
     return checks, deviation
 
 
-def save_views(views, staged, base, result, permission, exclusions, deviation, rgb, alpha, changed):
+def save_views(views, staged, base, result, permission, exclusions, deviation, rgb, alpha, changed,
+               presentation):
+    opacity = presentation.get("overlay_opacity", 0.5)
+    gain = presentation.get("difference_gain", 8)
     artifacts = {}
     binary = [0] + [255] * 255
     for view in views:
         if view == "overlay":
             layer = result.convert("RGBA")
-            layer.putalpha(layer.getchannel("A").point([value // 2 + value % 2 for value in range(256)]))
+            layer.putalpha(layer.getchannel("A").point([int(value * opacity + 0.5) for value in range(256)]))
             diagnostic = Image.alpha_composite(base.convert("RGBA"), layer)
         elif view in {"difference", "amplified_difference"}:
             diagnostic = Image.merge("RGB", tuple(ImageChops.lighter(channel, alpha) for channel in rgb.split()))
             if view == "amplified_difference":
-                diagnostic = diagnostic.point([min(255, value * 8) for value in range(256)] * 3)
+                diagnostic = diagnostic.point([min(255, value * gain) for value in range(256)] * 3)
         elif view == "change":
             diagnostic = changed.point(binary)
         elif view == "permission":
@@ -376,6 +462,36 @@ def preview_image(path):
     return buffer.getvalue()
 
 
+def publish_review(root, staged, evidence):
+    artifacts = evidence["artifacts"]
+    images = [
+        artifacts["comparison"], *artifacts["crops"], *artifacts.get("native_crops", ()),
+        *artifacts.get("views", {}).values(), *artifacts.get("defects", ()), *artifacts.get("details", ()),
+    ]
+    if "panels" in artifacts:
+        images.append(artifacts["panels"])
+    image_paths = [staged / Path(image["path"]).name for image in images]
+    if sum(path.stat().st_size for path in image_paths) > MAX_PACKET_BYTES:
+        raise ToolError("Request fewer or smaller review artifacts to stay within the 128 MiB packet limit.")
+
+    # The report template includes source and artifact pins without the final path
+    # prefix, so the packet can be named before the final report is encoded.
+    artifact_id = sha256(json.dumps(evidence, indent=2).encode()).hexdigest()
+    prefix = f"artifact-packets/image-review/{artifact_id}"
+    evidence["artifact_id"] = artifact_id
+    artifacts["evidence_path"] = f"{prefix}/evidence.json"
+    files = {}
+    for image, path in zip(images, image_paths):
+        image["path"] = f"{prefix}/{path.name}"
+        files[path.name] = path.read_bytes()
+    report = json.dumps(evidence, indent=2)
+    files["evidence.json"] = (report + "\n").encode()
+    publish_packet(root, "image-review", artifact_id, files, verify_published=True)
+    evidence["evidence"] = {
+        "path": artifacts["evidence_path"], "sha256": sha256(files["evidence.json"]).hexdigest(),
+    }
+
+
 def register_review(mcp, root: Path):
     @mcp.tool()
     def review_images(
@@ -393,14 +509,35 @@ def register_review(mcp, root: Path):
         background: BackgroundRequest | None = None,
         expected_size: NativePair | None = None,
         require_unchanged_alpha: bool = False,
+        presentation: Presentation | None = None,
     ) -> Annotated[CallToolResult, ReviewResult]:
         """Review root-relative PNGs with same-scale panels and exact pixel counts.
 
         Crop boxes are half-open in native pixels. White mask_path pixels permit changes.
         White protected, exclusion and background mask pixels select checked regions.
-        image_output selects preview, none, comparison, panels, a view name or native-N.
+        image_output selects preview, none, comparison, panels, a view name or
+        native-N, defect-N or detail-N. Presentation enables replayable packets
+        and optional native-scale sheets and magnified boundary comparisons.
         """
         views = list(dict.fromkeys(views or ()))
+        settings = presentation or {}
+        defects = settings.get("defect_boxes", [])
+        detail_requests = list(defects)
+        show_details = "magnification" in settings or settings.get("grid") or settings.get("rulers")
+        if show_details:
+            detail_requests = [
+                *({"box": box, "label": f"Crop {index}"} for index, box in enumerate(crop_boxes or (), start=1)),
+                *defects,
+            ]
+        if presentation is not None:
+            if len(crop_boxes or ()) > 8 or len(detail_requests) > 8:
+                raise ToolError("Supply at most eight comparison crops and eight combined boundary details.")
+            if not all(1 <= edge <= MAX_SHEET_EDGE for edge in settings.get("sheet_size", (1, 1))):
+                raise ToolError("Supply sheet_size width and height from 1 to 4096.")
+            if settings.get("grid") and settings.get("magnification", 4) < 2:
+                raise ToolError("Use magnification of at least two with the pixel grid.")
+            if show_details and not detail_requests:
+                raise ToolError("Supply crop_boxes or defect_boxes for boundary details.")
         if expected_size is not None and min(expected_size) <= 0:
             raise ToolError("Supply positive width and height in expected_size.")
         if layout == "grid" and panels is None:
@@ -411,6 +548,8 @@ def register_review(mcp, root: Path):
         if panels:
             options.add("panels")
         options.update(f"native-{index}" for index in range(1, len(native_crops or ()) + 1))
+        options.update(f"defect-{index}" for index in range(1, len(defects) + 1))
+        options.update(f"detail-{index}" for index in range(1, len(detail_requests) + 1))
         if image_output not in options:
             raise ToolError("Select image_output from the requested review artifacts, preview or none.")
 
@@ -464,7 +603,7 @@ def register_review(mcp, root: Path):
 
         width = min(base.width, result.width)
         height = min(base.height, result.height)
-        for left, top, right, bottom in crop_boxes or ():
+        for left, top, right, bottom in [*(crop_boxes or ()), *(entry["box"] for entry in defects)]:
             if not (0 <= left < right <= width and 0 <= top < bottom <= height):
                 raise ToolError(f"Supply nonempty crop boxes within both images ({width} × {height}).")
         required = {"permission": mask, "exclusions": exclusions, "background_deviation": background_region}
@@ -484,22 +623,22 @@ def register_review(mcp, root: Path):
                 result, changed, alpha, mask, protections, exclusions, background_region,
                 expected_size, require_unchanged_alpha,
             )
-        job_name = f"character-mcp-review-{uuid4().hex}"
+        job_name = "review" if presentation is not None else f"character-mcp-review-{uuid4().hex}"
         try:
             with TemporaryDirectory(prefix=".character-mcp-", dir=root) as temporary:
                 staged = Path(temporary) / job_name
                 staged.mkdir(mode=0o700)
                 comparison_path = staged / "comparison.png"
                 artifacts = {
-                    "comparison": save_pair(base, result, comparison_path),
+                    "comparison": save_pair(base, result, comparison_path, presentation),
                     "crops": [],
                     "evidence_path": f"{job_name}/evidence.json",
                 }
                 for index, box in enumerate(crop_boxes or (), start=1):
-                    crop = save_pair(base.crop(box), result.crop(box), staged / f"crop-{index}.png")
+                    crop = save_pair(base.crop(box), result.crop(box), staged / f"crop-{index}.png", presentation)
                     artifacts["crops"].append({**crop, "box": list(box)})
                 if panels:
-                    artifacts["panels"] = save_ordered_panels(panel_images, layout, staged / "panels.png")
+                    artifacts["panels"] = save_ordered_panels(panel_images, layout, staged / "panels.png", presentation)
                 if native_crops:
                     artifacts["native_crops"] = []
                     for index, (entry, image) in enumerate(crop_images, start=1):
@@ -507,9 +646,21 @@ def register_review(mcp, root: Path):
                         artifacts["native_crops"].append({
                             **crop, "label": entry["label"], "source_path": entry["path"], "box": list(entry["box"]),
                         })
+                for key, name, requests in (
+                    ("defects", "defect", defects), ("details", "detail", detail_requests),
+                ):
+                    if requests:
+                        artifacts[key] = []
+                    for index, entry in enumerate(requests, start=1):
+                        box = entry["box"]
+                        crop = save_pair(
+                            base.crop(box), result.crop(box), staged / f"{name}-{index}.png", presentation,
+                            detail_origin=box[:2] if key == "details" else None,
+                        )
+                        artifacts[key].append({**crop, "label": entry["label"], "box": list(box)})
                 if views:
                     artifacts["views"] = save_views(
-                        views, staged, base, result, mask, exclusions, deviation, rgb, alpha, changed,
+                        views, staged, base, result, mask, exclusions, deviation, rgb, alpha, changed, settings,
                     )
                 evidence = {"status": "complete", "inputs": inputs, "verification": verification, "artifacts": artifacts}
                 if checks is not None:
@@ -524,9 +675,16 @@ def register_review(mcp, root: Path):
                     if selected.stat().st_size > 8 * 1024 * 1024:
                         raise ToolError("Select a smaller native crop, preview or none for PNGs over 8 MiB.")
                     content.append(MCPImage(data=selected.read_bytes(), format="png").to_image_content())
-                report = json.dumps(evidence, indent=2)
-                (staged / "evidence.json").write_text(report + "\n", encoding="utf-8")
-                staged.rename(root / job_name)
+                if presentation is None:
+                    report = json.dumps(evidence, indent=2)
+                    (staged / "evidence.json").write_text(report + "\n", encoding="utf-8")
+                    staged.rename(root / job_name)
+                else:
+                    evidence["presentation"] = presentation
+                    publish_review(root, staged, evidence)
+                    report = json.dumps(evidence, indent=2)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
         except OSError as exc:
             raise ToolError("Check free space and write access to the configured review root.") from exc
 

@@ -19,6 +19,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Review ordered panels at native scale and inspect verified defect boxes with bounded magnified detail. Opt-in review packets provide portable PNG and report pins for export.
+
 - Measure independent feature coverage in protected previews using pinned native geometry, exact proposed samples, advisory color matches, and bounded evidence crops.
 
 - Select native feature masks inside a pinned ROI with hard exclusions, ordered refinements, and optional matte and overlay evidence.

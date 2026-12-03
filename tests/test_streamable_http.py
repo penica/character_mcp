@@ -503,6 +503,151 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(before, set(root.iterdir()))
             self.assertEqual({path: path.read_bytes() for path in originals}, originals)
 
+    async def test_review_presentation_and_pinned_export(self):
+        with TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            job = workspace / "job"
+            project = workspace / "project"
+            job.mkdir()
+            project.mkdir()
+            config = workspace / "config.json"
+            config.write_text(json.dumps({
+                "project_id": "test", "job_id": "review", "project_root": str(project),
+                "candidate_dirs": [], "qc_dirs": ["QC"], "revision_roots": [],
+            }))
+            original = Image.new("RGBA", (16, 8), (20, 40, 60, 255))
+            current = original.copy()
+            current.putpixel((3, 2), (24, 40, 60, 255))
+            for name, image in (
+                ("original", original), ("reference", original.crop((0, 0, 8, 4))),
+                ("previous", original), ("current", current),
+            ):
+                image.save(job / f"{name}.png")
+
+            async with self.session("--edit-root", str(job), "--project-config", str(config)) as session:
+                tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                self.assertEqual(set(tools), ROOT_TOOLS | BOUND_TOOLS)
+                tool = tools["review_images"]
+                definitions = tool.input_schema["$defs"]
+                for geometry, length in (
+                    (definitions["Presentation"]["properties"]["sheet_size"], 2),
+                    (definitions["DefectBox"]["properties"]["box"], 4),
+                ):
+                    self.assertEqual(geometry["items"], {"type": "integer"})
+                    self.assertEqual((geometry["minItems"], geometry["maxItems"]), (length, length))
+
+                arguments = {
+                    "base_path": "original.png", "result_path": "current.png",
+                    "panels": [{"label": label.title(), "path": f"{label}.png"} for label in
+                               ("original", "reference", "previous", "current")],
+                    "views": ["overlay", "amplified_difference"], "image_output": "detail-1",
+                    "presentation": {
+                        "native_scale": True, "sheet_size": [320.0, 80], "magnification": 4,
+                        "overlay_opacity": 0.25, "difference_gain": 3,
+                        "defect_boxes": [{"label": "Verified boundary", "box": [2, 1, 5, 4]}],
+                    },
+                }
+                Draft202012Validator(tool.input_schema).validate(arguments)
+
+                async def review(request):
+                    reply = await session.call_tool(tool.name, request)
+                    self.assertFalse(reply.is_error, reply)
+                    Draft202012Validator(tool.output_schema).validate(reply.structured_content)
+                    return reply
+
+                reply = await review(arguments)
+                report = reply.structured_content
+                self.assertEqual(json.loads(reply.content[0].text), report)
+                self.assertEqual(report["verification"]["changed_pixels"], 1)
+                artifacts = report["artifacts"]
+                self.assertEqual([x["label"] for x in artifacts["panels"]["panels"]],
+                                 ["Original", "Reference", "Previous", "Current"])
+                self.assertEqual([x["box"][2] - x["box"][0] for x in artifacts["panels"]["panels"]],
+                                 [16, 8, 16, 16])
+                self.assertEqual(artifacts["panels"]["scale"], 1)
+                self.assertEqual(artifacts["comparison"]["scale"], 1)
+                defect, detail = artifacts["defects"][0], artifacts["details"][0]
+                self.assertEqual((defect["scale"], detail["scale"]), (1, 4))
+                self.assertEqual(defect["box"], [2, 1, 5, 4])
+                self.assertEqual(detail["box"], defect["box"])
+                for artifact in (artifacts["comparison"], artifacts["panels"], defect, detail,
+                                 *artifacts["views"].values()):
+                    raw_artifact = (job / artifact["path"]).read_bytes()
+                    self.assertEqual(sha256(raw_artifact).hexdigest(), artifact["sha256"])
+                    with Image.open(BytesIO(raw_artifact)) as image:
+                        self.assertEqual(list(image.size), artifact["size"])
+                        self.assertEqual(image.mode, artifact["mode"])
+                        digest_bytes = (
+                            b"character-mcp-pixels-v1\0" + image.mode.encode("ascii") + b"\0"
+                            + pack(">II", *image.size) + image.tobytes()
+                        )
+                        self.assertEqual(sha256(digest_bytes).hexdigest(), artifact["pixel_sha256"])
+                encoded = (job / detail["path"]).read_bytes()
+                self.assertEqual(b64decode(reply.content[1].data), encoded)
+                with Image.open(BytesIO(encoded)) as image:
+                    self.assertEqual(image.crop(detail["panel_boxes"]["result"]).tobytes(),
+                                     current.crop(detail["box"]).resize((12, 12), Image.Resampling.NEAREST).tobytes())
+                for view, expected in (("overlay", (21, 40, 60, 255)), ("amplified_difference", (12, 0, 0))):
+                    with Image.open(job / artifacts["views"][view]["path"]) as image:
+                        self.assertEqual(image.getpixel((3, 2)), expected)
+                evidence = report["evidence"]
+                raw = (job / evidence["path"]).read_bytes()
+                self.assertEqual(sha256(raw).hexdigest(), evidence["sha256"])
+                manifest = dict(report)
+                del manifest["evidence"]
+                self.assertEqual(json.loads(raw), manifest)
+                self.assertEqual((await review(arguments)).structured_content, report)
+
+                decorated = (await review({
+                    **arguments, "presentation": {**arguments["presentation"], "grid": True, "rulers": True},
+                })).structured_content
+                self.assertEqual(decorated["verification"], report["verification"])
+                self.assertNotEqual(decorated["artifact_id"], report["artifact_id"])
+                decorated_detail = decorated["artifacts"]["details"][0]
+                x, y, _, _ = decorated_detail["panel_boxes"]["result"]
+                with Image.open(job / decorated_detail["path"]) as image:
+                    self.assertEqual(image.getpixel((x + 4, y + 3)), (120, 120, 120, 255))
+                    self.assertEqual(image.getpixel((x + 5, y + 5)), (24, 40, 60, 255))
+                    self.assertGreater(image.crop((x, 12, x + 12, 24)).getextrema()[0][1], 120)
+
+                compact = (await review({
+                    "base_path": "original.png", "result_path": "current.png",
+                    "presentation": {"sheet_size": [120, 28]}, "image_output": "comparison",
+                })).structured_content
+                comparison = compact["artifacts"]["comparison"]
+                self.assertEqual(comparison["scale"], 0.5)
+                self.assertEqual(comparison["size"], [112, 28])
+                self.assertEqual(compact["verification"], report["verification"])
+
+                packets = job / "artifact-packets" / "image-review"
+                before = set(packets.iterdir())
+                for override in (
+                    {"sheet_size": [4097, 80]}, {"sheet_size": [160, 30]}, {"sheet_size": [320.5, 80]},
+                    {"magnification": 17}, {"overlay_opacity": -0.5}, {"difference_gain": 0},
+                    {"defect_boxes": [{"label": "Invalid", "box": [1, 2, 17, 4]}]},
+                    {"defect_boxes": [{"label": "Invalid", "box": [1, 2, 3]}]},
+                ):
+                    rejected = await session.call_tool(tool.name, {
+                        **arguments, "presentation": {**arguments["presentation"], **override},
+                    })
+                    self.assertTrue(rejected.is_error, rejected)
+                self.assertEqual(set(packets.iterdir()), before)
+
+                outputs = [
+                    {"job_path": pin["path"], "expected_sha256": pin["sha256"],
+                     "destination": f"QC/{Path(pin['path']).name}", "role": role}
+                    for pin, role in ((evidence, "review-report"), (detail, "boundary"))
+                ]
+                plan = await session.call_tool("export_job_results", {
+                    "project_id": "test", "job_id": "review", "outputs": outputs, "preview_role": "boundary",
+                })
+                self.assertFalse(plan.is_error, plan)
+                write = await session.call_tool("export_job_results", plan.structured_content["write_arguments"])
+                self.assertFalse(write.is_error, write)
+                self.assertEqual(write.structured_content["status"], "complete")
+                self.assertEqual((project / "QC" / "evidence.json").read_bytes(), raw)
+                self.assertEqual((project / "QC" / "detail-1.png").read_bytes(), encoded)
+
     async def test_prepare_donor_restoration_t09_to_t12(self):
         with TemporaryDirectory() as directory:
             root = Path(directory) / "job"
