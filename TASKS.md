@@ -11,6 +11,12 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[x]` | Work is complete. Keep progress bullets and append finishing notes with the result, verification, and lessons learned. |
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
+## Independent regional master development
+
+- `[o]` P0 · Enable an independent Daisy hips, pelvis and glutes workstream. [Issue #115](https://github.com/penica/character_mcp/issues/115)
+  - Prove exact source authority and separate workspace grants. Test an eight-member first manifest-backed release with legacy retention, derived overview, governance and independent validation. Keep existing Master Body and Face content and bindings intact.
+  - Production grants currently cover only Master Body. The regional directory lacks its own manifest and AGENTS file. [Implementation and acceptance plan](docs/handoffs/regional-master-plan.md)
+
 ## Local housekeeping
 
 - `[x]` Add opt-in post-merge housekeeping. [Issue #112](https://github.com/penica/character_mcp/issues/112)
