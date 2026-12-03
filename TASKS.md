@@ -279,6 +279,18 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - The private HTTPS candidate at `d96da8e` stopped at the exact owner review after 75 calls (8 probes), 37 verification calls and zero manual coordinate, path or hash copies. A separate fresh session reopened all five pinned images. No fault injection was used on that HTTPS run. The concurrent preview probe drains both requests before polling a pending response with a bounded delay, and checks all three identity pins. Owner-approved apply and downstream checks remain open under #53.
   - The [r03 runbook and measurement matrix](docs/mcp-guides/r03_validation.md) cover the sealed review stop and exact HTTPS continuation of an existing run. The coordinator owns real authorization and apply. HTTPS reports explicitly track the developer-only fault and offline checks. Actual owner-authorized HTTPS acceptance remains open.
 
+## Project lifecycle and documentation
+
+[Issue #72](https://github.com/penica/character_mcp/issues/72) · [Capability assessment, implementation gates and fixture acceptance](docs/handoffs/project-lifecycle-and-documentation.md).
+
+- `[o]` P0 Immutable project review and owner decision. See gate 1.
+  - Read-only production discovery confirmed project lifecycle, external derivatives and Markdown restrictions. The existing approval packet and publication transaction are the starting point. Implement and verify the persistent owner decision in a disposable project.
+- `[]` P0 Publication, supersession and native external derivatives. See gate 2.
+- `[]` P0 Controlled Markdown and release registry updates. See gate 3.
+- `[]` P0 Repository and release validation through MCP. See gate 4.
+- `[]` P1 Deterministic visual review and multi-member export provenance. See gate 5.
+- `[]` P1 Fresh-client discovery, lifecycle acceptance and implementation report. See gate 6.
+
 ## Task Log
 
 - `[x]` Bind publication approval to exact destinations and support project filename policy. [Issue #43](https://github.com/penica/character_mcp/issues/43)
