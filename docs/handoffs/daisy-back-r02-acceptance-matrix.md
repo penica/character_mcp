@@ -4,17 +4,17 @@ Track the acceptance sequence from [issue #45](https://github.com/penica/charact
 
 | Step | Evidence to record | Developer harness | Deployed HTTPS |
 |---|---|---|---|
-| 1. Discover | Context build, project/job IDs, policy values, guide and actual schema fingerprint | PASS for r02 bootstrap/run discovery and packaged guide plus production-style fingerprint | NOT RUN |
-| 2. Inspect | Input byte pins, dimensions, and raw sRGB/ICC/gAMA/cHRM declarations | PASS for r02 color compatibility checks and disposable PNG metadata | NOT RUN |
-| 3. Normalize | Explicit interpretation, normalized PNG pin, alpha and sample checks | PASS for r02 relabel and donor handoff plus isolated ICC conversion | NOT RUN |
-| 4. Author permission | Native permission mask and immutable definition | PASS for r02 initial permission | NOT RUN |
-| 5. Derive selections | Independent ROI, outgoing and incoming counts, masks and matte pins | PASS for r02 native selections and expected counts | NOT RUN |
-| 6. Detect omission | Verified out-of-permission feature and separate heuristic diagnostics | PASS for three independently measured clipped pixels, pinned native crops and advisory report | NOT RUN |
-| 7. Refine | Updated definition, inward transition and unchanged hard exclusions | PASS for r02 pinned permission refinement and matte | NOT RUN |
-| 8. Restore exterior | Donor preparation receipt, restoration mask and exact background samples | PASS for three restored exterior samples and the r02 oracle | NOT RUN |
-| 9. Preview exact composite | Review ID, review receipt, exact decoded-pixel digest and strict conditions | PASS for six clear independent findings, sealed coverage receipt, strict conditions and full-canvas oracle | NOT RUN |
-| 10. View comparisons | Native comparison image blocks, crop offsets and saved pins | PASS in a disposable combined-build harness using gate 9 `ed4ee02` | NOT RUN |
-| 11. Approve disposable preview | Owner confirmation referencing the actual sealed preview and scope | NOT RUN for the independent review | NOT RUN |
+| 1. Discover | Context build, project/job IDs, policy values, guide and actual schema fingerprint | PASS for r02 bootstrap/run discovery and packaged guide plus production-style fingerprint | PASS. Secure bootstrap, fresh run, exact build, 23 tools and runbook readback. |
+| 2. Inspect | Input byte pins, dimensions, and raw sRGB/ICC/gAMA/cHRM declarations | PASS for r02 color compatibility checks and disposable PNG metadata | PASS. Pinned RGB/RGBA inputs and mismatched sRGB/gAMA declarations reopened. |
+| 3. Normalize | Explicit interpretation, normalized PNG pin, alpha and sample checks | PASS for r02 relabel and donor handoff plus isolated ICC conversion | PASS. Structured mismatch and verified sample-preserving sRGB relabel. |
+| 4. Author permission | Native permission mask and immutable definition | PASS for r02 initial permission | PASS. Initial permission trace and definition created over MCP. |
+| 5. Derive selections | Independent ROI, outgoing and incoming counts, masks and matte pins | PASS for r02 native selections and expected counts | PASS. Independent outgoing and incoming counts matched the fixture. |
+| 6. Detect omission | Verified out-of-permission feature and separate heuristic diagnostics | PASS for three independently measured clipped pixels, pinned native crops and advisory report | PASS. Three clipped strand pixels and native diagnostic artifacts reopened by hash. |
+| 7. Refine | Updated definition, inward transition and unchanged hard exclusions | PASS for r02 pinned permission refinement and matte | PASS. Refined mask used the exact prior definition pin and cleared the clipping. |
+| 8. Restore exterior | Donor preparation receipt, restoration mask and exact background samples | PASS for three restored exterior samples and the r02 oracle | PASS. Three restored pixels and full-canvas oracle match. |
+| 9. Preview exact composite | Review ID, review receipt, exact decoded-pixel digest and strict conditions | PASS for six clear independent findings, sealed coverage receipt, strict conditions and full-canvas oracle | PASS. Sealed review reopened with 66 changed RGB pixels and no protected or alpha changes. |
+| 10. View comparisons | Native comparison image blocks, crop offsets and saved pins | PASS in a disposable combined-build harness using gate 9 `ed4ee02` | PASS. Magnified detail and four pinned review PNGs returned as image blocks. |
+| 11. Approve disposable preview | Owner confirmation referencing the actual sealed preview and scope | NOT RUN for the independent review | BLOCKED. Awaiting owner decision on the exact sealed review. |
 | 12. Apply | Apply receipt and independently reopened candidate pin | PASS for isolated receipt fixtures | NOT RUN |
 | 13. Retry apply | Same transaction identity, candidate and receipt after reconnect | PASS for lost-response and interruption harness | NOT RUN |
 | 14. Verify pixels | Known changes, no off-permission or exclusion changes, and unchanged alpha | PASS for r02 proposed pixels, protected samples and unchanged alpha. Applied candidate pending | NOT RUN |
@@ -23,7 +23,7 @@ Track the acceptance sequence from [issue #45](https://github.com/penica/charact
 | 17. Export QC bundle | Read-only plan and verified write, evidence index, grouped artifact pins | PASS for isolated provenance bundles, stale pins, preflight conflicts and interrupted export recovery | NOT RUN |
 | 18. Reopen exports | Candidate and key QC pins match under the project root | NOT RUN | NOT RUN |
 | 19. Resume fresh client | Reconnect using run endpoint and verify record and candidate paths | NOT RUN | NOT RUN |
-| 20. Verify untouched assets | Starting and final active manifests, release members and unrelated file pins match | PASS for r02 baseline pins through preview. Final post-export readback pending | NOT RUN |
+| 20. Verify untouched assets | Starting and final active manifests, release members and unrelated file pins match | PASS for r02 baseline pins through preview. Final post-export readback pending | PASS before apply. Final post-export comparison NOT RUN. |
 
 The original production endpoint returned build `e0a5394cdc6856e6f0bcf45c57465eb2d633c779`, contract `1.0`, environment `production` and 19 tools during the read-only hostname check. The previous validation bootstrap returned build `d4e37e712079a9da50f6cc5536ccc52f128aac59` and two bootstrap tools. These observations establish the baseline for preserving both services when adding the r02 fixture.
 
@@ -41,3 +41,9 @@ geometry, 6× panel dimensions, exact inline image bytes, and pinned PNG and
 report readback. The numbered output selector is validated at runtime against
 the requested artifacts. The Codex model-facing rendering of that selector
 has not been verified. Both checks stopped before the owner decision.
+
+## Deployed pre-approval checkpoint
+
+Disposable build `3a6a2ededa6a016dca1d6c4ea57705f6c7694639` is live on a separate private HTTPS route. Its source tree matched the integration checkout. The previous validation bootstrap and an existing persisted run still reopen, and production remains on `e0a5394` with 19 tools.
+
+The sealed preview independently matched digest `daa1d7a93225d9af6b47c826ba346ecfe4217da92320077ebc306647844dd238`. The two integrated technical suites each ran 209 tests with one SDK-specific skip. The subsequent combined fixture entry-point test also passed all four cases. The owner was given the protected run endpoint and exact review receipt separately. Keep the run stopped before apply until that decision is recorded.
