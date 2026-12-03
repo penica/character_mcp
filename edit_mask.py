@@ -12,27 +12,36 @@ from mcp.server.mcpserver import Image as MCPImage
 from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import NotRequired, TypeAliasType, TypedDict
 
 from artifact_io import read_pinned
 from edit_mask_geometry import MAX_COMPACT_WORK, apply_gradient, charge_work, render_curve
-from image_coordinates import NativePair
+from image_coordinates import NativePair, coordinate_schema
 from protected_edit import ActionableToolError, ExpectedJobError, load_png
 
 MAX_VERTICES = 4096
 PREVIEW_LIMIT = 768
-Point = Annotated[NativePair, Field(description="Native pixel center [x, y], exactly two integers.")]
+Point = TypeAliasType(
+    "Point",
+    Annotated[NativePair, coordinate_schema("integer", 2, "Native pixel center [x, y], exactly two integers.")],
+)
+PolygonPoints = TypeAliasType(
+    "PolygonPoints", Annotated[list[Point], Field(min_length=3, max_length=MAX_VERTICES)],
+)
+StrokePoints = TypeAliasType(
+    "StrokePoints", Annotated[list[Point], Field(min_length=2, max_length=MAX_VERTICES)],
+)
 Opacity = Annotated[StrictInt, Field(ge=0, le=255, description="Use a JSON integer token, such as 128.")]
 
 
 class Polygon(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    polygon: Annotated[list[Point], Field(min_length=3, max_length=MAX_VERTICES)]
+    polygon: PolygonPoints
 
 
 class Stroke(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    stroke: Annotated[list[Point], Field(min_length=2, max_length=MAX_VERTICES)]
+    stroke: StrokePoints
     width_px: Annotated[StrictInt, Field(gt=0, description="Use a positive JSON integer token, such as 1.")]
 
 
@@ -44,7 +53,7 @@ class OpacityStroke(Stroke):
     opacity: Opacity
 
 
-Geometry = Annotated[list[Polygon | Stroke], Field(max_length=MAX_VERTICES)]
+Geometry = TypeAliasType("Geometry", Annotated[list[Polygon | Stroke], Field(max_length=MAX_VERTICES)])
 OpacityMarks = Annotated[list[OpacityPolygon | OpacityStroke], Field(max_length=MAX_VERTICES)]
 FeatherWidth = Annotated[StrictInt, Field(ge=0, le=32)]
 
@@ -136,10 +145,13 @@ class DirectionalGradient(BaseModel):
         return self
 
 
+CompactShape = TypeAliasType("CompactShape", Polygon | Stroke | CurvedStroke | ImportedMask)
+
+
 class CompactFeatureStyle(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["editable", "exclusion"]
-    shape: Polygon | Stroke | CurvedStroke | ImportedMask
+    shape: CompactShape
     feather_px: FeatherWidth = 0
     gradient: DirectionalGradient | None = None
 

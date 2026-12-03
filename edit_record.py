@@ -9,11 +9,12 @@ from typing import Annotated, Literal
 from pydantic import (
     BaseModel, ConfigDict, Field, StrictInt, StringConstraints, field_validator, model_serializer, model_validator,
 )
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import NotRequired, TypeAliasType, TypedDict
 
 from approval_set import _path_parts
 from artifact_io import canonical_json, plan_sha256
 from file_inspection import MAX_TEXT_BYTES
+from image_coordinates import coordinate_schema
 from project_config import ProjectConfig
 from project_stage import MAX_PIXELS, _image_metadata
 from receipt_evidence import JobReceiptPin, read_pin, receipt_edges
@@ -62,9 +63,18 @@ class Authority(RecordModel):
     status: Text
 
 
+PlacementCrop = TypeAliasType(
+    "PlacementCrop",
+    Annotated[
+        tuple[StrictInt, StrictInt, StrictInt, StrictInt],
+        coordinate_schema("integer", 4, "Native half-open [left, top, right, bottom]. Use JSON integer tokens."),
+    ],
+)
+
+
 class Placement(RecordModel):
     source: FileRef
-    crop: tuple[StrictInt, StrictInt, StrictInt, StrictInt] | None = None
+    crop: PlacementCrop | None = None
     transform: FileRef | None = None
 
     @field_validator("crop")

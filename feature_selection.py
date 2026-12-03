@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from mcp.types import CallToolResult, ToolAnnotations
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import NotRequired, TypeAliasType, TypedDict
 
 from artifact_io import canonical_json, publish_packet
 from edit_mask import Geometry, Morphology, Point, Refinement, erode, feather_opacity, paint_marks
@@ -23,7 +23,7 @@ MAX_STEPS = 16
 MAX_SEEDS = 64
 MAX_GEOMETRY_POINTS = 4096
 Sample = Annotated[NativeInteger, Field(ge=0, le=255)]
-Color = Annotated[tuple[Sample, ...], Field(min_length=3, max_length=4)]
+Color = TypeAliasType("Color", Annotated[tuple[Sample, ...], Field(min_length=3, max_length=4)])
 Area = Annotated[NativeInteger, Field(ge=1, le=MAX_PIXELS)]
 Feather = Annotated[NativeInteger, Field(ge=0, le=16)]
 
@@ -75,10 +75,13 @@ class AlphaRange(SelectionInput):
     maximum: Sample = 255
 
 
-Predicate = Annotated[
-    EntireROI | ExactColor | ColorRange | ColorDistance | AlignedDifference | AlphaRange,
-    Field(discriminator="kind"),
-]
+Predicate = TypeAliasType(
+    "Predicate",
+    Annotated[
+        EntireROI | ExactColor | ColorRange | ColorDistance | AlignedDifference | AlphaRange,
+        Field(discriminator="kind"),
+    ],
+)
 
 
 class Compose(SelectionInput):
