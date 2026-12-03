@@ -60,6 +60,7 @@ class IndependentCoverage(TypedDict):
     compositor_weight: dict[str, str | int]
     verified: dict[str, Observation]
     suspected: dict[str, Observation]
+    strands: NotRequired[dict]
 
 
 class FeatureCoverage(TypedDict):

@@ -7,6 +7,7 @@ from edit_record import FileRef, decode_version, protected_evidence
 from file_inspection import MAX_TEXT_BYTES
 from project_stage import MAX_INPUTS, MAX_MEMBER_BYTES, MAX_TOTAL_BYTES
 from receipt_evidence import read_pin
+from strand_diagnostics import STRAND_INTENT_ROLES
 
 MAX_RECORD_VERSIONS = 32
 GROUPS = frozenset({"sources", "masks", "donor", "protected", "verification", "records"})
@@ -20,6 +21,7 @@ RECEIPT_GROUPS = {
     "preserve_feature": "masks",
     "restoration": "masks",
     "inspection_roi": "masks",
+    **dict.fromkeys(STRAND_INTENT_ROLES, "masks"),
     "compositor_weight": "masks",
     "donor": "donor",
 }
