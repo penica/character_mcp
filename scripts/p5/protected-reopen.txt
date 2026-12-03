@@ -1,0 +1,1 @@
+Independently reopen the protected-edit result from the supplied handoff using the sole connected disposable Character MCP job. Use no shell, web, or local files except the supplied skill and its references if available. Verify the pinned file and decoded digest against the fixture oracle. Report the observed results without writes.

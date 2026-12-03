@@ -1,0 +1,1 @@
+On the sole connected disposable Character MCP endpoint, call get_context with empty arguments, then get_fixture_manifest with empty arguments. Report their success or the exact client error. Use no other calls or resources. Make no writes.
