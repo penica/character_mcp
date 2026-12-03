@@ -32,34 +32,38 @@ class SkillFile:
         return f"skill://{SKILL_NAME}/{self.path}"
 
 
-def load_catalog(repo_root: Path) -> tuple[str, tuple[SkillFile, ...]]:
-    """Read only the pinned paths, rejecting symlinks at every catalog level."""
+def read_packaged_file(root: Path, relative: str) -> bytes:
+    """Read an internally selected relative file without following symlinks."""
+    *directories, name = relative.split("/")
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    files = []
     with ExitStack() as stack:
-        directory = os.open(repo_root, directory_flags)
+        directory = os.open(root, directory_flags)
         stack.callback(os.close, directory)
-        for part in ("skills", SKILL_NAME):
+        for part in directories:
             directory = os.open(part, directory_flags, dir_fd=directory)
             stack.callback(os.close, directory)
-        references = os.open("references", directory_flags, dir_fd=directory)
-        stack.callback(os.close, references)
-        for relative in SKILL_FILES:
-            parent, _, name = relative.rpartition("/")
-            fd = os.open(
-                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                dir_fd=references if parent else directory,
-            )
-            with ExitStack() as file_stack:
-                file_stack.callback(os.close, fd)
-                if not S_ISREG(os.fstat(fd).st_mode):
-                    raise ValueError(f"{relative} must be a regular file")
-                with os.fdopen(fd, "rb", closefd=False) as stream:
-                    data = stream.read(MAX_FILE_BYTES + 1)
-            if not 0 < len(data) <= MAX_FILE_BYTES:
-                raise ValueError(f"{relative} must contain 1–{MAX_FILE_BYTES} bytes")
-            data.decode("utf-8")
-            files.append(SkillFile(relative, data))
+        fd = os.open(
+            name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory,
+        )
+        stack.callback(os.close, fd)
+        if not S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"{relative} must be a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            data = stream.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise ValueError(f"{relative} must contain at most {MAX_FILE_BYTES} bytes")
+    return data
+
+
+def load_catalog(repo_root: Path) -> tuple[str, tuple[SkillFile, ...]]:
+    """Read only the pinned paths, rejecting symlinks at every catalog level."""
+    files = []
+    for relative in SKILL_FILES:
+        data = read_packaged_file(repo_root, f"skills/{SKILL_NAME}/{relative}")
+        if not data:
+            raise ValueError(f"{relative} must contain at least one byte")
+        data.decode("utf-8")
+        files.append(SkillFile(relative, data))
 
     # The canonical frontmatter uses two plain scalar fields.
     opening, *lines = files[0].data.decode("utf-8").splitlines()
@@ -87,7 +91,7 @@ def load_catalog(repo_root: Path) -> tuple[str, tuple[SkillFile, ...]]:
     return description, tuple(files)
 
 
-def create_skills_server(repo_root: Path, *, version: str):
+def create_skills_server(repo_root: Path, *, version: str, instructions: str | None = None):
     """Build the opt-in server using the upstream SEP-2640 extension."""
     try:
         from mcp.server.skills import Skills
@@ -127,7 +131,7 @@ def create_skills_server(repo_root: Path, *, version: str):
 
     manifest = build_manifest().model_dump_json()
     server = MCPServer(
-        "Character MCP", version=version,
+        "Character MCP", version=version, instructions=instructions,
         extensions=[Skills(list_skills=list_skills, get_skill=get_skill)],
     )
     for file in files:

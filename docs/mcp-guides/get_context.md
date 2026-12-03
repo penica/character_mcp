@@ -1,6 +1,6 @@
 # get_context
 
-Call this first on each Character MCP endpoint. It takes no arguments and returns a read-only snapshot of the endpoint configuration.
+The MCP initialize response directs Character MCP requests to this tool first. It takes no arguments and returns a read-only snapshot of the endpoint configuration.
 
 ```json
 {"name":"get_context","arguments":{}}
@@ -13,3 +13,5 @@ Read `structuredContent.binding` for the environment and exact project and job I
 To read a guide, send `guides[tool_name].call` on this connection. If `validation.available` is true, connect using `validation.connection` and send `validation.call` on that bootstrap connection. Otherwise read `validation.reason`. A configured connection is reported without a reachability check.
 
 When a tool reports `binding_mismatch`, send the blocker's `next_call` and use the exact binding from the response.
+
+For a protected edit, send `guides["character-protected-edit"].call`. It loads the canonical workflow. To fetch a linked reference such as `references/protected-edit.md`, send `guides["character-protected-edit/references/protected-edit.md"].call` when you need it.

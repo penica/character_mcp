@@ -16,12 +16,14 @@ import time
 import unittest
 from unittest.mock import patch
 
+from jsonschema import Draft202012Validator
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from PIL import Image
 
 import prepare_candidates as candidates
 from skill_catalog import SKILL_FILES, SKILL_NAME, SKILL_URI
+from validation_fixture import provision_fixture
 
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
 HAS_SKILLS = find_spec("mcp.server.skills") is not None
@@ -69,12 +71,12 @@ class CommandLineTest(unittest.TestCase):
 
 class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
-    async def server_url(self, *args):
+    async def server_url(self, *args, entrypoint=SERVER):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
 
-        command = [sys.executable, str(SERVER), "--port", str(port), *args]
+        command = [sys.executable, str(entrypoint), "--port", str(port), *args]
         with subprocess.Popen(command) as process:
             try:
                 await self.wait_for_listener(process, port)
@@ -95,6 +97,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     async with ClientSession(read, write) as session:
                         info = await session.initialize()
                         self.assertEqual(info.server_info.name, "Character MCP")
+                        self.assertIn("call get_context first", info.instructions)
                         yield session
 
     @unittest.skipUnless(HAS_SKILLS, "Requires the pinned Skills SDK")
@@ -131,7 +134,7 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     baseline = (await client.list_tools()).tools
                     self.assertCountEqual(
                         [tool.name for tool in baseline],
-                        ROOT_TOOLS | {"comfy_generate", "stage_project_inputs", "export_job_results"},
+                        ROOT_TOOLS | {"comfy_generate", "inspect_file", "stage_project_inputs", "export_job_results"},
                     )
                     baseline_context = (await client.call_tool("get_context", {})).structured_content
                     guide_call = baseline_context["guide_calls"]["acceptance"]
@@ -187,6 +190,166 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
     async def test_default_has_discovery_tools(self):
         async with self.session() as session:
             self.assertEqual({tool.name for tool in (await session.list_tools()).tools}, DISCOVERY_TOOLS)
+
+    async def test_workflow_guide_discovery(self):
+        canonical = SERVER.parent / "skills" / SKILL_NAME
+        async with self.session() as session:
+            context = (await session.call_tool("get_context", {})).structured_content
+            self.assertNotIn(str(SERVER.parent), json.dumps(context))
+            for path in SKILL_FILES:
+                selector = SKILL_NAME if path == "SKILL.md" else f"{SKILL_NAME}/{path}"
+                with self.subTest(selector=selector):
+                    call = context["guides"][selector]["call"]
+                    self.assertEqual(call, {
+                        "name": "get_tool_guide", "arguments": {"tool_name": selector},
+                    })
+                    self.assertEqual(call, context["guide_calls"][selector])
+                    result = await session.call_tool(call["name"], call["arguments"])
+                    expected = (canonical / path).read_bytes().decode("utf-8")
+                    self.assertFalse(result.is_error)
+                    self.assertEqual(result.content[0].text, expected)
+                    self.assertEqual(result.structured_content, {
+                        "status": "available", "tool_name": selector,
+                        "markdown": expected, "message": None,
+                    })
+            for suffix in ("references/unknown.md", "references/../SKILL.md",
+                           "references/%2e%2e/SKILL.md", "SKILL.md"):
+                selector = f"{SKILL_NAME}/{suffix}"
+                with self.subTest(selector=selector):
+                    result = await session.call_tool("get_tool_guide", {"tool_name": selector})
+                    self.assertEqual(result.structured_content["status"], "unavailable")
+                    self.assertIsNone(result.structured_content["markdown"])
+                    self.assertNotIn(str(SERVER.parent), result.content[0].text)
+    async def test_t02_t03_t20_bound_inspection(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            provision_fixture(root, root, "tcp-inspection")
+            fixtures = json.loads((root / "fixture.json").read_bytes())
+            evidence = b'{"changed_pixels":2,"off_mask_changed_pixels":0}'
+            markdown = "# Review\nSynthetic fixture.\n".encode()
+            (root / "job/fixtures/evidence.json").write_bytes(evidence)
+            (root / "job/fixtures/review.md").write_bytes(markdown)
+            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            async with self.session("--edit-root", str(root / "job"), "--project-config", str(root / "project.json")) as session:
+                tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                self.assertEqual(set(tools), ROOT_TOOLS | {
+                    "inspect_file", "stage_project_inputs", "export_job_results",
+                })
+                for tool in tools.values():
+                    with self.subTest(schema=tool.name):
+                        Draft202012Validator.check_schema(tool.input_schema)
+                        if tool.output_schema is not None:
+                            Draft202012Validator.check_schema(tool.output_schema)
+                self.assertIsNotNone(tools["inspect_file"].output_schema)
+                self.assertTrue(tools["inspect_file"].annotations.read_only_hint)
+                self.assertEqual(tools["inspect_file"].input_schema["properties"]["magnification"]["type"], "integer")
+                context = (await session.call_tool("get_context", {})).structured_content
+                self.assertEqual(context["path_bases"]["inspect_file.job"], "job_root")
+                self.assertEqual(context["path_bases"]["inspect_file.project"], "project_root")
+                guide_call = context["guide_calls"]["inspect_file"]
+                guide = await session.call_tool(guide_call["name"], guide_call["arguments"])
+                self.assertEqual(guide.structured_content["status"], "available")
+
+                async def inspect(scope, pin, **options):
+                    result = await session.call_tool("inspect_file", {
+                        "root": scope, "path": pin["path"], "expected_sha256": pin["sha256"], **options,
+                    })
+                    self.assertFalse(result.is_error, result)
+                    data = result.structured_content
+                    self.assertEqual((data["root"], data["path"], data["sha256"]), (scope, pin["path"], pin["sha256"]))
+                    self.assertEqual(data["byte_count"], len(before[root / scope / pin["path"]]))
+                    self.assertNotIn(directory, str(data))
+                    return data, [block for block in result.content if block.type == "image"]
+
+                data, blocks = await inspect("project", fixtures["references"][0], pixels=[[1.0, 0]])
+                self.assertEqual(data["image"]["samples"][0]["value"], [200, 80, 16, 128])
+                self.assertEqual(len(blocks), 1)
+                self.assertEqual(blocks[0].mime_type, "image/png")
+                with Image.open(BytesIO(b64decode(blocks[0].data))) as image:
+                    self.assertEqual((image.mode, image.size), ("RGBA", (3, 2)))
+
+                replay = fixtures["offline_replay"]
+                data, blocks = await inspect(
+                    "job", replay["patch_ref"], crop=[4, 3, 7, 5], magnification=2, pixels=[[6, 3]],
+                )
+                self.assertEqual(data["image"]["samples"][0]["value"], [200, 80, 16, 0])
+                self.assertEqual((data["preview"]["box"], data["preview"]["origin"]), ([4, 3, 7, 5], [4, 3]))
+                crop_bytes = b64decode(blocks[0].data)
+                self.assertEqual(sha256(crop_bytes).hexdigest(), data["preview"]["sha256"])
+                with Image.open(BytesIO(crop_bytes)) as image:
+                    self.assertEqual(image.size, (6, 4))
+                    pixel_pin = sha256(b"character-mcp-pixels-v1\0RGBA\0"
+                                       + bytes.fromhex("0000000600000004") + image.tobytes()).hexdigest()
+                    self.assertEqual(data["preview"]["pixel_sha256"], pixel_pin)
+                    expected_alpha = ((255, 128, 0), (64, 255, 255))
+                    self.assertEqual(
+                        [image.getpixel((x, y)) for y in range(image.height) for x in range(image.width)],
+                        [(200, 80, 16, expected_alpha[y // 2][x // 2]) for y in range(4) for x in range(6)],
+                    )
+
+                data, blocks = await inspect("job", replay["mask_ref"], pixels=[[4, 3], [6, 3]], preview=False)
+                self.assertEqual([sample["value"] for sample in data["image"]["samples"]], [255, 0])
+                self.assertEqual(blocks, [])
+                for scope, pin in [
+                    ("job", {"path": "fixtures/evidence.json", "sha256": sha256(evidence).hexdigest()}),
+                    ("project", fixtures["lifecycle"]["release"]["active_manifest"]),
+                ]:
+                    data, blocks = await inspect(scope, pin)
+                    self.assertEqual(data["json"], json.loads(before[root / scope / pin["path"]]))
+                    self.assertEqual(blocks, [])
+                data, blocks = await inspect(
+                    "job", {"path": "fixtures/review.md", "sha256": sha256(markdown).hexdigest()},
+                )
+                self.assertEqual(data["markdown"], markdown.decode())
+                self.assertEqual(blocks, [])
+
+                for path, options, code in [
+                    (replay["patch_ref"]["path"], {"expected_sha256": "0" * 64}, "hash_mismatch"),
+                    ("../project/secret.png", {}, "forbidden_path"),
+                ]:
+                    error = await session.call_tool("inspect_file", {"root": "job", "path": path, **options})
+                    self.assertTrue(error.is_error)
+                    self.assertEqual(error.structured_content["code"], code)
+                    self.assertNotIn(directory, error.content[0].text)
+                wrong_type = await session.call_tool("inspect_file", {
+                    "root": "job", "path": replay["patch_ref"]["path"], "pixels": [[4.5, 3]],
+                })
+                self.assertTrue(wrong_type.is_error)
+            self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)
+
+    async def test_t20_legacy_inspection_over_validation_tcp(self):
+        with TemporaryDirectory() as directory:
+            async with self.server_url(
+                "--storage-root", directory, entrypoint=SERVER.with_name("validation_server.py"),
+            ) as url:
+                bootstrap = url.removesuffix("/mcp") + "/character-validation/mcp"
+                async with (
+                    streamable_http_client(bootstrap) as (read, write),
+                    ClientSession(read, write) as session,
+                ):
+                    await session.initialize()
+                    opened = await session.call_tool("open_validation_run", {})
+                    self.assertFalse(opened.is_error, opened)
+
+                async with (
+                    streamable_http_client(opened.structured_content["endpoint"]) as (read, write),
+                    ClientSession(read, write) as session,
+                ):
+                    await session.initialize()
+                    tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                    legacy = tools["inspect_fixture_file"]
+                    self.assertEqual(set(legacy.input_schema["properties"]), {"root", "path", "pixels"})
+                    self.assertEqual(set(legacy.input_schema["required"]), {"root", "path"})
+                    manifest = (await session.call_tool("get_fixture_manifest", {})).structured_content
+                    pin = manifest["offline_replay"]["base_ref"]
+                    args = {"root": "job", "path": pin["path"], "pixels": [[0, 0]]}
+                    old = await session.call_tool("inspect_fixture_file", args)
+                    new = await session.call_tool("inspect_file", {**args, "expected_sha256": pin["sha256"]})
+                    self.assertFalse(old.is_error, old)
+                    self.assertFalse(new.is_error, new)
+                    self.assertEqual(old.structured_content["image"]["samples"], new.structured_content["image"]["samples"])
+                    self.assertEqual(old.structured_content["image"]["pixel_sha256"], sha256(bytes([24, 48, 72]) * 99).hexdigest())
+                    self.assertEqual(sha256(b64decode(old.content[1].data)).hexdigest(), pin["sha256"])
 
     async def test_alignment_review_and_comfy_status(self):
         with TemporaryDirectory() as directory:
@@ -297,6 +460,122 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(image.getpixel((2, 0)), base.getpixel((2, 0)))
             for name, raw in initial.items():
                 self.assertEqual((root / name).read_bytes(), raw)
+
+    async def test_exact_protected_preview_t08_t12_t20(self):
+        with TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            root = workspace / "job"
+            project = workspace / "project"
+            root.mkdir()
+            project.mkdir()
+            config = workspace / "project.json"
+            config.write_text(json.dumps({
+                "project_id": "preview-project", "job_id": "preview-job", "project_root": str(project),
+                "candidate_dirs": [], "qc_dirs": [], "revision_roots": [],
+            }))
+            base = Image.new("RGBA", (4, 1), (10, 20, 30, 0))
+            donor = Image.new("RGBA", base.size, (210, 220, 230, 128))
+            mask = Image.new("L", base.size)
+            mask.putdata([255, 255, 0, 255])
+            exclusions = Image.new("L", base.size)
+            exclusions.putdata([0, 255, 0, 0])
+            opacity = Image.new("L", base.size)
+            opacity.putdata([128, 255, 255, 0])
+            for name, image in (("base", base), ("donor", donor), ("mask", mask),
+                                ("exclusions", exclusions), ("opacity", opacity)):
+                image.save(root / f"{name}.png")
+
+            expected = bytes([60, 70, 80, 0] + [10, 20, 30, 0] * 3)
+            pin = sha256(b"character-mcp-pixels-v1\0RGBA\0"
+                         + bytes.fromhex("0000000400000001") + expected).hexdigest()
+            counts = dict(changed_rgb_pixels=1, changed_pixels_outside=0,
+                          changed_exclusion_pixels=0, changed_alpha_pixels=0)
+            async with self.session("--edit-root", str(root), "--project-config", str(config)) as session:
+                tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                self.assertEqual(set(tools), ROOT_TOOLS | {"inspect_file", "stage_project_inputs", "export_job_results"})
+                schema = tools["protected_edit"].input_schema
+                self.assertEqual(set(schema["required"]), {"stage", "base_path", "mask_path"})
+                self.assertFalse(schema["properties"]["include_proposed"]["default"])
+                args = dict(stage="preview", base_path="base.png", mask_path="mask.png",
+                            donor_path="donor.png", exclusions_path="exclusions.png",
+                            opacity_path="opacity.png", donor_blend="alpha")
+
+                async def call(**overrides):
+                    return await session.call_tool("protected_edit", args | overrides)
+
+                legacy = await call()
+                self.assertFalse(legacy.is_error, legacy)
+                self.assertEqual([block.type for block in legacy.content], ["text", "image"])
+                self.assertNotIn("artifacts", legacy.structured_content)
+                self.assertEqual(list(root.glob("character-mcp-preview-*")), [])
+                for invalid in ([[0.5, 0, 2, 1]], [[0, 0, 5, 1]], [[0, 0, 1, 1]] * 5):
+                    self.assertTrue((await call(review_boxes=invalid)).is_error)
+                self.assertEqual(list(root.glob("character-mcp-preview-*")), [])
+
+                preview = await call(include_proposed=True, include_difference=True,
+                                     review_boxes=[[1.0, 0, 4, 1]])
+                self.assertFalse(preview.is_error, preview)
+                data = preview.structured_content
+                self.assertEqual(data["review_id"], legacy.structured_content["review_id"])
+                self.assertEqual(data["proposed_pixel_sha256"], pin)
+                self.assertEqual(data["counts"], counts)
+                artifacts = {artifact["role"]: artifact for artifact in data["artifacts"]}
+                self.assertEqual(set(artifacts), {
+                    "original", "overlay", "proposed", "comparison", "difference",
+                    "detail-1-original", "detail-1-proposed",
+                })
+                for artifact in artifacts.values():
+                    raw = (root / artifact["path"]).read_bytes()
+                    self.assertEqual(sha256(raw).hexdigest(), artifact["sha256"])
+                    block = preview.content[artifact["content_index"]]
+                    self.assertEqual(block.mime_type, "image/png")
+                    self.assertEqual(b64decode(block.data), raw)
+                proposed = artifacts["proposed"]
+                self.assertEqual(proposed["pixel_sha256"], pin)
+                with Image.open(root / proposed["path"]) as image:
+                    self.assertEqual(image.tobytes(), expected)
+                detail = artifacts["detail-1-proposed"]
+                self.assertEqual(detail["box"], [1, 0, 4, 1])
+                with Image.open(root / detail["path"]) as image:
+                    self.assertEqual(image.tobytes(), expected[4:])
+                with Image.open(root / artifacts["difference"]["path"]) as image:
+                    self.assertEqual(image.tobytes(), bytes([50, 50, 50] + [0] * 9))
+
+                pinned = (root / "opacity.png").read_bytes()
+                opacity.putpixel((0, 0), 255)
+                opacity.save(root / "opacity.png")
+                apply = dict(stage="apply", review_id=data["review_id"])
+                self.assertTrue((await call(**apply, confirmed=True)).is_error)
+                (root / "opacity.png").write_bytes(pinned)
+                self.assertTrue((await call(**apply)).is_error)
+                self.assertEqual(list(root.glob("character-mcp-edit-*")), [])
+                result = await call(**apply, confirmed=True)
+                self.assertFalse(result.is_error, result)
+                saved = result.structured_content
+                self.assertEqual(saved["output_pixel_sha256"], pin)
+                self.assertEqual(saved["counts"], counts)
+                output = root / saved["output_path"]
+                self.assertEqual(sha256(output.read_bytes()).hexdigest(), saved["output_sha256"])
+                with Image.open(output) as image:
+                    self.assertEqual(image.tobytes(), expected)
+
+                async def inspect(path, file_pin):
+                    readback = await session.call_tool("inspect_file", {
+                        "root": "job", "path": path, "expected_sha256": file_pin, "preview": False,
+                    })
+                    self.assertFalse(readback.is_error, readback)
+                    return readback.structured_content["image"]["pixel_sha256"]
+
+                self.assertEqual(await inspect(proposed["path"], proposed["sha256"]), pin)
+                self.assertEqual(await inspect(saved["output_path"], saved["output_sha256"]), pin)
+                review = await session.call_tool("review_images", {
+                    "base_path": "base.png", "result_path": saved["output_path"], "crop_boxes": [[1, 0, 4, 1]],
+                })
+                self.assertFalse(review.is_error, review)
+                evidence = review.structured_content
+                self.assertEqual(evidence["inputs"]["result"]["pixel_sha256"], pin)
+                for artifact in [evidence["artifacts"]["comparison"], *evidence["artifacts"]["crops"]]:
+                    self.assertEqual(await inspect(artifact["path"], artifact["sha256"]), artifact["pixel_sha256"])
 
     async def test_artifact_packets(self):
         with TemporaryDirectory() as directory:

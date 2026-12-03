@@ -14,13 +14,26 @@ Each JSON block below is the argument object for the named tool. Replace a full 
 
 Project ID, job ID, run ID and endpoint come from the server. Task IDs and UUIDs in this guide are caller-chosen and scoped to a fresh run. Keep each UUID for one intent and all retries. Member IDs are case-sensitive and come from the fixture's release/selection contract. Use file pins and relative paths exactly as returned, including case and spaces.
 
-For independent readback call `inspect_fixture_file` with `root` set to `project` or `job` according to the artifact's path base and `path` set to its returned relative path. For example, read the starting active manifest on the project side.
+For independent readback on Phase 1 endpoints, fetch `C.guide_calls.inspect_file` and call `inspect_file` with `root` set to `project` or `job` according to the artifact's path base and `path` set to its returned relative path. For example, read the starting active manifest on the project side.
 
 ```json
-{"root":"project","path":"@F.lifecycle.release.active_manifest.path"}
+{"root":"project","path":"@F.lifecycle.release.active_manifest.path","expected_sha256":"@F.lifecycle.release.active_manifest.sha256"}
 ```
 
-Record `sha256` and inspect `json`. Repeat for `F.lifecycle.release.members[]`, `prior_overview`, `old_candidate`, `sidecars[]` and `untouched[]`, comparing every `sha256` with its fixture pin. Inspect PNGs with optional `pixels: [[x,y],...]`. Compare `image.mode`, `image.width`, `image.height`, `image.samples[].value` and `image.pixel_sha256` independently from the stored-file `sha256`.
+Record `sha256` and inspect `json`. Repeat for `F.lifecycle.release.members[]`, `prior_overview`, `old_candidate`, `sidecars[]` and `untouched[]`, comparing every `sha256` with its fixture pin. Use `inspect_fixture_file` for opaque sidecars such as AppleDouble files and other types outside the inspection guide. Inspect PNGs with optional `pixels: [[x,y],...]`. Compare `image.mode`, `image.width`, `image.height`, `image.samples[].value` and `image.pixel_sha256` independently from the stored-file `sha256`.
+
+On an older validation endpoint, use `inspect_fixture_file` and omit
+`expected_sha256`. Compare its legacy raw-pixel hashes only with other
+legacy readbacks. On Phase 1 endpoints, inspect the fixture donor at native
+scale with a magnified view of its half-open crop.
+
+```json
+{"root":"job","path":"@F.offline_replay.patch_ref.path","expected_sha256":"@F.offline_replay.patch_ref.sha256","crop":[4,3,7,5],"magnification":2,"pixels":[[5,3],[6,3]]}
+```
+
+Expect origin `[4,3]`, a 6×4 native PNG block, and samples
+`[200,80,16,128]` and `[200,80,16,0]`. Each native pixel occupies a 2×2
+block in the enlarged image.
 
 Unless an expected negative is under test, stop the dependent path on `isError`, an unexpected status/state, any blocker, or a byte/pixel mismatch. Keep the exact request, response, path, pin and blocker. For plan/write operations, save the original reviewed write arguments and reuse them after reconnecting to the same run endpoint. For a stale plan, resolve the named input or destination and review a new plan. Preserve previous evidence.
 
@@ -140,9 +153,17 @@ Call `protected_edit` and follow the owner gate above.
 }
 ```
 
+For exact review on a Phase 1 endpoint, add `include_proposed: true`,
+`include_difference: true` and `review_boxes: [[4,3,7,5]]` to the preview
+call. Display the proposed composite and detail to the owner before
+confirmation. Reopen the `proposed` artifact using its `path` and `sha256`
+and require `image.pixel_sha256` to match `proposed_pixel_sha256`. After
+apply, require that same digest in `output_pixel_sha256` and in the
+independent readback of `output_path` pinned by `output_sha256`.
+
 For the preview, expect five meaningful donor pixels, four outside permission and one over the exclusion at threshold 64. Inspect the applied `output_path` and match `output_sha256`. Expect RGBA 11×9 with samples `[112,64,44,109]` at [4,3], `[24,48,72,128]` at [5,3], and `[24,48,72,0]` at [0,0]. Compare with `F.expected_pixels.protected_edit_with_exclusion_and_opacity`. Call `review_images` with the same base as `base_path`, this applied `output_path` as `result_path`, `M.mask_path` as `mask_path`, and `crop_boxes: [[4,3,7,5]]`. Expect `verification.changed_pixels_inside: 1`, `verification.changed_pixels_outside: 0` and `verification.changed_alpha_pixels: 0`. Keep the comparison image and the structured evidence.
 
-Call `artifact_verify_replay` with the complete object `F.offline_replay`. Expect `status: "verified"` and `metrics.file_match` and `metrics.pixel_match` true. Require two permitted and two changed pixels, zero outside and zero changes at or below row 4, and `metrics.pixel_sha256` equal to `F.expected_pixels.replay_pixel_sha256`. Repeat with `execution: "write"` and `expected_plan_sha256` from the response's `plan_sha256`. Require `status: "written"` and reopen the saved result at `artifacts["replay.png"]`. Compare its byte hash and decoded digest separately against the fixture, and sample the two changed RGB pixels. This recipe copies RGB under binary permission even where patch alpha is partial.
+Call `artifact_verify_replay` with the complete object `F.offline_replay`. Expect `status: "verified"` and `metrics.file_match` and `metrics.pixel_match` true. Require two permitted and two changed pixels, zero outside and zero changes at or below row 4, and `metrics.pixel_sha256` equal to `F.expected_pixels.replay_pixel_sha256`. Repeat with `execution: "write"` and `expected_plan_sha256` from the response's `plan_sha256`. Require `status: "written"` and reopen the saved result at `artifacts["replay.png"]`. Use `inspect_fixture_file` for this legacy replay digest comparison. Match the stored byte hash and raw-pixel digest against the fixture and sample the two changed RGB pixels. This recipe copies RGB under binary permission even where patch alpha is partial.
 
 ### Generate, place and edit the prepared seed
 
