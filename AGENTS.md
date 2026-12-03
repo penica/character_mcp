@@ -29,6 +29,10 @@ Review GitHub Actions checks before each release and when adding an MCP tool, ch
 
 The coordinator plans and specifies work, delegates implementation, and reviews code and test results. Delegate coding to an AI coder in a new Zellij pane. Give each coder a dedicated topic branch and checkout or Git worktree. Provide the task specification and acceptance criteria, then independently review the diff and test results before integration.
 
+Use the current user-visible Zellij tab for routine delegation. Keep the coordinator on the left and place up to four worker panes in one column on the right, one below another. Split right from the coordinator for the first worker, then split down from a worker pane to add another. Reuse an available worker position before creating another tab.
+
+For a larger assignment that needs a separate workspace, create one tab named for the work and group its workers there in a tiled layout. Add overflow tabs named for the work only when the current tab cannot fit the approved workers legibly. Confirm the target session and tab before launching or moving panes. Check the installed Zellij version, terminal size, and effective pane cap first. Zellij's [command reference](https://zellij.dev/documentation/commands.html) describes an optional `--max-panes` cap that can evict older panes. Four right-column workers is the repository's layout rule. Never trigger pane eviction or close active workers to make room.
+
 Collect the coder's handoff and verify that the process has exited. Close its Zellij pane once the work or troubleshooting is complete. Preserve the branch, worktree, and verification notes for review.
 
 When multiple coding tasks are ready and independent, ask the maintainer whether to run them in parallel and how many coding tasks may run at once. Wait for that decision before starting concurrent work and keep the number of active coding tasks within the approved limit.

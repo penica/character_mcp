@@ -295,6 +295,10 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 ## Task Log
 
+- `[x]` Define Zellij pane and tab placement for coding workers. [Issue #74](https://github.com/penica/character_mcp/issues/74)
+  - Finishing notes: Updated coordinator and contributor guidance for right-column panes, shared work tabs and overflow. Verified the `new-pane` directions and optional `--max-panes` eviction behavior against Zellij 0.46.1 help and upstream documentation. Keep the layout limit separate from approved coder concurrency.
+
+
 - `[x]` Bind publication approval to exact destinations and support project filename policy. [Issue #43](https://github.com/penica/character_mcp/issues/43)
   - Coordinator verification: the pinned Skills SDK suite reported 181 passes and one complementary skip. A disposable copy of both completed releases returned identical historical publication receipts. The corrected server started with the existing production binding and a temporary dotted-policy config, with project lifecycle disabled. Only read-only calls were made against the Daisy binding.
   - Scope: publication plans and receipts. Bind approval to the exact release root/version, selected hashes and names, derived hashes and destinations, prior archive and external retirement. A changed publication destination or any approved parameter requires a new owner-reviewed plan digest. Preserve historical completed receipts and files.
