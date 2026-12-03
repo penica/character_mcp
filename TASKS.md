@@ -338,6 +338,16 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 - `[ ]` Reconcile whole-repository validation with the Daisy validator before declaring full project readiness. Classify checksum omissions and broken links, reconcile supported ZIP verification limits, and report unconfigured dependencies. Confirm parity on disposable fixtures before another read-only production run. Keep Daisy repairs separate. [Verification results](docs/handoffs/daisy-production-lifecycle-readiness.md#production-verification)
 
+## P0 publication content identity
+
+[Issue #89](https://github.com/penica/character_mcp/issues/89).
+
+- `[o]` Reproduce successor members inheriting predecessor asset IDs. Trace planning, owner decisions, writer and recovery. Audit inherited metadata and preserve existing sealed selections and historical artifacts.
+- `[]` Resolve successor identities under explicit project policy and exact registry grants. Rebuild content and release facts from verified evidence. Keep logical member fields, distinguish explicit carry-forward from identical re-selection, and reject ambiguous or conflicting mappings before approval.
+- `[]` Enforce the same identity in governance and read-only release validation. Distinguish pending registry registration from corruption. Cover first, changed, mixed, unchanged, legacy and non-content-addressed releases.
+- `[]` Exercise disposable eight-member publication with external seven-panel derivative, exact approval, archive, registry, documents, checksums, restart and retries. Verify stale intent rejection and historical receipts.
+- `[]` Review, merge, deploy with rollback, and rerun both production plans against the original sealed review. Require all eight expected IDs, new intent digest, unchanged review and active manifest pins, and passing release validation. No production approval or publication.
+
 ## Task Log
 
 - `[x]` Define Zellij pane and tab placement for coding workers. [Issue #74](https://github.com/penica/character_mcp/issues/74)
