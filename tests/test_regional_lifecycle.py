@@ -1,17 +1,22 @@
 """First regional publication on a separate job binding over Streamable HTTP."""
 
+from base64 import b64decode
 from html import unescape
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from uuid import uuid4
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from PIL import Image, ImageChops, ImageDraw
 
 from lifecycle_validation_fixture import ASSET_PREFIX, TURNAROUND, _row
-from validation_fixture import _json, _png, _write
+from regional_generation import png_bytes
+from test_native_inpaint import finish, synthetic_backend
 import test_streamable_http as transport
+from validation_fixture import _json, _png, _write
 
 REGION = "Masters/Hips_Pelvis_and_Glutes"
 BODY = "Masters/Master Body"
@@ -48,9 +53,6 @@ def provision(root):
     decisions = _write(project, "Docs/Decisions.md", b"# Regional decisions\n")
     progress = _write(project, "Docs/Progress.md", b"# Regional progress\n")
     checksums = _write(project, "SHA256SUMS.txt", f"{legacy['sha256']}  {legacy['path']}\n".encode())
-    mask = Image.new("L", SIZE)
-    ImageDraw.Draw(mask).rectangle((30, 40, 49, 59), fill=255)
-    _png(job, "mask.png", mask)
     selector = {"project_id": "fixture", "job_id": "regional"}
     filenames = [f"{member}_v.1.2.png" for member in TURNAROUND]
     overview = f"{REGION}/Regional_Reference_v.1.2.png"
@@ -86,7 +88,7 @@ def provision(root):
 
 class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
     async def test_first_regional_release(self):
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, synthetic_backend() as (backend, binding):
             root = Path(directory)
             fixture = provision(root)
             config = fixture["config"]
@@ -106,13 +108,14 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
             config_file = _json(root, "regional.json", config)
             runner = transport.StreamableHTTPTest()
             async with runner.server_url("--edit-root", str(fixture["job"]),
-                                         "--project-config", str(root / config_file["path"])) as url:
+                                         "--project-config", str(root / config_file["path"]),
+                                         *binding, "--enable-native-inpaint", "--enable-qwen-reference") as url:
                 async with streamable_http_client(url) as (read, write), ClientSession(read, write) as session:
                     await session.initialize()
-                    manifest, applied, governance, retry = await self.exercise(session, fixture)
+                    manifest, applied, governance, retry, record = await self.exercise(session, fixture, backend)
                 async with streamable_http_client(url) as (read, write), ClientSession(read, write) as session:
                     await session.initialize()
-                    await self.verify(session, fixture, manifest, applied, governance)
+                    await self.verify(session, fixture, manifest, applied, governance, record)
                     self.assertEqual(await self.call(session, "publish_approved_set", retry[0]), retry[1])
             body_job = root / "body-job"
             body_job.mkdir()
@@ -136,7 +139,7 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.is_error, result)
         return result if raw else result.structured_content
 
-    async def exercise(self, session, fixture):
+    async def exercise(self, session, fixture, backend):
         async def call(name, args, **kwargs):
             return await self.call(session, name, args, **kwargs)
 
@@ -152,10 +155,24 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
         await call("validate_project", {
             "project_id": ids["project_id"], "scope": {"mode": "release", "release_root": BODY}, "persist": False,
         }, error="authorized validation release_root")
-        inputs = [
-            {"role": name, "asset_id": name, "expected_sha256": fixture[key]["sha256"]}
-            for name, key in (("regional-authority", "legacy"), ("body-reference", "body"), ("face-reference", "face"))
-        ]
+        await call("discover_artifacts", {"scope": "release"}, error="path_unavailable")
+        await call("discover_artifacts", {"scope": "release", "path": BODY}, error="authorized directory")
+        await call("discover_artifacts", {"scope": "qc", "path": f"{FACE}/QC"}, error="authorized directory")
+        await call("prepare_candidates", {**selector, "candidates_path": CANDIDATES}, error="SET_MANIFEST.json")
+        self.assertEqual((await call("discover_artifacts", {"scope": "candidate"}))["total"], 0)
+        inputs = []
+        for name, key in (("regional-authority", "legacy"), ("body-reference", "body"), ("face-reference", "face")):
+            discovered = await call("discover_artifacts", {"scope": "asset", "asset_id": name})
+            row, = discovered["entries"]
+            self.assertEqual(row["verification"], "verified")
+            self.assertEqual((row["path"], row["sha256"]), (fixture[key]["path"], fixture[key]["sha256"]))
+            if key == "legacy":
+                self.assertEqual(row["authority"]["authority"]["registry_asset_id"], fixture["authority"]["asset_id"])
+                self.assertEqual(row["authority"]["authority_status"], "APPROVED_REGIONAL_ONLY")
+                self.assertEqual(row["authority"]["authority_scope"], fixture["authority"]["approved_scope"][0])
+            else:
+                self.assertEqual(row["authority"], {})
+            inputs.append({"role": name, "asset_id": name, "expected_sha256": row["sha256"]})
         for digest in (fixture["duplicate"]["sha256"], "0" * 64):
             blocked = await call("stage_project_inputs", {
                 **ids, "inputs": [{**inputs[0], "expected_sha256": digest}],
@@ -174,9 +191,35 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
                          fixture["authority"]["asset_id"])
         self.assertEqual(refs["regional-authority"]["authority_status"], "APPROVED_REGIONAL_ONLY")
 
+        base = refs["body-reference"]["ref"]
+        mask_response = await call("build_edit_mask", {
+            "source_path": base["path"],
+            "editable": [{"polygon": [[30, 40], [50, 40], [50, 59], [30, 59]]}],
+            "exclusions": [{"stroke": [[50, 40], [50, 59]], "width_px": 1}],
+        }, raw=True)
+        self.assertTrue(any(block.type == "image" for block in mask_response.content))
+        mask = mask_response.structured_content
+        self.assertEqual(mask["overlay_legend"], {"editable": "cyan", "exclusions": "magenta"})
+        self.assertEqual(mask["source_sha256"], base["sha256"])
+        overlay = await call("inspect_file", {
+            "root": "job", "path": mask["overlay_path"], "expected_sha256": mask["overlay_sha256"],
+            "crop": [28, 38, 52, 62], "pixels": [[29, 40], [30, 40], [50, 40]],
+        })
+        pixels = [sample["value"][:3] for sample in overlay["image"]["samples"]]
+        self.assertEqual(pixels, [[15, 25, 35], [8, 140, 145], [135, 13, 145]])
+        permission = {"path": mask["mask_path"], "sha256": mask["mask_sha256"]}
+        exclusions = {"path": mask["exclusions_path"], "sha256": mask["exclusions_sha256"]}
+        generation_mask = await call("build_edit_mask", {
+            "source_path": base["path"],
+            "editable": [{"polygon": [[30, 40], [50, 40], [50, 59], [30, 59]]}],
+        })
+        await self.exercise_generation(call, backend, base, permission, exclusions, {
+            "path": generation_mask["mask_path"], "sha256": generation_mask["mask_sha256"],
+        }, refs["regional-authority"]["ref"])
+
         outputs, edits = [], []
         for index, filename in enumerate(fixture["filenames"]):
-            args = {"base_path": refs["body-reference"]["job_path"], "mask_path": "mask.png",
+            args = {"base_path": refs["body-reference"]["job_path"], "mask_path": permission["path"], "exclusions_path": exclusions["path"],
                     "color": f"#{120 + index:02x}2238"}
             preview = await call("protected_edit", {
                 **args, "stage": "preview", "review_boxes": [[28, 38, 52, 62]], "include_overlay": False,
@@ -197,20 +240,46 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
             outputs.append({"job_path": artifact["path"], "expected_sha256": artifact["sha256"],
                             "destination": f"{CANDIDATES}/{filename}", "role": "candidate"})
             edits.append(artifact)
-        crop = next(row for row in reviewed["artifacts"] if row.get("box") == [28, 38, 52, 62])
+        box = [28, 38, 52, 62]
+        comparison = await call("review_images", {
+            "base_path": base["path"], "result_path": edits[0]["path"], "mask_path": permission["path"],
+            "exclusions_path": exclusions["path"], "expected_size": list(SIZE), "require_unchanged_alpha": True,
+            "crop_boxes": [box], "native_crops": [{"path": edits[0]["path"], "box": box, "label": "Candidate"}],
+            "views": ["overlay", "difference"], "image_output": "native-1",
+        }, raw=True)
+        qc = comparison.structured_content
+        self.assertTrue(qc["checks"]["passed"], qc)
+        self.assertEqual(qc["verification"]["changed_pixels_inside"], 400)
+        self.assertEqual(qc["verification"]["changed_pixels_outside"], 0)
+        self.assertEqual(set(qc["artifacts"]["views"]), {"overlay", "difference"})
+        image = next(block for block in comparison.content if block.type == "image")
+        with Image.open(BytesIO(b64decode(image.data))) as crop:
+            self.assertEqual(crop.size, (24, 24))
+            self.assertEqual(crop.getpixel((1, 2))[:3], (15, 25, 35))
+            self.assertEqual(crop.getpixel((2, 2))[:3], (120, 34, 56))
+            self.assertEqual(crop.getpixel((22, 2))[:3], (15, 25, 35))
+        crop, = qc["artifacts"]["native_crops"]
+        report = await call("inspect_file", {"root": "job", "path": qc["artifacts"]["evidence_path"]})
         evidence = {"job_path": crop["path"], "expected_sha256": crop["sha256"],
                     "destination": f"{QC}/Native_Crop.png", "role": "protected-crop"}
+        qc_outputs = [evidence]
+        for label, artifact in (("Comparison.png", qc["artifacts"]["comparison"]),
+                                ("Difference.png", qc["artifacts"]["views"]["difference"]), ("Review.json", report)):
+            qc_outputs.append({"job_path": artifact["path"], "expected_sha256": artifact["sha256"],
+                               "destination": f"{QC}/{label}", "role": Path(label).stem.lower()})
         for output, destination in ((outputs[0], f"{BODY}/Candidates/cross.png"),
                                     (evidence, f"{FACE}/QC/cross.png"),
                                     (outputs[0], f"{REGION}/cross.png")):
             denied = await call("export_job_results", {**ids, "outputs": [{**output, "destination": destination}]})
             self.assertEqual(denied["status"], "blocked")
-        for output in [*outputs, evidence]:
+        for output in [*outputs, *qc_outputs]:
             plan = await call("export_job_results", {**ids, "outputs": [output]})
             self.assertIn("write_arguments", plan, plan)
             exported = await call("export_job_results", plan["write_arguments"])
             self.assertEqual(exported["status"], "complete", exported)
             self.assertEqual(exported, await call("export_job_results", plan["write_arguments"]))
+
+        record = await self.record_candidate(call, ids, refs["regional-authority"], edits[0], outputs[0], report)
 
         review = {
             **selector, "release_version": "v1.2", "candidates_path": CANDIDATES,
@@ -292,9 +361,86 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
                                  rationale=f"Pinned legacy authority {fixture['authority']['asset_id']}; supporting references only.")
         progress = await govern(fixture["progress"], "development_status", entry_id="regional-v12",
                                 workstream="regional", state="ready_for_review", summary="Synthetic technical verification.")
-        return manifest, edits, (registry, sums, status, decisions, progress), (plan["write_arguments"], written)
+        return manifest, edits, (registry, sums, status, decisions, progress), (plan["write_arguments"], written), record
 
-    async def verify(self, session, fixture, manifest, edits, governance):
+    async def record_candidate(self, call, ids, source, edit, output, report):
+        export = {"root": "project", "path": output["destination"], "sha256": edit["sha256"]}
+        readback = await call("inspect_file", {
+            "root": export["root"], "path": export["path"], "expected_sha256": export["sha256"], "preview": False,
+        })
+        self.assertEqual((readback["image"]["width"], readback["image"]["height"]), SIZE)
+        candidate = {"root": "job", **edit}
+        args = {**ids, "record_id": "regional-front", "version": 1}
+        provenance = {
+            "phase": "verified", "candidate": candidate,
+            "sources": [{"role": "regional-authority", "ref": {"root": "job", "path": source["job_path"], "sha256": source["sha256"]},
+                         "authority": source["authority"]["registry_asset_id"], "scope": source["authority_scope"],
+                         "status": source["authority_status"]}],
+            "technical": {"state": "passed", "candidate": candidate,
+                          "independent_verification": {"root": "job", "path": report["path"], "sha256": report["sha256"]}},
+            "next_action": {"action": "verify-export", "instruction": "Reopen the exported front candidate by exact pin."},
+        }
+        for phase in ("verified", "exported"):
+            plan = await call("record_edit", {**args, "provenance": provenance})
+            self.assertEqual(plan["status"], "planned", plan)
+            saved = await call("record_edit", plan["write_arguments"])
+            self.assertEqual(saved["status"], "written", saved)
+            ref = saved["record_ref"]
+            self.assertEqual(ref, plan["record_ref"])
+            self.assertEqual(ref, (await call("record_edit", plan["write_arguments"]))["record_ref"])
+            if phase == "verified":
+                args.update(version=2, previous_sha256=ref["sha256"])
+                provenance.update(phase="exported", export_pins=[export], next_action={
+                    "action": "review-selection", "instruction": "Review the eight exact candidate pins for v1.2.",
+                })
+        return ref
+
+    async def exercise_generation(self, call, backend, base, permission, exclusions, generation_mask, reference):
+        context = await call("get_context", {"detail": "full"})
+        self.assertIn("reference_inpaint", context["generation_workflows"])
+        self.assertIn("qwen_reference", context["generation_workflows"])
+        prepared = await call("regional_generation", {"request": {
+            "action": "prepare", "workflow_id": "reference_inpaint", "base": base,
+            "permission": permission, "exclusions": exclusions, "references": [reference],
+            "generation_mask": generation_mask,
+        }})
+        self.assertEqual(prepared["transform"]["native_crop"], [14, 24, 67, 76])
+        submission = {**prepared["generation"], "action": "submit", "submission_key": str(uuid4()),
+                      "prompt": "Make the synthetic patch green."}
+        submitted = await call("comfy_generate", submission)
+        self.assertEqual(submitted["status"], "submitted", submitted)
+        self.assertEqual([row["role"] for row in submitted["inputs"]],
+                         ["target_canvas", "generation_mask", "visual_reference"])
+        finish(backend, png_bytes(Image.new("RGB", (512, 512), "lime")))
+        completed = await call("comfy_generate", {"action": "status", "submission_key": submission["submission_key"]})
+        self.assertEqual(completed["status"], "completed", completed)
+        restored = await call("regional_generation", {"request": {
+            "action": "restore", "plan_pin": prepared["plan"], "job_pin": completed["record_ref"],
+        }})
+        preview = await call("protected_edit", {**restored["preview"], "include_difference": True})
+        self.assertEqual(preview["input_sha256"], {
+            "base": base["sha256"], "mask": permission["sha256"], "exclusions": exclusions["sha256"],
+            "donor": restored["donor"]["sha256"],
+        })
+        apply = {key: value for key, value in restored["preview"].items() if key != "save_review_receipt"}
+        apply.update(stage="apply", confirmed=True, review_id=preview["review_id"],
+                     review_receipt=preview["review_receipt"], apply_key=preview["apply_key"])
+        await call("protected_edit", apply, error="explicit owner approval")
+        apply["owner_approval"] = {"scope": "reviewed_protected_edit", "review_sha256": preview["review_receipt"]["sha256"],
+                                   "evidence": "Disposable synthetic fixture only."}
+        candidate = await call("protected_edit", apply)
+        self.assertEqual(candidate["changed_pixels_outside"], 0)
+        replay = await call("artifact_verify_replay", {
+            "task_id": "regional-bound-reference", "check_kind": "offline_fixture",
+            "recipe_id": "protected_composite_v1", "base_ref": base, "mask_ref": permission,
+            "exclusions_ref": exclusions, "patch_ref": restored["donor"], "donor_blend": "alpha",
+            "expected_ref": {"path": candidate["output_path"], "sha256": candidate["output_sha256"]},
+        })
+        self.assertEqual(replay["status"], "verified", replay)
+        self.assertTrue(replay["metrics"]["file_match"])
+        self.assertTrue(replay["metrics"]["pixel_match"])
+
+    async def verify(self, session, fixture, manifest, edits, governance, record):
         async def inspect(pin, root="project", **options):
             data = await self.call(session, "inspect_file", {
                 "root": root, "path": pin["path"], "expected_sha256": pin["sha256"], "preview": bool(options), **options,
@@ -302,6 +448,45 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["sha256"], pin["sha256"])
             return data
 
+        records = await self.call(session, "discover_artifacts", {
+            "scope": "job", "path": str(Path(record["path"]).parent),
+        })
+        self.assertEqual(len(records["entries"]), 2)
+        latest = records["entries"][-1]
+        self.assertEqual(latest["verification"], "verified")
+        self.assertEqual((latest["path"], latest["sha256"]), (record["path"], record["sha256"]))
+        saved = (await inspect(record, root="job"))["json"]["provenance"]
+        self.assertEqual(saved["phase"], "exported")
+        self.assertEqual(saved["next_action"]["action"], "review-selection")
+        self.assertEqual(saved["artistic"]["state"], "pending")
+        await inspect(saved["export_pins"][0])
+        release = await self.call(session, "discover_artifacts", {"scope": "release", "limit": 4})
+        self.assertEqual(release["manifest"]["sha256"], manifest["sha256"])
+        entries = release["entries"]
+        release = await self.call(session, "discover_artifacts", {"scope": "release", "offset": release["next_offset"]})
+        self.assertIsNone(release["next_offset"])
+        entries += release["entries"]
+        self.assertEqual([entry["authority"]["member_id"] for entry in entries], list(TURNAROUND))
+        self.assertTrue(all(entry["verification"] == "verified" for entry in entries))
+        candidate_pins = {}
+        offset = 0
+        while offset is not None:
+            candidates = await self.call(session, "discover_artifacts", {"scope": "candidate", "offset": offset})
+            for row in candidates["entries"]:
+                if row["kind"] == "file":
+                    self.assertEqual(row["verification"], "verified")
+                    candidate_pins[row["path"]] = row["sha256"]
+            offset = candidates["next_offset"]
+        self.assertEqual(candidate_pins, {
+            f"{CANDIDATES}/{name}": edit["sha256"]
+            for name, edit in zip(fixture["filenames"], edits, strict=True)
+        })
+        qc = await self.call(session, "discover_artifacts", {"scope": "qc"})
+        self.assertEqual({Path(row["path"]).name for row in qc["entries"]},
+                         {"Comparison.png", "Difference.png", "Native_Crop.png", "Review.json"})
+        for row in qc["entries"]:
+            self.assertEqual(row["verification"], "verified")
+            await inspect(row)
         active = (await inspect(manifest))["json"]
         self.assertEqual(active["release_version"], "v1.2")
         self.assertEqual([row["member_id"] for row in active["members"]], list(TURNAROUND))
@@ -309,10 +494,16 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
         derivative, = active["derived_files"]
         overview = {"path": derivative["published_path"], "sha256": derivative["sha256"]}
         await inspect(overview, mode="hash")
-        for row, edit in zip(active["members"], edits, strict=True):
+        for index, (row, edit) in enumerate(zip(active["members"], edits, strict=True)):
             member = {"path": f"{REGION}/{row['published_filename']}", "sha256": row["sha256"]}
-            await inspect(member)
-            await inspect(edit, root="job", crop=[28, 38, 52, 62])
+            reopened = await inspect(member, crop=[28, 38, 52, 62], pixels=[[29, 40], [30, 40], [50, 40]])
+            native = await inspect(edit, root="job", crop=[28, 38, 52, 62])
+            self.assertEqual((reopened["image"]["width"], reopened["image"]["height"]), SIZE)
+            self.assertEqual(reopened["preview"]["box"], [28, 38, 52, 62])
+            self.assertFalse(reopened["preview"]["reduced"])
+            self.assertEqual(reopened["preview"]["pixel_sha256"], native["preview"]["pixel_sha256"])
+            samples = [sample["value"] for sample in reopened["image"]["samples"]]
+            self.assertEqual(samples, [[15, 25, 35], [120 + index, 34, 56], [15, 25, 35]])
             with Image.open(fixture["project"] / fixture["body"]["path"]) as base, Image.open(
                 fixture["project"] / member["path"]
             ) as candidate:

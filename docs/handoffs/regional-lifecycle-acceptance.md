@@ -1,6 +1,6 @@
 # Regional master lifecycle acceptance
 
-[Issue #115](https://github.com/penica/character_mcp/issues/115)
+[Issue #115](https://github.com/penica/character_mcp/issues/115) · [MCP call examples and response handoffs](regional-mcp-workflow.md)
 
 The disposable test starts the normal server CLI twice on loopback. A Python MCP SDK client runs the regional writer against a synthetic project and then reconnects to verify its outputs. A separate read-only Body binding verifies the independent Body release against the same project. Run the test from the repository root with the approved Python environment.
 
@@ -19,6 +19,10 @@ The test seeds a regional-only approved composite and companion, a same-name una
 5. Call `plan_publication_intent` with `publication_kind: first` and the sealed review and derivative pins. Record a fixture-only decision against that exact intent digest via `record_project_owner_decision`. Plan `publish_approved_set` with its decision reference, then submit the returned write arguments. An exact write retry reopens the completed result. The first publication has no predecessor archive. The legacy PNG and companion stay at their original paths. A later manifest-backed supersession uses the existing archive flow and exact current-manifest pin.
 6. Plan and commit each governed change against the latest exact document pin. The test records the eight release rows, source authority decision, progress and publication status, and adds exact checksum entries. Reopen all documents and the published set in a new SDK session. Call `validate_project` with `persist: false` on each binding against its exact release root. Validation grants must be entries in that binding's revision roots, so the fixture uses a separate Body validator with project lifecycle disabled.
 
+The fixture resolves mapped sources through `discover_artifacts` and uses fresh-client discovery for the paged active release, retained candidates and QC exports. It verifies the cyan and magenta overlay against native samples, reopens the saved comparisons and QC report, and checks a 24 × 24 native image block against exact boundary samples. It writes and reopens two `record_edit` versions using the previous version's pin. The exported snapshot links the verified candidate and evidence without recording an artistic approval.
+
+The regional writer also advertises both reference-generation workflows. It runs `reference_inpaint` against a synthetic loopback ComfyUI backend with the staged legacy reference, independent sampler mask and protected permission on a native-size canvas. The test restores a donor from the completed record, checks pin continuity and the protected owner gate, then verifies an exact offline replay. The generated test candidate is retained in the disposable job and stays outside the eight-member selection.
+
 The protected edit fixture uses an approved synthetic Body image as a permitted supporting input and checks each result independently against that source. It changes exactly 400 RGB pixels inside the permission mask, preserves all samples outside it, and exercises native crop readback. The legacy regional composite is staged and verified separately. The test exercises authority substitution with the unapproved duplicate's hash, wrong hash, missing review and publication consent, incomplete membership, cross-workstream export and publication, mismatched decision intent and bytes changed after approval. Deliberate file drift occurs only inside the disposable fixture.
 
 ## Production read-only checkpoint
@@ -33,8 +37,19 @@ The HTTPS endpoint returned build `134c2b55b018adb2d64dc9c2d84054da9c107dca` wit
 
 The regional governance fixture uses sibling Markdown targets. Generic governance cannot create a regional `AGENTS.md` because it protects AGENTS files and keeps generic status and decision documents outside release roots. If the owner chooses to add regional instructions, provision that document through the applicable operator workflow. Inspect the native card by encoded hash and use the release validator for reopened native panel comparisons. The card exceeds the ordinary decoded inspection limit.
 
-The fixture verifies 1536 × 1536 PNG handling and protected compositing. FLUX.2 Klein text-to-image and image-to-image accept dimensions through 1024 in multiples of 16. The two-reference recipe fixes both input and output at 512 × 512. Regional crop and restore can prepare a smaller generation input, then place the returned donor on the native canvas under a pinned permission mask. No model or production deployment was exercised. See the [generation guide](../mcp-guides/comfy_generate.md) and [regional generation guide](../mcp-guides/regional_generation.md).
+The fixture verifies 1536 × 1536 PNG handling and protected compositing. FLUX.2 Klein text-to-image and image-to-image accept dimensions through 1024 in multiples of 16. The two-reference recipe fixes both input and output at 512 × 512. Regional crop and restore can prepare a smaller generation input, then place the returned donor on the native canvas under a pinned permission mask. Synthetic ComfyUI responses exercised the public generation handoffs. Actual inference and production deployment were outside the fixture. See the [generation guide](../mcp-guides/comfy_generate.md) and [regional generation guide](../mcp-guides/regional_generation.md).
 
 The operator must authorize any separate regional production service, route and connector. The fixture uses an internal SDK client over the public MCP transport contract. External ChatGPT coordinator acceptance and real owner approval remain separate.
 
-The fixture computes exact future registry grants from independent synthetic bytes before startup. For real candidates, the existing static policy needs those grants after candidate hashes are known. The separate registry lane is evaluating exact output-path grants with hash-derived identities.
+The fixture grants exact first-release destinations and a release version without precomputing future hashes. Publication derives each identity from the reviewed encoded bytes and binds it to the owner decision. Registry transitions reopen the completed publication receipt using its plan SHA-256.
+
+## Verification environment
+
+Released Python MCP SDK 2.3.0 over loopback Streamable HTTP. Run the focused public transport acceptance with the repository's stable SDK environment.
+
+```sh
+PYTHONPATH=tests python -m unittest -v \
+  test_regional_lifecycle \
+  test_streamable_http.StreamableHTTPTest.test_regional_generation_public_round_trip \
+  test_native_inpaint.NativeInpaintTests.test_reference_inpaint_from_prepare_to_approved_replay
+```
