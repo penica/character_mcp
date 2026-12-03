@@ -24,6 +24,27 @@ def identity_policy(config):
     return config.publication_asset_id_policy if config is not None else None
 
 
+
+def require_configured_identity_policy(config, release, predecessors, selected):
+    """Recognize legacy content identities without guessing a project policy."""
+    if config is None or identity_policy(config) is not None:
+        return
+
+    def content_addressed(asset_id, digest):
+        return isinstance(asset_id, str) and bool(digest) and asset_id.endswith(digest)
+
+    destinations = {f"{release}/{row['published_filename']}": row["sha256"] for row in selected}
+    existing = any(content_addressed(row.get("asset_id"), row["sha256"]) for row in predecessors)
+    granted = any(
+        content_addressed(asset_id, destinations[path])
+        for grant in release_grants(config, release).values()
+        for asset_id, paths in grant.rows.items()
+        for path in paths if path in destinations
+    )
+    if existing or granted:
+        raise ValueError("Configure publication_asset_id_policy for the content-addressed release before approval.")
+
+
 def manifest_policy(manifest, config, *, historical=False):
     """Unmarked manifests predate the opt-in policy and remain readable."""
     if "asset_id_policy" not in manifest:

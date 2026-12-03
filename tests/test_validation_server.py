@@ -165,6 +165,13 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             call = partial(self.call, client, path, await self.connect(client, path))
             conflict = await call("plan_publication_intent", request, error=True)
             self.assertIn("conflicting registry grants", str(conflict))
+        no_policy = json.loads(original_config)
+        del no_policy["publication_asset_id_policy"]
+        config_path.write_text(json.dumps(no_policy))
+        async with self.transport(fixture_mode="lifecycle") as client:
+            call = partial(self.call, client, path, await self.connect(client, path))
+            missing_policy = await call("plan_publication_intent", request, error=True)
+            self.assertIn("Configure publication_asset_id_policy", str(missing_policy))
         config_path.write_text(json.dumps(config))
         async with self.transport(fixture_mode="lifecycle") as client:
             call = partial(self.call, client, path, await self.connect(client, path))

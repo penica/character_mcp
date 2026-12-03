@@ -64,6 +64,7 @@ from publication_identity import (
     registry_state,
     release_grants,
     require_asset_id,
+    require_configured_identity_policy,
     verify_predecessor,
 )
 
@@ -538,6 +539,7 @@ def _plan(root, release, spec, active, scope, root_binding):
         _snapshot(root, _path_parts(path), digest, FILE_LIMIT)
     if archive:
         _check_archive_absent(root, archive)
+    require_configured_identity_policy(scope, spec["release_root"], prior_members, review["members"])
     policy = identity_policy(scope)
     prior_policy = manifest_policy(prior, scope)
     if prior_policy:
