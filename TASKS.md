@@ -327,6 +327,7 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 - `[o]` Enable scoped Master Body derivative, documentation, registry and validation grants. Verify current pins, preflight the exact configuration, and verify live read-only discovery and plans.
 - `[o]` Record publication-backed approval registry entries. Preserve protected-document boundaries and derive append-only records from the exact committed release and owner decision. Verify shortened or stale pins, unrelated release grants, retry, and absence of unauthorized changes using disposable MCP.
+- `[o]` Handle bounded validation of historical Daisy data. Production read-only validation identified four historical ZIPs over the per-file limit, exhaustion of the repository scan byte budget, and a legacy v1.0 archive manifest without a trusted manifest pin. Add streamed hashing with bounded operator-defined work and explicit legacy archive pins, with default limits preserved. Test oversize input, budget exhaustion and mutation on disposable data.
 - `[]` Finish Daisy-shaped registry and checksum compatibility and complete the disposable end-to-end readiness exercise. Consider recurring derivative grants using a constrained policy that keeps both an approved, pinned intent and a safe retirement check.
 
 ## Task Log

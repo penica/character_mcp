@@ -42,3 +42,19 @@ Consider version-derived overview grants in a follow-up design only if they
 can restrict root, basename pattern, canonical next version and selected
 sealed bytes, and bind retirement and replacement to the exact reviewed
 intent. Exact per-version grants remain the active configuration rule.
+
+## Production discovery checkpoint
+
+Both `govern_project` and `validate_project` are exposed on the Daisy binding.
+A controlled Markdown plan verified the current document pin and reopened
+the unchanged bytes. The Master Body plan pinned eight r04 candidates from
+the export record and independently calculated the configured seven-panel
+overview hash. The existing overview pin verified, and the proposed
+destination was unoccupied. No review or publication was committed.
+
+Release validation verified the active members and native overview, and
+reported the legacy v1.0 archive manifest without a trusted manifest pin.
+The read-only repository scan identified four over-limit historical ZIPs and
+exhausted its byte budget. The validator returned those as unavailable
+checks. Improve bounds and the exact older archive pin before reporting
+complete production verification.
