@@ -9,14 +9,15 @@ import os
 from pathlib import Path
 import re
 import stat
+from struct import pack
 from tempfile import TemporaryDirectory
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import uuid4
 
 from mcp.server.mcpserver import Image as MCPImage
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
-from PIL import Image, ImageChops, ImageMath
+from PIL import Image, ImageChops, ImageMath, PngImagePlugin
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
@@ -331,7 +332,8 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
             nonlocal remaining
             path = packet / f"{role}.png"
             if image is not None:
-                image.save(path, format="PNG")
+                options = png_color_options(base) if role in {"original", "proposed"} or box else {}
+                image.save(path, format="PNG", **options)
             else:
                 with Image.open(path, formats=["PNG"]) as saved:
                     image = saved.copy()
@@ -358,7 +360,7 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
             record("overlay", overlay)
         if include_proposed:
             record("proposed", result)
-            comparison = save_pair(base, result, packet / "comparison.png")
+            comparison = save_pair(base, result, packet / "comparison.png", **png_color_options(base))
             record("comparison", None, scale=comparison["scale"])
         if include_difference:
             record("difference", ImageChops.difference(base.convert("RGB"), result.convert("RGB")))
@@ -371,8 +373,24 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
     return artifacts
 
 
+def png_color_description(image):
+    return tuple(image.info.get(key) for key in ("icc_profile", "srgb", "gamma", "chromaticity"))
+
+
+def png_color_options(image):
+    icc, srgb, gamma, chromaticity = png_color_description(image)
+    metadata = PngImagePlugin.PngInfo()
+    if srgb is not None:
+        metadata.add(b"sRGB", pack(">B", srgb))
+    if gamma is not None:
+        metadata.add(b"gAMA", pack(">I", round(gamma * 100000)))
+    if chromaticity is not None:
+        metadata.add(b"cHRM", pack(">8I", *(round(value * 100000) for value in chromaticity)))
+    return {"icc_profile": icc, "pnginfo": metadata}
+
+
 def encode_edit_png(base, result, destination):
-    result.save(destination, format="PNG", icc_profile=base.info.get("icc_profile"))
+    result.save(destination, format="PNG", **png_color_options(base))
 
 
 def save_verified(root, base, result, editable, excluded=None, *,
@@ -385,8 +403,8 @@ def save_verified(root, base, result, editable, excluded=None, *,
             saved.load()
             counts = change_counts(base, saved, editable, excluded)
             saved_digest = decoded_pixel_sha256(saved)
-            if saved.info.get("icc_profile") != base.info.get("icc_profile"):
-                raise ExpectedJobError("Saved PNG ICC profile changed. Ask the operator to inspect verification.")
+            if png_color_description(saved) != png_color_description(base):
+                raise ExpectedJobError("Saved PNG color description changed. Ask the operator to inspect verification.")
         if counts["changed_pixels_outside"] or counts["changed_exclusion_pixels"]:
             raise ExpectedJobError("Protected pixels changed. Ask the operator to inspect verification before retrying.")
         if preserve_alpha and counts["changed_alpha_pixels"]:
@@ -426,7 +444,8 @@ def register_protected_edit(mcp, root: Path):
         review_boxes: Annotated[list[ReviewBox] | None, Field(max_length=MAX_REVIEW_BOXES)] = None,
         source_feature_path: str | None = None,
         preserve_feature_path: str | None = None,
-        required_clear: Annotated[list[CoverageCondition], Field(max_length=len(COVERAGE_COLORS))] | None = None,
+        restoration_path: str | None = None,
+        required_clear: Annotated[list[CoverageCondition], Field(max_length=len(get_args(CoverageCondition)))] | None = None,
     ) -> Annotated[CallToolResult, EditResult]:
         """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
 
@@ -435,7 +454,8 @@ def register_protected_edit(mcp, root: Path):
         Request include_difference for an RGB difference and review_boxes for
         native half-open crop pairs. Set include_overlay=false to omit the overlay.
         Supply source_feature_path for bidirectional coverage, optionally with
-        preserve_feature_path. List coverage conditions in required_clear to
+        preserve_feature_path. Declare authorized old-only restoration with
+        restoration_path and explicit donor geometry. List coverage conditions in required_clear to
         block apply when any selected region is nonempty.
         After owner review, apply with the same edit inputs, that review_id,
         and confirmed=true. Use alpha blending to
@@ -453,12 +473,18 @@ def register_protected_edit(mcp, root: Path):
         if donor_feature_path is not None and donor_path is None:
             raise ActionableToolError("Supply donor_feature_path with a donor_path.")
         required_clear = sorted(set(required_clear or []))
-        if set(required_clear) - COVERAGE_COLORS.keys():
+        if set(required_clear) - set(get_args(CoverageCondition)):
             raise ActionableToolError("Select supported coverage conditions in required_clear.")
-        if source_feature_path is None and (preserve_feature_path is not None or required_clear):
-            raise ActionableToolError("Supply source_feature_path for preservation or strict coverage checks.")
+        if source_feature_path is None and (preserve_feature_path is not None or required_clear
+                                            or restoration_path is not None):
+            raise ActionableToolError("Supply source_feature_path for preservation, restoration or strict coverage checks.")
         if source_feature_path is not None and donor_path is None:
             raise ActionableToolError("Supply donor_path for bidirectional feature coverage.")
+        if restoration_path is not None and donor_feature_path is None:
+            raise ActionableToolError("Supply explicit donor_feature_path with restoration_path.")
+        if "unresolved_old_only" in required_clear and restoration_path is None:
+            raise ActionableToolError("Supply restoration_path to require unresolved_old_only to be clear.")
+        restoration = None
         try:
             base, donor, permission, editable, excluded, opacity, feature, alpha, use_alpha, hashes = load_edit_inputs(
                 partial(load_png, root), base_path, mask_path, exclusions_path, donor_path,
@@ -470,6 +496,8 @@ def register_protected_edit(mcp, root: Path):
                 preservation = empty
                 if preserve_feature_path is not None:
                     preservation, hashes["preserve_feature"] = load_mask(root, preserve_feature_path, base.size)
+                if restoration_path is not None:
+                    restoration, hashes["restoration"] = load_mask(root, restoration_path, base.size)
                 donor_geometry = feature if feature is not None else meaningful_donor(
                     donor, None, coverage_threshold,
                 )
@@ -494,12 +522,14 @@ def register_protected_edit(mcp, root: Path):
         if source_feature_path is not None:
             report, coverage_regions = measure_coverage(
                 source, donor_geometry, permission, excluded if excluded is not None else empty,
-                editable, preservation, alpha, opacity, base, result, required_clear,
+                editable, preservation, alpha, opacity, base, result, required_clear, restoration,
             )
             review["feature_coverage"] = {
                 "source_path": source_feature_path,
                 "preserve_path": preserve_feature_path, "report": report,
             }
+            if restoration_path is not None:
+                review["feature_coverage"]["restoration_path"] = restoration_path
         expected_id = sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
         metadata = {
             "review_id": expected_id, "input_sha256": hashes, "color": color,
@@ -526,7 +556,9 @@ def register_protected_edit(mcp, root: Path):
             coverage_image = None
             if source_feature_path is not None and include_overlay:
                 coverage_image = coverage_overlay(base, coverage_regions)
-                metadata["coverage_overlay_legend"] = COVERAGE_COLORS
+                metadata["coverage_overlay_legend"] = {
+                    name: color for name, color in COVERAGE_COLORS.items() if name in coverage_regions
+                }
             if include_proposed or include_difference or review_boxes or coverage_image is not None:
                 try:
                     metadata["artifacts"] = save_preview(

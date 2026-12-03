@@ -59,3 +59,18 @@ def authorize_release_file(scope, release, path):
         shared_depth = min(len(keys), len(prefix))
         if keys[:shared_depth] == list(map(_name_key, prefix[:shared_depth])):
             raise ValueError(f"Lifecycle file {path!r} overlaps a separately configured directory.")
+
+
+def authorize_publication_file(scope, release, path, digest):
+    parts = _path_parts(path)
+    if parts[:len(release)] == release:
+        authorize_release_file(scope, release, path)
+        return
+    grants = scope.external_release_derivatives.get("/".join(release), {})
+    if path not in grants:
+        raise ValueError(
+            f"Lifecycle file {path!r} must be inside the authorized release directory "
+            "or explicitly configured as an external derivative for this release."
+        )
+    if grants[path] != digest:
+        raise ValueError(f"The operator-authorized external derivative SHA-256 differs for {path!r}.")

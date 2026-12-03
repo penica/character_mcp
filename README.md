@@ -23,8 +23,10 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | `discover_artifacts` | Bound scope and optional authorized relative directory or exact mapped Asset ID. | Paged release members and declared scopes, candidate/QC/job listings, and verified file hashes. |
 | `inspect_file` | Bound root, relative PNG, JSON or Markdown path, and optional hash or native pixel region. | Byte pin, file metadata, document content or exact PNG samples and a native image preview. |
 | `stage_project_inputs` | Bound project and job IDs, ordered pinned project paths or mapped Asset MCP IDs. | A sealed job packet and verified job-relative input references. |
+| `record_edit` | Bound IDs, record version, and structured provenance with pinned evidence. | Reviewed write arguments or an immutable job record with a file pin. |
 | `export_job_results` | Bound IDs, job-relative outputs, and exact project-relative destinations. | A pinned export plan or verified batch receipt with an optional inline PNG preview. |
 | `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. For refinements, include a pinned prior definition. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
+| [`prepare_donor`](docs/mcp-guides/prepare_donor.md) | Pinned aligned donor, native feature and permission masks, and optional restoration source. | Prepared RGBA donor, restoration diagnostics, and protected preview arguments. |
 | `protected_edit` | Base, mask, optional exclusions, and an aligned donor or solid color. Show the preview to the owner, then pass the review ID and `confirmed=true` with the same inputs. | Preview overlay and donor coverage, or verified PNG path, hashes, and protected-pixel count. |
 | `align_reference` | Source, target canvas dimensions, and either a crop placement or corresponding landmarks. | Aligned transparent PNG path, transform, residuals, hashes, and placement geometry when used. |
 | `review_images` | Base and result, with optional crop boxes, mask, ordered panels, or named pixel checks. | Comparison and diagnostic images, artifact pins, and JSON evidence. |
@@ -125,6 +127,12 @@ Keep the job files and original `write_arguments` through recovery. For interrup
 
 For the complete stage, place, edit, review, and export sequence, use the [project job workflow](skills/character-protected-edit/references/project-job.md).
 
+### Keep an edit record and export a bundle
+
+With a project binding, use `record_edit` to plan and write immutable JSON versions. Record technical checks and caller-attested owner decisions independently. Use the written record ref to reopen the next action with `inspect_file`. [Record contract and handoff](docs/mcp-guides/record_edit.md)
+
+With an operator-configured `evidence_bundles` policy, `export_job_results` can group QC files, copy the exact record, generate a controlled Markdown summary, index member hashes, and return up to four named PNG previews. [Bundle configuration, readback and retry calls](docs/mcp-guides/export_job_results.md#indexed-evidence-bundles)
+
 ### Plan and write artifact packets
 
 Give each call a portable `task_id` of 1–64 characters, such as `rear-check`. Each pinned file reference is an object with `path` (relative to the job root) and `sha256` (64 lowercase hex characters from hashing the file bytes). Use `schema_version: "1.0"` and `execution: "plan"` or omit both to use those defaults. Review `blockers`, `metrics`, and `artifacts` from the read-only plan. To publish a successful plan, repeat the same inputs with `execution: "write"` and set `expected_plan_sha256` to the returned `plan_sha256`.
@@ -144,6 +152,8 @@ For a configured project, pass the bound `project_id`, an exact configured `revi
 For `publish_approved_set`, obtain an explicit owner decision tied to the exact sealed review manifest and release version. Record it as caller-attested evidence and verify the instruction with the owner. Plan the publication, then send the entire returned `write_arguments`. If interrupted, retry that exact object with the original prior manifest pin. The manifest switch commits the release. A reader that started on an older manifest can finish with verified open handles, resolve the exact pinned archive, or restart the whole read. Use a local filesystem that supports advisory locking, exclusive creation, atomic same-directory replacement, and file and directory sync. [Publication JSON and interrupted write recovery](skills/character-protected-edit/references/asset-lifecycle.md#publish-the-approved-set)
 
 For project-relative approval and publication, set `"allow_project_lifecycle": true` in the operator's project config and pass the bound `project_id` to both tools. Grant access to that endpoint only to callers authorized for lifecycle operations. Use a release from `revision_roots` and a working directory from `candidate_dirs`. Review the exact file and SHA-256 from the verified export receipt. Requests without `project_id` keep the endpoint's default path base, which is the job root on the standard server. [Project lifecycle example and path restrictions](skills/character-protected-edit/references/asset-lifecycle.md#review-and-publish-a-configured-project)
+
+For a declared overview outside the release directory, configure its exact project-relative path and SHA-256 for that release. [External overview setup and calls](docs/mcp-guides/publish_approved_set.md#external-overview-on-a-configured-project)
 
 ## Use the cross-agent bundle
 
@@ -256,7 +266,7 @@ With a configured endpoint, start with `get_context({})` to discover the exact b
 
 Client configuration and skill discovery can be checked separately from model login. The interactive tool-call check requires a signed-in Claude or Codex session, or a configured Pi model provider. A deployed endpoint can also require MCP sign-in.
 
-Confirm the server exposes the ten tools that use only `--edit-root` alongside `get_context` and `get_tool_guide`. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
+Confirm the server exposes the eleven tools that use only `--edit-root` alongside `get_context` and `get_tool_guide`. Invoke the skill and ask it to preview changing `base.png` to `#ee8833` through `mask.png`. Expect `awaiting_review` and a cyan overlay over the center 4×4 region. View the overlay and explicitly approve it before allowing apply. Expect `verified`, an output path and SHA-256, and `changed_pixels_outside: 0`. Request optional `review_images` evidence and check that it returns a comparison preview and evidence path.
 
 ## Production tool plans
 

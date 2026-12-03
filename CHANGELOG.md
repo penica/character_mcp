@@ -10,7 +10,13 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Fresh validation runs include synthetic Travel Kit inputs and independent pixel expectations, with MCP-only Phase 4 acceptance calls for T01–T20 and a pinned synthetic Asset mapping.
+
+- Immutable, versioned edit provenance with pinned evidence and separate technical and artistic decisions. Configured QC export bundles add a hash index, generated Markdown summaries, and ordered named PNG previews.
+
 - Bound, read-only release, candidate, QC, job and mapped Asset discovery with verified SHA-256 snapshots. Context reports registered capabilities, unavailable reasons, limits and job retention.
+- Operator-configured external derivative paths and SHA-256 pins per project release, with verified archival and retry through the existing publication transaction.
+
 - Operator opt-in for project-relative approval and publication of exact exported bytes. The existing lifecycle tools accept a project ID and enforce configured release and review paths.
 - Inspection, exact edit previews, and saved review PNGs share a versioned decoded-pixel SHA-256 alongside file hashes.
 - Pinned edit-mask revisions with editable geometry changes, bounded morphology, inward opacity, and verified native difference overlays.
@@ -18,6 +24,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 - Replay pinned RGB/RGBA protected edits with `protected_composite_v1`, with separate decoded pixels, encoded bytes, ICC, protection, and alpha evidence.
 
 - MCP initialization instructions direct Character MCP requests to `get_context`, which provides calls for loading the canonical protected-edit workflow and its named references through `get_tool_guide`. Both discovery tools advertise the MCP read-only hint.
+- Prepare aligned donors with matte cleanup, inward feather, pinned restoration evidence, and exact old-silhouette restoration for protected preview.
 - Read-only `inspect_file` for bound project and job files, with optional byte pinning, document readback, PNG pixel samples, and native MCP previews and crops.
 
 - Opt-in bidirectional feature coverage with native region boxes, a review overlay, and selectable strict apply conditions.

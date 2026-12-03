@@ -10,6 +10,7 @@ from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
+import re
 import socket
 from struct import pack
 import subprocess
@@ -24,7 +25,9 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from PIL import Image, ImageCms, PngImagePlugin
 
+
 import prepare_candidates as candidates
+from prepare_donor import write_packet
 from skill_catalog import SKILL_FILES, SKILL_NAME, SKILL_URI
 from validation_fixture import provision_fixture
 
@@ -34,11 +37,11 @@ DISCOVERY_TOOLS = {"get_context", "get_tool_guide"}
 ROOT_TOOLS = DISCOVERY_TOOLS | {
     "protected_edit", "align_reference", "review_images", "build_edit_mask",
     "artifact_source_packet", "artifact_stage_packet", "artifact_verify_replay",
-    "prepare_candidates", "prepare_approval_set", "publish_approved_set",
+    "prepare_candidates", "prepare_approval_set", "publish_approved_set", "prepare_donor",
 }
 
 
-BOUND_TOOLS = {"inspect_file", "stage_project_inputs", "export_job_results", "discover_artifacts"}
+BOUND_TOOLS = {"inspect_file", "stage_project_inputs", "export_job_results", "discover_artifacts", "record_edit"}
 
 
 class CommandLineTest(unittest.TestCase):
@@ -51,6 +54,20 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("installed MCP SDK lacks mcp.server.skills", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_donor_packet_write_fault_cleans_up_and_can_retry(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = Image.new("RGB", (4, 3), (10, 20, 30))
+            artifacts = {"proposed": base}
+            with patch("prepare_donor.save_pair", side_effect=OSError("interrupted comparison write")):
+                with self.assertRaises(OSError):
+                    write_packet(root, artifacts, base, base, {}, None)
+            self.assertEqual(list(root.iterdir()), [])
+            result = write_packet(root, artifacts, base, base, {}, None)
+            evidence = result.structured_content["evidence"]
+            self.assertEqual(sha256((root / evidence["path"]).read_bytes()).hexdigest(),
+                             evidence["sha256"])
 
     def test_invalid_configuration(self):
         with TemporaryDirectory() as directory:
@@ -269,6 +286,272 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(before, set(root.iterdir()))
             self.assertEqual({path: path.read_bytes() for path in originals}, originals)
 
+    async def test_prepare_donor_restoration_t09_to_t12(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "job"
+            project = Path(directory) / "project"
+            root.mkdir()
+            project.mkdir()
+            config = Path(directory) / "binding.json"
+            config.write_text(json.dumps({
+                "project_id": "donor-fixture", "job_id": "restoration",
+                "project_root": str(project), "candidate_dirs": [], "qc_dirs": [], "revision_roots": [],
+            }))
+            size = (8, 5)
+            metadata = PngImagePlugin.PngInfo()
+            metadata.add(b"sRGB", b"\x00")
+            metadata.add(b"gAMA", pack(">I", 45455))
+            chromaticity = (31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000)
+            metadata.add(b"cHRM", pack(">8I", *chromaticity))
+
+            def png(name, mode, fill, samples=(), *, profile=False):
+                image = Image.new(mode, size, fill)
+                for point, value in samples:
+                    image.putpixel(point, value)
+                path = root / (name + ".png")
+                image.save(path, pnginfo=metadata if profile else None)
+                return {"path": path.name, "sha256": sha256(path.read_bytes()).hexdigest()}
+
+            def binary(name, points):
+                return png(name, "L", 0, [(point, 255) for point in points])
+
+            donor_region = {(x, y) for x in range(1, 4) for y in range(1, 4)}
+            extension, under_material, excluded, kept, clean = [(x, 2) for x in (4, 5, 6, 7, 0)]
+            kept_overlap, excluded_overlap = (7, 3), (6, 1)
+            source_region = donor_region | {extension, under_material, excluded, kept, kept_overlap}
+            base_color = (10, 20, 30, 71)
+            old_color = (99, 88, 77, 42)
+            colored = [(point, old_color) for point in source_region - donor_region]
+            args = {
+                "base": png("base", "RGBA", base_color, colored, profile=True),
+                "donor": png("donor", "RGBA", (250, 1, 3, 255), [
+                    (point, (120, 90, 70, 129)) for point in donor_region
+                ], profile=True),
+                "permission": png("permission", "L", 255, [(clean, 0)]),
+                "source_feature": binary("source", source_region),
+                "donor_feature": binary("feature", donor_region | {kept_overlap, excluded_overlap, clean}),
+                "preservation": binary("keep", (kept, kept_overlap)),
+                "exclusions": binary("exclude", (excluded, excluded_overlap)),
+                "matte": png("matte", "L", 255, [(point, 128) for point in donor_region]),
+                "donor_background": "#14283c",
+                "feather_width": 1,
+            }
+            external = binary("external", (extension, excluded, kept, clean, (0, 0)))
+            support = binary("support", (extension, under_material, excluded, kept))
+            plate = png("plate", "RGB", (43, 62, 81), profile=True)
+            patch = png("patch", "RGBA", (192, 34, 65, 255), [
+                (under_material, (33, 22, 11, 254)),
+            ], profile=True)
+
+            async with self.session("--edit-root", str(root), "--project-config", str(config)) as session:
+                tools = {row.name: row for row in (await session.list_tools()).tools}
+                self.assertEqual(set(tools), ROOT_TOOLS | BOUND_TOOLS)
+                context = (await session.call_tool("get_context", {})).structured_content
+                self.assertEqual(context["path_bases"]["prepare_donor"], "job_root")
+                guide = context["guide_calls"]["prepare_donor"]
+                loaded = await session.call_tool(guide["name"], guide["arguments"])
+                self.assertFalse(loaded.is_error, loaded.content)
+                self.assertEqual(loaded.structured_content["status"], "available")
+                self.assertIn("restored_old_only", loaded.structured_content["markdown"])
+
+                async def prepare(**options):
+                    result = await session.call_tool("prepare_donor", {**args, **options})
+                    self.assertFalse(result.is_error, result.content)
+                    data = result.structured_content
+                    evidence = data["evidence"]
+                    record = (root / evidence["path"]).read_bytes()
+                    self.assertEqual(sha256(record).hexdigest(), evidence["sha256"])
+                    self.assertEqual(json.loads(record), {k: v for k, v in data.items() if k != "evidence"})
+                    for artifact in data["artifacts"].values():
+                        raw = (root / artifact["path"]).read_bytes()
+                        self.assertEqual(artifact["sha256"], sha256(raw).hexdigest())
+                    comp = data["artifacts"]["comparison"]
+                    self.assertEqual(sha256(b64decode(result.content[comp["content_index"]].data)).hexdigest(),
+                                     comp["sha256"])
+                    return data
+
+                def read(data, role):
+                    with Image.open(root / data["artifacts"][role]["path"]) as saved:
+                        return saved.copy()
+
+                blocked = await prepare(strict=True)
+                self.assertEqual(blocked["status"], "blocked")
+                self.assertIsNone(blocked["next_call"])
+                self.assertEqual(blocked["regions"]["unresolved"], {"pixels": 3, "bbox": [4, 2, 7, 3]})
+                self.assertEqual(read(blocked, "proposed").getpixel(extension), old_color)
+                empty = await prepare(permission=binary("empty", ()))
+                self.assertEqual(empty["status"], "blocked")
+                self.assertIsNone(empty["next_call"])
+                self.assertEqual(empty["regions"]["unresolved"], blocked["regions"]["unresolved"])
+                self.assertEqual(read(empty, "effective_alpha").getbbox(), None)
+                for invalid in (
+                    {"restoration": "solid_color", "solid_color": "#274057"},
+                    {"donor": {**args["donor"], "sha256": "0" * 64}},
+                    {"donor": png("wrong_profile", "RGB", (0, 0, 0))},
+                ):
+                    error = await session.call_tool("prepare_donor", {**args, **invalid})
+                    self.assertTrue(error.is_error, error.content)
+
+                plate_options = {"restoration": "reference_plate", "restoration_support": support,
+                                 "restoration_image": plate}
+                plated = await prepare(**plate_options)
+                self.assertEqual(read(plated, "proposed").getpixel(under_material), (43, 62, 81, 42))
+                self.assertEqual(plated["regions"]["restored"], {"pixels": 2, "bbox": [4, 2, 6, 3]})
+                # Deliberately keep the excluded remnant to exercise strict success.
+                strict = await prepare(**plate_options, strict=True,
+                                       preservation=binary("keep_extra", (kept, kept_overlap, excluded)))
+                self.assertEqual(strict["status"], "prepared")
+                strict_call = strict["next_call"]
+                strict_preview = await session.call_tool(strict_call["name"], strict_call["arguments"])
+                self.assertFalse(strict_preview.is_error, strict_preview.content)
+                strict_coverage = strict_preview.structured_content["feature_coverage"]
+                self.assertEqual(strict_coverage["failures"], [])
+                self.assertEqual(strict_coverage["regions"]["unresolved_old_only"]["pixels"], 0)
+
+                patched = await prepare(restoration="explicit_patch", restoration_image=patch,
+                                        restoration_support=support)
+                self.assertEqual(read(patched, "proposed").getpixel(extension), (192, 34, 65, 42))
+                self.assertEqual(read(patched, "proposed").getpixel(under_material), old_color)
+                self.assertEqual(read(patched, "unresolved").getpixel(under_material), 255)
+
+                baked = await prepare(matte_mode="unmix_only")
+                self.assertEqual(read(baked, "prepared_donor").getpixel((2, 2)), (219, 140, 80, 129))
+
+                solid_options = dict(restoration="solid_color", external_restoration=external,
+                                     solid_color="#274057")
+                solid, repeat = await asyncio.gather(prepare(**solid_options), prepare(**solid_options))
+                first_donor = solid["artifacts"]["prepared_donor"]
+                second_donor = repeat["artifacts"]["prepared_donor"]
+                self.assertNotEqual(first_donor["path"], second_donor["path"])
+                self.assertEqual(first_donor["sha256"], second_donor["sha256"])
+                self.assertEqual(solid["regions"]["restored"], {"pixels": 1, "bbox": [4, 2, 5, 3]})
+                alpha = read(solid, "effective_alpha")
+                self.assertEqual(alpha.getpixel(extension), 255)
+                self.assertEqual(alpha.getpixel((1, 1)), 33)
+                self.assertEqual(alpha.getpixel((2, 2)), 65)
+                prepared = read(solid, "prepared_donor")
+                self.assertEqual(prepared.getpixel((1, 1)), (219, 140, 80, 33))
+                self.assertEqual(prepared.getchannel("A").tobytes(), alpha.tobytes())
+                next_call = solid["next_call"]
+                self.assertNotIn("opacity_path", next_call["arguments"])
+                preview = await session.call_tool(next_call["name"], next_call["arguments"])
+                self.assertFalse(preview.is_error, preview.content)
+                preview = preview.structured_content
+                self.assertEqual(preview["input_sha256"], next_call["input_sha256"])
+                self.assertEqual(preview["proposed_pixel_sha256"], next_call["proposed_pixel_sha256"])
+                coverage = preview["feature_coverage"]
+                regions = coverage["regions"]
+                self.assertEqual(regions["old_only"], solid["regions"]["old_only"])
+                self.assertEqual(regions["restored_old_only"], solid["regions"]["restored"])
+                self.assertEqual(regions["unresolved_old_only"], solid["regions"]["unresolved"])
+                for key, count in {
+                    "S": len(source_region), "D": 12, "P": 39, "E": 2, "K": 2,
+                    "incoming_over_exclusions": 1, "incoming_outside_effective_permission": 2,
+                    "outgoing_blocked_by_exclusions": 1, "outgoing_outside_permission": 0,
+                    "absent_effective_replacement": 2, "partial_effective_replacement": 9,
+                    "preservation_changed": 0,
+                }.items():
+                    self.assertEqual(regions[key]["pixels"], count, key)
+                preview_artifacts = {item["role"]: item for item in preview["artifacts"]}
+                with Image.open(root / preview_artifacts["coverage_overlay"]["path"]) as overlay:
+                    for point, condition in ((extension, "restored_old_only"), (under_material, "unresolved_old_only")):
+                        self.assertEqual(overlay.getpixel(point)[:3],
+                                         tuple(bytes.fromhex(preview["coverage_overlay_legend"][condition][1:])))
+
+                async def call(tool, arguments):
+                    reply = await session.call_tool(tool, arguments)
+                    self.assertFalse(reply.is_error, reply.content)
+                    return reply.structured_content
+
+                gate_args = {**next_call["arguments"], "required_clear": ["unresolved_old_only"]}
+                gated = await call("protected_edit", gate_args)
+                self.assertEqual(gated["feature_coverage"]["failures"], ["unresolved_old_only"])
+                before = set(root.iterdir())
+                rejected = await session.call_tool("protected_edit", {
+                    **gate_args, "stage": "apply", "confirmed": True, "review_id": gated["review_id"],
+                })
+                self.assertTrue(rejected.is_error)
+                self.assertIn("Required coverage conditions failed", rejected.content[0].text)
+                stale = await session.call_tool("protected_edit", {
+                    **next_call["arguments"], "stage": "apply", "confirmed": True,
+                    "review_id": preview["review_id"], "restoration_path": "external.png",
+                })
+                self.assertTrue(stale.is_error)
+                self.assertIn("fresh preview", stale.content[0].text)
+                self.assertEqual(set(root.iterdir()), before)
+
+                applied = await session.call_tool(next_call["name"], {
+                    **next_call["arguments"], "stage": "apply", "confirmed": True,
+                    "review_id": preview["review_id"],
+                })
+                self.assertFalse(applied.is_error, applied.content)
+                applied = applied.structured_content
+                output_bytes = (root / applied["output_path"]).read_bytes()
+                self.assertEqual(sha256(output_bytes).hexdigest(), applied["output_sha256"])
+                self.assertEqual(applied["output_pixel_sha256"], next_call["proposed_pixel_sha256"])
+                with Image.open(BytesIO(output_bytes)) as output:
+                    self.assertEqual(output.info["srgb"], 0)
+                    self.assertEqual(output.info["gamma"], 0.45455)
+                    self.assertEqual(output.info["chromaticity"], tuple(v / 100000 for v in chromaticity))
+                    self.assertEqual(output.tobytes(), read(solid, "proposed").tobytes())
+                    for y in range(size[1]):
+                        for x in range(size[0]):
+                            point = (x, y)
+                            expected = old_color if point in source_region - donor_region else base_color
+                            if point in donor_region:
+                                weight = 65 if point == (2, 2) else 33
+                                rgb = tuple((foreground * weight + background * (255 - weight) + 127) // 255
+                                            for foreground, background in zip((219, 140, 80), base_color[:3]))
+                                expected = (*rgb, base_color[3])
+                            if point == extension:
+                                expected = (39, 64, 87, 42)
+                            self.assertEqual(output.getpixel(point), expected, point)
+                self.assertEqual(applied["feature_coverage"], coverage)
+                for key in ("changed_exclusion_pixels", "changed_pixels_outside", "changed_alpha_pixels"):
+                    self.assertEqual(applied["counts"][key], 0)
+
+                output_ref = {"path": applied["output_path"], "sha256": applied["output_sha256"]}
+                for artifact in (preview_artifacts["proposed"], output_ref):
+                    inspected = await call("inspect_file", {
+                        "root": "job", "path": artifact["path"], "expected_sha256": artifact["sha256"],
+                        "pixels": [extension, under_material, kept, excluded, clean],
+                    })
+                    self.assertEqual(inspected["image"]["pixel_sha256"], next_call["proposed_pixel_sha256"])
+                    self.assertEqual([sample["value"] for sample in inspected["image"]["samples"]],
+                                     [[39, 64, 87, 42], *[list(old_color)] * 3, list(base_color)])
+
+                replay = await call("artifact_verify_replay", {
+                    "task_id": "prepared-donor", "check_kind": "offline_fixture",
+                    "recipe_id": "protected_composite_v1", "donor_blend": "alpha",
+                    "base_ref": args["base"], "patch_ref": {
+                        key: first_donor[key] for key in ("path", "sha256")
+                    },
+                    "mask_ref": args["permission"], "exclusions_ref": args["exclusions"],
+                    "expected_ref": output_ref,
+                })
+                self.assertEqual(replay["status"], "verified")
+                self.assertTrue(replay["metrics"]["file_match"])
+                self.assertTrue(replay["metrics"]["pixel_match"])
+                self.assertEqual(replay["metrics"]["counts"], applied["counts"])
+
+                diagnostic = await call("review_images", {
+                    "base_path": args["base"]["path"], "result_path": output_ref["path"],
+                    "mask_path": solid["artifacts"]["permission"]["path"],
+                    "exclusions_path": args["exclusions"]["path"],
+                    "protected_masks": {"preservation": args["preservation"]["path"]},
+                    "require_unchanged_alpha": True, "views": ["change", "permission", "exclusions"],
+                    "native_crops": [{"label": "Restoration", "path": output_ref["path"], "box": [4, 2, 8, 3]}],
+                    "image_output": "native-1",
+                })
+                self.assertTrue(diagnostic["checks"]["passed"])
+                self.assertEqual(diagnostic["checks"]["protected_masks"]["preservation"]["checked_pixels"], 2)
+                crop = diagnostic["artifacts"]["native_crops"][0]
+                with Image.open(root / crop["path"]) as detail:
+                    self.assertEqual([detail.getpixel((x, 0)) for x in range(4)], [(39, 64, 87, 42), *[old_color] * 3])
+
+                rgb = await prepare(base=png("rgb_base", "RGB", (10, 20, 30), profile=True))
+                self.assertEqual(read(rgb, "proposed").mode, "RGB")
+
     @unittest.skipUnless(HAS_SKILLS, "Requires the pinned Skills SDK")
     async def test_skills_extension_and_exact_resource_bytes(self):
         from mcp import Client
@@ -472,11 +755,14 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 with Image.open(BytesIO(b64decode(image.data))) as preview:
                     self.assertEqual(preview.size, (512, 288))
 
-                # A legacy derivative outside the release cannot be archived or retired by this route.
-                outside = "Originals/reference-a.png"
-                outside_bytes = (project / outside).read_bytes()
+                # Model a legacy overview under a sibling project directory.
+                outside = "Turnarounds/overview-v1.0.png"
+                outside_bytes = (project / "Originals/reference-a.png").read_bytes()
+                (project / outside).parent.mkdir()
+                (project / outside).write_bytes(outside_bytes)
+                outside_pin = sha256(outside_bytes).hexdigest()
                 external_prior = {**prior, "derived_overview": {
-                    "path": outside, "sha256": sha256(outside_bytes).hexdigest(),
+                    "path": outside, "sha256": outside_pin, "panels": [],
                 }}
                 external_bytes = json.dumps(external_prior).encode()
                 external_pin = sha256(external_bytes).hexdigest()
@@ -486,16 +772,54 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 })
                 external_packet = await call(session, prepare, external_plan["write_arguments"])
                 external_review_pin = external_packet["review_manifest_sha256"]
-                await reject(session, publish, {
+                publication = {
                     **publication, "expected_current_manifest_sha256": external_pin,
                     "review_manifest_path": external_packet["review_manifest_path"],
                     "review_manifest_sha256": external_review_pin,
                     "owner_approval": {**approval, "review_manifest_sha256": external_review_pin},
-                }, "inside the authorized release")
+                }
+                await reject(session, publish, publication, "inside the authorized release")
                 self.assertEqual((project / outside).read_bytes(), outside_bytes)
                 self.assertEqual((project / prior_path).read_bytes(), external_bytes)
-                (project / prior_path).write_bytes(prior_bytes)
 
+            prior_bytes = external_bytes
+            prior_files[outside] = outside_bytes
+            packet = external_packet
+            approval = publication["owner_approval"]
+            new_overview = "Turnarounds/overview-next.png"
+            other_overview = "Turnarounds/other-overview.png"
+            derivative = {
+                "review_path": overview["path"], "published_path": new_overview,
+                "role": "overview", "sha256": overview["sha256"],
+            }
+            publication["derived_files"] = [derivative]
+            fields["revision_roots"].append("Other Release")
+            fields["external_release_derivatives"] = {
+                release: {new_overview: overview["sha256"]},
+                "Other Release": {outside: outside_pin, other_overview: overview["sha256"]},
+            }
+            config.write_text(json.dumps(fields))
+            async with self.session(*args) as session:
+                await reject(session, publish, publication, "explicitly configured as an external derivative for this release")
+            del fields["external_release_derivatives"]["Other Release"][outside]
+            fields["external_release_derivatives"][release][outside] = "0" * 64
+            config.write_text(json.dumps(fields))
+            async with self.session(*args) as session:
+                await reject(session, publish, publication, "operator-authorized external derivative SHA-256")
+            fields["external_release_derivatives"][release][outside] = outside_pin
+            config.write_text(json.dumps(fields))
+            async with self.session(*args) as session:
+                await reject(session, publish, {**publication, "derived_files": [
+                    {**derivative, "published_path": other_overview},
+                ]}, "explicitly configured as an external derivative for this release")
+                old_overview = project / outside
+                old_overview.write_bytes(b"stale overview")
+                await reject(session, publish, publication, "SHA-256")
+                old_overview.unlink()
+                old_overview.symlink_to(project / "Originals/reference-a.png")
+                await reject(session, publish, publication, "symbolic links")
+                old_overview.unlink()
+                old_overview.write_bytes(outside_bytes)
                 pub = await call(session, publish, publication)
                 project_fd = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
                 try:
@@ -510,29 +834,69 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 await reject(session, publish, pub["write_arguments"], "collision")
                 self.assertEqual(target.read_bytes(), b"fixture collision")
                 target.unlink()
+                overview_target = project / new_overview
+                overview_target.write_bytes((project / packet["packet_path"] / overview["path"]).read_bytes())
+                await reject(session, publish, pub["write_arguments"], "Unpinned collision")
+                overview_target.unlink()
 
-            # Simulate lost response after the on-disk manifest switch on public TCP.
+            # Interrupt immediately before and immediately after the manifest switch.
             interrupted = root / "interrupt.py"
+            before_switch = root / "before-switch"
+            before_switch.touch()
             interrupted.write_text(
                 "import runpy, sys\n"
+                "from pathlib import Path\n"
                 f"sys.path.insert(0, {str(SERVER.parent)!r})\n"
                 "import publish_approved_set as publisher\n"
                 "atomic = publisher._atomic_file\n"
-                "def fail_after_switch(folder, name, data, **kwargs):\n"
+                "def interrupt_switch(folder, name, data, **kwargs):\n"
+                "    switching = name == publisher.CURRENT_MANIFEST and kwargs.get('replace')\n"
+                f"    if switching and Path({str(before_switch)!r}).exists():\n"
+                "        raise OSError('fixture interruption before switch')\n"
                 "    atomic(folder, name, data, **kwargs)\n"
-                "    if name == publisher.CURRENT_MANIFEST and kwargs.get('replace'):\n"
-                "        raise OSError('fixture interruption')\n"
-                "publisher._atomic_file = fail_after_switch\n"
+                "    if switching:\n"
+                "        raise OSError('fixture interruption after switch')\n"
+                "publisher._atomic_file = interrupt_switch\n"
                 f"runpy.run_path({str(SERVER)!r}, run_name='__main__')\n"
             )
             async with self.server_url(*args, entrypoint=interrupted) as url:
                 async with streamable_http_client(url) as (read, write), ClientSession(read, write) as session:
                     await session.initialize()
                     await reject(session, publish, pub["write_arguments"], "Retry the exact write_arguments")
-            self.assertEqual(sha256((project / prior_path).read_bytes()).hexdigest(), pub["new_manifest_sha256"])
-            self.assertTrue(all((project / path).exists() for path in prior_files))
+            self.assertEqual((project / prior_path).read_bytes(), prior_bytes)
+            self.assertEqual((project / outside).read_bytes(), outside_bytes)
+            archived_overview = project / pub["archive"]["archived_files"][outside]["archived_path"]
+            self.assertEqual(archived_overview.read_bytes(), outside_bytes)
+
+            fields["external_release_derivatives"][release][new_overview] = "0" * 64
+            config.write_text(json.dumps(fields))
+            async with self.session(*args) as session:
+                await reject(session, publish, pub["write_arguments"], "operator-authorized external derivative SHA-256")
+            self.assertEqual((project / prior_path).read_bytes(), prior_bytes)
+            self.assertEqual((project / outside).read_bytes(), outside_bytes)
+            fields["external_release_derivatives"][release][new_overview] = derivative["sha256"]
+            config.write_text(json.dumps(fields))
 
             async with self.session(*args) as session:
+                (project / outside).write_bytes(b"stale overview after archiving")
+                await reject(session, publish, pub["write_arguments"], "SHA-256")
+                self.assertEqual((project / prior_path).read_bytes(), prior_bytes)
+                (project / outside).write_bytes(outside_bytes)
+
+            before_switch.unlink()
+            async with self.server_url(*args, entrypoint=interrupted) as url:
+                async with streamable_http_client(url) as (read, write), ClientSession(read, write) as session:
+                    await session.initialize()
+                    await reject(session, publish, pub["write_arguments"], "Retry the exact write_arguments")
+            self.assertEqual(sha256((project / prior_path).read_bytes()).hexdigest(), pub["new_manifest_sha256"])
+            self.assertTrue(all((project / path).exists() for path in prior_files))
+            self.assertEqual(archived_overview.read_bytes(), outside_bytes)
+
+            async with self.session(*args) as session:
+                archived_overview.write_bytes(b"damaged archive")
+                await reject(session, publish, pub["write_arguments"], "SHA-256")
+                self.assertEqual((project / outside).read_bytes(), outside_bytes)
+                archived_overview.write_bytes(outside_bytes)
                 result = await call(session, publish, pub["write_arguments"])
                 self.assertEqual(result, await call(session, publish, pub["write_arguments"]))
                 self.assertEqual(packet, await call(session, prepare, packet["write_arguments"]))
@@ -546,6 +910,8 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                        for path, row in archive["archived_files"].items()},
                 }
                 self.assertEqual(set(archive["archived_files"]), set(prior_files))
+                self.assertEqual(result["derived_files"], [derivative])
+                expected_files[new_overview] = derivative["sha256"]
                 for path, pin in expected_files.items():
                     read = await call(session, "inspect_file", {
                         "root": "project", "path": path, "expected_sha256": pin,
@@ -818,12 +1184,11 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(context["job_retention"]["policy"], "operator_managed")
                 self.assertNotIn(str(root), json.dumps(context))
                 capabilities = context["capabilities"]
-                for key in ("discovery", "inspection", "review", "exact_preview", "replay", "documentation"):
+                for key in ("discovery", "inspection", "review", "exact_preview", "replay", "documentation", "record"):
                     self.assertTrue(capabilities[key]["available"])
                     self.assertIn(capabilities[key]["tool"], tools)
-                for key in ("generation", "record"):
-                    self.assertFalse(capabilities[key]["available"])
-                    self.assertTrue(capabilities[key]["reason"])
+                self.assertFalse(capabilities["generation"]["available"])
+                self.assertTrue(capabilities["generation"]["reason"])
                 self.assertTrue(all(scope["available"] for scope in capabilities["discovery"]["scopes"].values()))
                 guide = context["guide_calls"]["discover_artifacts"]
                 self.assertEqual((await call(guide["name"], **guide["arguments"]))["status"], "available")
@@ -977,6 +1342,375 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                 })
                 self.assertTrue(wrong_type.is_error)
             self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)
+
+    async def test_travel_kit_pilot_over_validation_tcp(self):
+        guide = SERVER.parent / "docs/mcp-guides/pilot-phase-4-acceptance.md"
+        examples = {
+            label: json.loads(block)
+            for label, block in re.findall(
+                r"<!-- phase-1:(\w+) -->\n```json\n(.*?)\n```", guide.read_text(), re.S,
+            )
+        }
+        with TemporaryDirectory() as directory:
+            async with asyncio.timeout(30), self.server_url(
+                "--storage-root", directory, "--server-version", "pilot-test",
+                entrypoint=SERVER.with_name("validation_server.py"),
+            ) as url:
+                bootstrap = url.removesuffix("/mcp") + "/character-validation/mcp"
+                async with (
+                    streamable_http_client(bootstrap) as (read, write),
+                    ClientSession(read, write) as session,
+                ):
+                    await session.initialize()
+                    self.assertEqual(
+                        {tool.name for tool in (await session.list_tools()).tools},
+                        {"get_context", "open_validation_run"},
+                    )
+                    boot = await session.call_tool("get_context", {})
+                    self.assertFalse(boot.is_error, boot)
+                    self.assertEqual(boot.structured_content["bootstrap_endpoint"], bootstrap)
+                    opened = await session.call_tool(**boot.structured_content["first_call"])
+                    self.assertFalse(opened.is_error, opened)
+                run = opened.structured_content
+
+                async with (
+                    streamable_http_client(run["endpoint"]) as (read, write),
+                    ClientSession(read, write) as session,
+                ):
+                    await session.initialize()
+                    schemas = {tool.name: tool.input_schema for tool in (await session.list_tools()).tools}
+                    values = {}
+
+                    def resolve(value):
+                        if isinstance(value, dict):
+                            return {name: resolve(item) for name, item in value.items()}
+                        if isinstance(value, list):
+                            return [resolve(item) for item in value]
+                        if isinstance(value, str) and value.startswith("@"):
+                            item = values
+                            for field in value[1:].split("."):
+                                item = item[field]
+                            return item
+                        return value
+
+                    async def call(name, arguments, *, error=False):
+                        arguments = resolve(arguments)
+                        Draft202012Validator(schemas[name]).validate(arguments)
+                        result = await session.call_tool(name, arguments)
+                        self.assertEqual(bool(result.is_error), error, result)
+                        return result
+
+                    context = values["C"] = (await call(**run["first_call"])).structured_content
+                    self.assertEqual(context["environment"], "validation")
+                    self.assertEqual(context["server_version"], "pilot-test")
+                    self.assertEqual(set(context["tools"]), set(schemas))
+                    for selector in ("get_fixture_manifest", "inspect_file", "protected_edit", "export_job_results"):
+                        result = await call(**context["guides"][selector]["call"])
+                        self.assertEqual(result.structured_content["status"], "available")
+                    self.assertEqual(context["capabilities"]["record"]["tool"], "record_edit")
+                    self.assertIsNone(context["path_bases"]["publish_approved_set.with_project_id"])
+                    fixture = values["F"] = (await call("get_fixture_manifest", {})).structured_content
+                    self.assertEqual(fixture["run_id"], run["run_id"])
+                    output = await self.check_travel_kit_pilot(call, values, examples)
+                folder = Path(directory) / run["run_id"]
+                await self.check_travel_kit_lifecycle(folder, context["project_id"], fixture, output)
+
+    async def check_travel_kit_pilot(self, call, values, examples):
+        fixture = values["F"]
+        pilot = fixture["pilot"]
+
+        async def inspect(root, ref, **options):
+            result = await call("inspect_file", {
+                "root": root, "path": ref["path"], "expected_sha256": ref["sha256"], **options,
+            })
+            self.assertEqual(result.structured_content["sha256"], ref["sha256"])
+            self.assertEqual(result.structured_content["path"], ref["path"])
+            return result.structured_content
+
+        def png(result, index, pin):
+            block = result.content[index]
+            self.assertEqual((block.type, block.mime_type), ("image", "image/png"))
+            data = b64decode(block.data, validate=True)
+            self.assertEqual(sha256(data).hexdigest(), pin)
+            with Image.open(BytesIO(data), formats=["PNG"]) as image:
+                return image.copy()
+
+        crop_args = examples["crop"]
+        magnified = await call("inspect_file", crop_args)
+        native = await call("inspect_file", {**crop_args, "magnification": 1})
+        expected_crop = [
+            (0, 0, 0, 0), (240, 16, 192, 255), (240, 16, 192, 255),
+            (200, 120, 20, 255), (200, 120, 20, 128), (240, 16, 192, 255),
+        ]
+        for reply, scale in ((native, 1), (magnified, 2)):
+            result = reply.structured_content
+            self.assertEqual(result["preview"]["origin"], [2, 1])
+            self.assertEqual(result["sha256"], pilot["job"]["raw_donor"]["sha256"])
+            self.assertEqual([row["value"] for row in result["image"]["samples"]],
+                             [[200, 120, 20, 128], [240, 16, 192, 255]])
+            image = png(reply, 1, result["preview"]["sha256"])
+            self.assertEqual((image.mode, image.size), ("RGBA", (3 * scale, 2 * scale)))
+            for y in range(image.height):
+                for x in range(image.width):
+                    self.assertEqual(image.getpixel((x, y)), expected_crop[(y // scale) * 3 + x // scale])
+        wrong = await call("inspect_file", {
+            **crop_args, "expected_sha256": "@F.negative_requests.wrong_sha256",
+        }, error=True)
+        self.assertEqual(wrong.structured_content["code"], "hash_mismatch")
+
+        base = await inspect("project", pilot["project_base"])
+        self.assertEqual(base["sha256"], pilot["job"]["base"]["sha256"])
+        self.assertEqual((base["image"]["mode"], base["image"]["width"], base["image"]["height"]), ("RGBA", 7, 5))
+        for name, samples in {
+            "permission": [0, 255, 255], "refined_permission": [255, 255, 255],
+            "exclusion": [0, 0, 255], "source_feature": [255, 255, 0],
+            "donor_feature": [0, 255, 0], "deliberate_preservation": [0, 0, 0],
+            "restoration_region": [255, 0, 0], "opacity": [255, 128, 255],
+        }.items():
+            mask = await inspect("job", pilot["job"][name], pixels=[[5, 2], [3, 2], [3, 1]])
+            self.assertEqual([row["value"] for row in mask["image"]["samples"]], samples)
+        expectations = await inspect("job", pilot["expectations_ref"])
+        self.assertEqual(expectations["json"], pilot["expectations"])
+        prop = fixture["lifecycle"]["prop_release"]
+        manifest = await inspect("project", prop["active_manifest"])
+        self.assertEqual([row["member_id"] for row in manifest["json"]["members"]], ["case", "strap", "latch"])
+        self.assertEqual((prop["release_root"], prop["candidates_root"]), ("Props/Travel Kit", "Working/Travel Kit"))
+
+        overlay_only = {key: value for key, value in examples["preview"].items()
+                        if key not in {"include_proposed", "include_difference", "review_boxes"}}
+        incoming = await call("protected_edit", {**overlay_only, "donor_path": "@F.pilot.job.raw_donor.path"})
+        coverage = incoming.structured_content["donor_coverage"]
+        self.assertEqual(coverage["meaningful_pixels"], 2)
+        for key in ("outside_permission", "over_exclusions"):
+            self.assertEqual(coverage[key], {"pixels": 0, "bbox": None})
+        self.assertNotIn("artifacts", incoming.structured_content)
+        self.assertEqual([block.type for block in incoming.content], ["text", "image"])
+
+        for case, changed in (("initial", 4), ("restored", 5)):
+            expected = pilot["expectations"][case]
+            digest = expected["decoded_pixel_sha256"]
+            points = [[int(axis) for axis in point.split(",")] for point in expected["samples"]]
+            refs = pilot["job"]
+            permission = refs["permission" if case == "initial" else "refined_permission"]
+            prepared = (await call("prepare_donor", {
+                "base": refs["base"], "donor": refs["raw_donor"], "permission": permission,
+                "source_feature": refs["source_feature"], "donor_feature": refs["donor_feature"],
+                "preservation": refs["deliberate_preservation"], "exclusions": refs["exclusion"],
+                "matte": refs["opacity"], "restoration": "solid_color", "solid_color": "#14283c",
+                "external_restoration": refs["restoration_region"], "strict": case == "restored",
+            })).structured_content
+            unresolved = {"pixels": 1, "bbox": [5, 2, 6, 3]} if case == "initial" else {"pixels": 0, "bbox": None}
+            self.assertEqual(prepared["regions"]["unresolved"], unresolved)
+            next_call = prepared["next_call"]
+            self.assertEqual(next_call["proposed_pixel_sha256"], digest)
+            args = {**next_call["arguments"], "include_difference": True, "review_boxes": [[0, 0, 6, 3]]}
+            preview = await call(next_call["name"], args)
+            proposal = preview.structured_content
+            self.assertEqual(proposal["input_sha256"], next_call["input_sha256"])
+            self.assertEqual(proposal["status"], "awaiting_review")
+            self.assertEqual(proposal["proposed_pixel_sha256"], digest)
+            self.assertEqual(proposal["pixel_digest_version"], "character-mcp-pixels-v1")
+            counts = dict(changed_rgb_pixels=changed, changed_pixels_outside=0,
+                          changed_exclusion_pixels=0, changed_alpha_pixels=0)
+            self.assertEqual(proposal["counts"], counts)
+            self.assertEqual([row["role"] for row in proposal["artifacts"]], [
+                "original", "overlay", "proposed", "comparison", "difference",
+                "detail-1-original", "detail-1-proposed", "coverage_overlay",
+            ])
+            for artifact in proposal["artifacts"]:
+                image = png(preview, artifact["content_index"], artifact["sha256"])
+                self.assertEqual([*image.size], artifact["size"])
+                saved = await inspect("job", artifact, preview=False)
+                self.assertEqual(saved["image"]["pixel_sha256"], artifact["pixel_sha256"])
+                if artifact["role"].startswith("detail-"):
+                    self.assertEqual(artifact["box"], [0, 0, 6, 3])
+                    self.assertEqual(image.size, (6, 3))
+                if artifact["role"] == "proposed":
+                    self.assertEqual(artifact["pixel_sha256"], digest)
+                    self.assertEqual([list(image.getpixel(tuple(point))) for point in points],
+                                     list(expected["samples"].values()))
+            apply_args = {**args, "stage": "apply", "confirmed": True, "review_id": proposal["review_id"]}
+            stale = await call("protected_edit", {**apply_args, "coverage_threshold": 17}, error=True)
+            self.assertIn("fresh preview", stale.content[0].text)
+            applied = (await call("protected_edit", apply_args)).structured_content
+            self.assertEqual(applied["status"], "verified")
+            self.assertEqual(applied["output_pixel_sha256"], digest)
+            self.assertEqual(applied["counts"], counts)
+            pin = {"path": applied["output_path"], "sha256": applied["output_sha256"]}
+            observed = await inspect("job", pin, pixels=points)
+            self.assertEqual(observed["image"]["pixel_sha256"], digest)
+            self.assertEqual([row["value"] for row in observed["image"]["samples"]],
+                             list(expected["samples"].values()))
+            legacy = await call("inspect_fixture_file", {"root": "job", "path": pin["path"], "pixels": points})
+            self.assertEqual(legacy.structured_content["image"]["pixel_sha256"], expected["raw_pixel_sha256"])
+            self.assertEqual(legacy.structured_content["sha256"], pin["sha256"])
+            actual = png(legacy, 1, pin["sha256"])
+            oracle = await call("inspect_fixture_file", {
+                "root": "job", "path": pilot["job"][f"expected_{case}"]["path"],
+            })
+            expected_image = png(oracle, 1, pilot["job"][f"expected_{case}"]["sha256"])
+            self.assertEqual((actual.mode, actual.size), (expected_image.mode, expected_image.size))
+            self.assertEqual(actual.tobytes(), expected_image.tobytes())
+
+            donor = prepared["artifacts"]["prepared_donor"]
+            replay = (await call("artifact_verify_replay", {
+                "task_id": f"travel-kit-{case}", "check_kind": "offline_fixture",
+                "recipe_id": "protected_composite_v1", "donor_blend": "alpha",
+                "base_ref": refs["base"], "patch_ref": {key: donor[key] for key in ("path", "sha256")},
+                "mask_ref": permission, "exclusions_ref": refs["exclusion"], "expected_ref": pin,
+            })).structured_content
+            self.assertEqual(replay["status"], "verified")
+            self.assertTrue(replay["metrics"]["file_match"])
+            self.assertTrue(replay["metrics"]["pixel_match"])
+            self.assertEqual(replay["metrics"]["counts"], counts)
+
+        ids = {key: values["C"][key] for key in ("project_id", "job_id")}
+        values["Apply"] = applied
+        plan = (await call("export_job_results", examples["export"])).structured_content
+        self.assertEqual(plan["status"], "planned")
+        receipt = (await call("export_job_results", plan["write_arguments"])).structured_content
+        self.assertEqual(receipt["status"], "complete")
+        output, = receipt["outputs"]
+        self.assertEqual(output["state"], "verified")
+        self.assertEqual(output["destination_sha256"], pin["sha256"])
+        exported = await inspect("project", {"path": output["destination"], "sha256": pin["sha256"]}, pixels=points)
+        self.assertEqual(exported["image"], observed["image"])
+        retry = await call("export_job_results", plan["write_arguments"])
+        self.assertEqual(retry.structured_content, receipt)
+        comparison = next(row for row in proposal["artifacts"] if row["role"] == "comparison")
+        evidence = prepared["evidence"]
+        donor_ref = {"root": "job", **{key: evidence[key] for key in ("path", "sha256")}}
+        await self.check_pilot_record_bundle(call, inspect, ids, pin, comparison, output, values["C"], donor_ref)
+        self.assertEqual(await inspect("project", prop["active_manifest"]), manifest)
+        return output
+
+    async def check_travel_kit_lifecycle(self, folder, project_id, fixture, output):
+        prop = fixture["lifecycle"]["prop_release"]
+        prior = prop["active_manifest"]
+        config = json.loads((folder / "project.json").read_bytes())
+        config["allow_project_lifecycle"] = True
+        config_path = folder / "lifecycle-project.json"
+        config_path.write_text(json.dumps(config))
+        candidate_pin = output["destination_sha256"]
+        case = {
+            "member_id": "case", "source_path": output["destination"], "sha256": candidate_pin,
+            "source_revision": "r02", "published_filename": "case_v.1.2.png",
+        }
+        carry = [{
+            "member_id": row["member_id"], "source_path": row["path"], "sha256": row["sha256"],
+            "source_revision": row["source_revision"], "published_filename": f'{row["member_id"]}_v.1.2.png',
+            "carry_forward": True,
+        } for row in prop["members"][1:]]
+        release = {"project_id": project_id, "release_root": prop["release_root"], "release_version": "v1.2"}
+        async with self.session("--edit-root", str(folder / "job"), "--project-config", str(config_path)) as session:
+            async def call(name, arguments):
+                reply = await session.call_tool(name, arguments)
+                self.assertFalse(reply.is_error, reply)
+                return reply.structured_content
+
+            async def inspect(path, pin):
+                return await call("inspect_file", {"root": "project", "path": path, "expected_sha256": pin})
+
+            plan = await call("prepare_approval_set", {
+                **release, "candidates_path": prop["candidates_root"],
+                "expected_current_manifest_sha256": prior["sha256"],
+                "expected_member_ids": ["case", "strap", "latch"], "selection": [case, *carry],
+            })
+            self.assertEqual(plan["state"], "planned")
+            packet = await call("prepare_approval_set", plan["write_arguments"])
+            self.assertEqual(packet["state"], "completed")
+            await inspect(packet["review_manifest_path"], packet["review_manifest_sha256"])
+            await inspect(prior["path"], prior["sha256"])
+            approval = {
+                "mode": "caller_attested", "review_manifest_sha256": packet["review_manifest_sha256"],
+                "release_version": release["release_version"], "date": "2026-01-03",
+                "scope": "Disposable Travel Kit fixture", "intended_use": "Synthetic acceptance",
+                "limitations": ["Fixture only"], "evidence_reference": "Synthetic Travel Kit approval",
+            }
+            plan = await call("publish_approved_set", {
+                **release, "publication_kind": "supersession",
+                "expected_current_manifest_sha256": prior["sha256"],
+                "review_manifest_path": packet["review_manifest_path"],
+                "review_manifest_sha256": packet["review_manifest_sha256"], "owner_approval": approval,
+            })
+            self.assertEqual(plan["state"], "planned")
+            result = await call("publish_approved_set", plan["write_arguments"])
+            self.assertEqual(result["state"], "completed")
+            self.assertEqual(await call("publish_approved_set", plan["write_arguments"]), result)
+            active = await inspect(result["manifest_path"], result["new_manifest_sha256"])
+            self.assertEqual({row["member_id"]: row["sha256"] for row in active["json"]["members"]}, {
+                "case": candidate_pin, **{row["member_id"]: row["sha256"] for row in carry},
+            })
+            published = await inspect(f'{prop["release_root"]}/{case["published_filename"]}', candidate_pin)
+            self.assertEqual(published["image"]["pixel_sha256"],
+                             fixture["pilot"]["expectations"]["restored"]["decoded_pixel_sha256"])
+            await inspect(result["archive"]["archived_manifest_path"], prior["sha256"])
+
+    async def check_pilot_record_bundle(self, call, inspect, ids, candidate, comparison, output, context, donor_ref):
+        async def record(args):
+            plan = (await call("record_edit", args)).structured_content
+            self.assertEqual(plan["status"], "planned")
+            write = plan["write_arguments"]
+            result = (await call("record_edit", write)).structured_content
+            self.assertEqual(result["status"], "written")
+            self.assertEqual((await call("record_edit", write)).structured_content, result)
+            return result["record_ref"]
+
+        comparison_ref = {"root": "job", **{key: comparison[key] for key in ("path", "sha256")}}
+        args = {
+            **ids, "record_id": "travel-kit-case", "version": 1,
+            "provenance": {
+                "phase": "applied", "candidate": {"root": "job", **candidate},
+                "donor_history": [donor_ref], "review_evidence": [comparison_ref],
+                "next_action": {"action": "export-evidence", "instruction": "Export the pinned candidate and comparison."},
+            },
+        }
+        record_ref = await record(args)
+        policy = context["authorized_destinations"]["evidence_bundles"]
+        comparison_path = f'{policy["qc_root"]}/case-restored/{policy["groups"]["review"]}/comparison.png'
+        plan = (await call("export_job_results", {
+            **ids,
+            "outputs": [
+                {"role": "candidate", "job_path": candidate["path"], "destination": output["destination"],
+                 "expected_sha256": candidate["sha256"]},
+                {"role": "comparison", "job_path": comparison["path"], "destination": comparison_path,
+                 "expected_sha256": comparison["sha256"], "group": "review"},
+            ],
+            "bundle": {"bundle_id": "case-restored", "record_ref": record_ref, "generate_markdown": True},
+            "preview_roles": ["comparison", "candidate"],
+        })).structured_content
+        self.assertEqual(plan["status"], "planned")
+        write = plan["write_arguments"]
+        result = await call("export_job_results", write)
+        receipt = result.structured_content
+        self.assertEqual(receipt["status"], "complete")
+        self.assertEqual([row["role"] for row in receipt["previews"]], ["comparison", "candidate"])
+        self.assertEqual([block.type for block in result.content], ["text", "image", "image"])
+        self.assertEqual(await call("export_job_results", write), result)
+        refs = {
+            row["role"]: {"root": "project", "path": row["destination"], "sha256": row["destination_sha256"]}
+            for row in receipt["outputs"]
+        }
+        readback = {role: await inspect("project", ref, preview=False) for role, ref in refs.items()}
+        index = readback["bundle-index"]["json"]
+        self.assertEqual(index["record_ref"], record_ref)
+        self.assertEqual(
+            {row["role"]: (row["path"], row["sha256"]) for row in index["members"]},
+            {role: (ref["path"], ref["sha256"]) for role, ref in refs.items() if role != "bundle-index"},
+        )
+        self.assertEqual(readback["edit-record"]["sha256"], record_ref["sha256"])
+        self.assertIn(record_ref["sha256"], readback["edit-summary"]["markdown"])
+        self.assertEqual(readback["candidate"]["sha256"], candidate["sha256"])
+        latest = await record({
+            **args, "version": 2, "previous_sha256": record_ref["sha256"],
+            "provenance": {
+                **args["provenance"], "phase": "exported", "export_pins": list(refs.values()),
+                "next_action": {"action": "request-owner-review", "instruction": "Present the pinned bundle for review."},
+            },
+        })
+        provenance = (await inspect("job", latest))["json"]["provenance"]
+        self.assertEqual(provenance["export_pins"], list(refs.values()))
+        self.assertEqual(provenance["next_action"]["action"], "request-owner-review")
 
     async def test_t20_legacy_inspection_over_validation_tcp(self):
         with TemporaryDirectory() as directory:

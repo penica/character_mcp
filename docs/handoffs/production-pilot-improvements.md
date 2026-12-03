@@ -39,14 +39,16 @@ Compare the worker's observations using the archived receipts and saved values. 
 
 ### Phase 4 approval and publication handoff
 
-The live loopback service reported build `db9f24e49bdab389ed5fd51c83629175b1a4bbdc` through read-only MCP initialization. Its project binding has disjoint job and project roots, one configured revision root, and one candidate directory under that release. Both lifecycle tools reported job-relative defaults. The active release manifest declares a derivative outside its release directory. The new project route rejects that layout before writing because supersession would retire a file outside the selected release. Daisy and the live service and configuration were inspected read-only.
+At the initial integration, the live loopback service reported build `db9f24e49bdab389ed5fd51c83629175b1a4bbdc` through read-only MCP initialization. Its project binding had disjoint job and project roots, one configured revision root, and one candidate directory under that release. Both lifecycle tools reported job-relative defaults. The initial project route rejected the active manifest's derivative outside its release directory.
+
+The [operator setup and calls](../mcp-guides/publish_approved_set.md#external-overview-on-a-configured-project) grant these files by exact project-relative path and SHA-256 per release. The isolated TCP fixture now publishes a sealed replacement overview to a separate external path, independently checks the archived prior manifest and overview, and verifies retry after interruptions on both sides of the manifest switch. It rejects missing and cross-release grants, stale configuration and file pins, symlinks, and an occupied destination even with identical bytes. A damaged archive blocks retirement until restored. Deployed write acceptance remains pending.
 
 The operator enables `allow_project_lifecycle` in the project config and restricts endpoint access to authorized operators. Both lifecycle tools accept the exact bound `project_id` as an optional selector and preserve it in their write arguments. Project review uses the verified export path and byte pin directly. The sealed v1 review manifest records the selector and its selection ID binds it. Lifecycle writes share the export project lock and retain the existing review and release locks. Existing calls keep their endpoint root, including the validation service's project-relative default. The discovery contract remains `1.0`.
 
 | Acceptance | Developer harness | Isolated public MCP tools over TCP | Deployed MCP |
 | --- | --- | --- | --- |
 | T17 | PASS | PASS. Exact exported copy, native overview, carry-forward, digest-bound owner evidence, active and archived readback. | NOT RUN |
-| T18 | PASS | PASS. Stale plan and conflicting destination rejected, project lock contention, interruption after the manifest switch, identical retries after restart. | NOT RUN |
+| T18 | PASS | PASS. Stale plan and conflicting destination rejected, project lock contention, interruptions on both sides of the manifest switch, identical retries after restart. | NOT RUN |
 | T20 | PASS | PASS. Job-relative calls and unchanged tool inventory. Compared 2 default and 15 configured schemas against the starting commit. The two optional selectors are the only schema additions. | NOT RUN |
 
 Use the [configured project example](../../skills/character-protected-edit/references/asset-lifecycle.md#review-and-publish-a-configured-project) for the MCP handoffs. To rerun the synthetic acceptance on the standard server with isolated TCP ports, run:
@@ -55,7 +57,22 @@ Use the [configured project example](../../skills/character-protected-edit/refer
 PYTHONPATH=tests .venv/bin/python -m unittest test_streamable_http.StreamableHTTPTest.test_project_lifecycle_t17_t18_t20 -v
 ```
 
-The fixture creates separate job and project directories, exports a new candidate, carries forward one active member, and supplies synthetic owner evidence. It checks hashes independently, decodes the MCP review image, and injects a fixture-only I/O failure immediately after the active manifest replacement. The restarted server reconciles the original pinned write and verifies the archived bytes.
+The fixture creates separate job and project directories, exports a new candidate, carries forward one active member, and supplies synthetic owner evidence. It checks hashes independently, decodes the MCP review image, and injects fixture-only I/O failures immediately before and after the active manifest replacement. A restarted server rechecks the grants and archived bytes before completing the original pinned write.
+
+### Records and donor integration notes
+
+The release candidate applies verified donor commit `63f9b99` to external
+overview integration `49a0ad7` and merges the clean records and fixture
+handoff `d5c7fed`, including `1515490`. The bound configuration retains
+both per-release derivative grants and evidence-bundle settings. The
+configured inventory includes `prepare_donor` and bound-only `record_edit`.
+
+The [Travel Kit release candidate verification](../mcp-guides/travel-kit-release-candidate.md)
+uses the generated donor's exact preview handoff and carries the applied PNG
+pin through replay, record versions, indexed export, review and synthetic
+publication. The independent TCP fixtures still exercise derivative grants,
+restart recovery, export interruption, and legacy calls. Deployed MCP and
+the owner artwork trial remain pending under issue #33.
 
 ## Regression and delivery gates
 
@@ -103,3 +120,74 @@ Run the complete isolated fixture from the repository root with the following co
 ```
 
 The deployed column remains pending for a separate integration run. Coverage diagnostics, donor preparation, and the next artwork trial stay tracked separately under issue #33.
+
+## Phase 2 donor preparation handoff
+
+The implementation lives in `prepare_donor.py` and uses contract `1.0`.
+It reuses the repository-owned pinned reader and PNG decoder, protected
+compositor, comparison renderer, and `character-mcp-pixels-v1` digest. The
+[tool guide](../mcp-guides/prepare_donor.md) documents the runnable arguments,
+mode-specific authorization, matte and feather arithmetic, evidence, and
+preview-to-apply handoff. The exact proposed PNG and rendered comparison are
+available from each preparation packet. The comparison can also arrive as
+native MCP image content. A strict unresolved result still returns diagnostics.
+
+### Integration
+
+Integrated donor preparation source `6ed12ad` on unified pilot `f675cb3`.
+Edit-root endpoints advertise `prepare_donor` and its packaged guide.
+Bound context reports its job-relative path base. The default endpoint
+retains its discovery-only inventory.
+
+The generated preview uses original S, D, P, E and K geometry and the
+packet's explicit restored mask. Prepared alpha carries incoming weights
+and full-weight restoration. Coverage keeps geometric old-only counts
+and reports fully restored and unresolved pixels separately. Original
+permission and exclusions remain available for coverage and replay.
+Preparation clips alpha to exclude K, and diagnostic review checks K as
+a named protected mask. Preview, apply and replay share the compositor.
+Apply and replay share the encoder, including the base color declarations.
+
+### Synthetic verification
+
+Run against a fresh loopback server and fixture root with:
+
+```sh
+.venv/bin/python -m unittest discover -s tests -p test_streamable_http.py -k donor -v
+```
+
+The test initializes MCP, lists tools, opens the packaged guide, writes pinned
+synthetic inputs, and drives the registered tools over Streamable HTTP. It
+reads and hashes the durable evidence independently and verifies the native
+comparison block against its file pin. It also checks stale pins, profile
+mismatch, concurrent retries with separate verified packets, and a simulated
+interruption before packet publication. The bound fixture sends the
+returned exact coverage preview call, verifies a strict remnant gate and
+stale restoration review, and performs a fixture-confirmed apply. Pinned
+inspection checks restored, unresolved, excluded and protected samples.
+An independent per-pixel calculation checks the full canvas. Replay
+matches applied bytes and decoded pixels, and diagnostic review checks
+the protection masks and native crop.
+
+| Gate | Developer harness | Local MCP | Deployed MCP | Evidence |
+| --- | --- | --- | --- | --- |
+| T09 | PASS | PASS | NOT RUN | A thin old-only extension is removed exactly. Clean plate and opaque patch samples restore material within support. Strict mode withholds the next call for an unresolved region. |
+| T10 | PASS | PASS | NOT RUN | Contaminated donor background is suppressed, and exactly the authorized eligible pixel receives the flat color. |
+| T11 | PASS | PASS | NOT RUN | Independent RGBA edge and center expectations, including multiplicative and unmix-only matte modes, match the prepared weights and applied blend. |
+| T12 | PASS | PASS | NOT RUN | Full-canvas expected sample comparison, zero changes outside permission and in exclusions, preserved K and base alpha, and retained sRGB declaration. |
+| T13 | PASS | PASS | NOT RUN | Protected replay reproduces the applied file and decoded SHA-256 from the prepared donor and original compositing inputs. |
+| T14 | PASS | PASS | NOT RUN | Diagnostic review verifies a native restoration crop and named preservation, exclusion and unchanged-alpha checks. |
+| T20 | PASS | PASS | NOT RUN | Configured discovery serves the donor guide alongside the existing project tools. The default inventory stays discovery-only. |
+## Phase 3 edit record and bundle handoff
+
+The record contract is `record_edit/v1`. The bundle index contract is `export_job_results/bundle/v1`. The record guide defines the version chain, the owner decision evidence, and the pinned next action. The export guide gives operator configuration, exact MCP field mappings, and retry and readback calls. [Record guide](../mcp-guides/record_edit.md) · [Bundle guide](../mcp-guides/export_job_results.md#indexed-evidence-bundles)
+
+| Test | Developer harness | Disposable local TCP MCP | Deployed MCP |
+| --- | --- | --- | --- |
+| T15 | PASS | PASS | NOT RUN |
+| T16 | PASS | PASS | NOT RUN |
+| T18 | PASS | PASS | NOT RUN |
+
+The fixture runner is `.venv/bin/python -m unittest discover -s tests -p test_edit_record_bundles.py -v`. It provisions separate project and job roots, initializes and lists public MCP tools on fresh loopback listeners, and uses independent pins and pixel values. The test reopens both JSON record versions, verifies decision evidence and the next action, checks both rendered PNG previews, and reopens every indexed project file. The interruption case fails after a candidate rename, rejects a competing index and conflicting destination bytes, then verifies a stable retry. It also checks the configured Markdown policy and preservation of unrelated Markdown exports.
+
+Pass the latest written record ref and the bound IDs to the next coordinator. The copied JSON points back to its original job and project bases. Keep the referenced files available until recovery and independent inspection are complete. Bundle completion and artistic approval do not grant publication authority.

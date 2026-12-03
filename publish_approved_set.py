@@ -366,7 +366,7 @@ def _archive_spec(release, version, old, prior_pin):
 
 
 def _plan(root, release, spec, active, scope=None):
-    from lifecycle_scope import authorize_release_file
+    from lifecycle_scope import authorize_publication_file
 
     pin = spec["expected_current_manifest_sha256"]
     if _manifest_pin(active) != pin:
@@ -381,8 +381,8 @@ def _plan(root, release, spec, active, scope=None):
         if tuple(map(int, spec["release_version"][1:].split("."))) <= tuple(map(int, version[1:].split("."))):
             raise ValueError("A supersession must publish a newer release version.")
         if scope is not None:
-            for path in old:
-                authorize_release_file(scope, release, path)
+            for path, digest in old.items():
+                authorize_publication_file(scope, release, path, digest)
         archive = _archive_spec(release, version, old, pin)
     elif spec["prior_derived_pins"]:
         raise ValueError("First publication has no prior derived pins.")
@@ -391,9 +391,9 @@ def _plan(root, release, spec, active, scope=None):
             proof = _carry_proof(row, _path_parts(row["source_path"]), release, prior_members, pin)
             if proof != row.get("carry_forward_proof"):
                 raise ValueError("The carry-forward proof differs from the pinned active manifest.")
-    for path in new:
+    for path, digest in new.items():
         if scope is not None:
-            authorize_release_file(scope, release, path)
+            authorize_publication_file(scope, release, path, digest)
         parts = _publication_path_parts(path)
         if set(map(_name_key, parts)).intersection(
             PROTECTED | {_name_key(CURRENT_MANIFEST), _name_key(REVIEW_MANIFEST), "artifact-packets"}
@@ -632,6 +632,13 @@ def _complete(root, release_fd, control, transaction, intent, active, files):
             if path not in archived:
                 _install(root, path, files[path], transaction)
             _snapshot(root, _path_parts(path), digest, FILE_LIMIT)
+        # A resumed pre-commit write may have reused an already verified archive.
+        # Recheck external files before switching away from the manifest that names them.
+        release = _path_parts(result["manifest_path"])[:-1]
+        for path, row in archived.items():
+            parts = _path_parts(path)
+            if not _is_under(parts, release):
+                _snapshot(root, parts, row["sha256"], FILE_LIMIT)
         if _manifest_pin(_optional(release_fd, [CURRENT_MANIFEST], MANIFEST_LIMIT)) != previous:
             raise ValueError("The active manifest changed before the switch.")
         if previous is None:
@@ -711,7 +718,7 @@ def _spec(release_root, review_manifest_path, review_manifest_sha256, release_ve
 
 
 def _write(root, release_fd, release, spec, active, transaction, scope=None):
-    from lifecycle_scope import authorize_release_file
+    from lifecycle_scope import authorize_publication_file
 
     intent_name = f"{transaction}.intent.json"
     saved = _optional(release_fd, [CONTROL, intent_name], JOURNAL_LIMIT)
@@ -730,10 +737,12 @@ def _write(root, release_fd, release, spec, active, transaction, scope=None):
         intent = _object(saved)
         if plan_sha256(intent) != transaction or intent.get("arguments") != spec:
             raise ValueError("The durable publication intent conflicts with the supplied write arguments.")
-        for path in intent["files"].keys() | _records(intent["archive"]).keys():
-            _publication_path_parts(path)
-            if scope is not None:
-                authorize_release_file(scope, release, path)
+        archived = {path: row["sha256"] for path, row in _records(intent["archive"]).items()}
+        for records in (intent["files"], archived):
+            for path, digest in records.items():
+                _publication_path_parts(path)
+                if scope is not None:
+                    authorize_publication_file(scope, release, path, digest)
         files = {}
         if _manifest_pin(active) == spec["expected_current_manifest_sha256"]:
             _, pins, files, _ = _review_packet(root, spec, release)
@@ -767,7 +776,7 @@ class PublicationResult(TypedDict):
 
 def register_publish_approved_set(mcp, root: Path, *, config=None):
     from lifecycle_scope import (
-        authorize_release_file, authorize_review, open_lifecycle_root, project_scope,
+        authorize_review, open_lifecycle_root, project_scope,
     )
 
     @mcp.tool()
@@ -810,8 +819,6 @@ def register_publish_approved_set(mcp, root: Path, *, config=None):
                 for row in spec["derived_files"]:
                     if "project_path" in row:
                         raise ValueError("Use a sealed review_path for project publication derivatives.")
-                for row in spec["prior_derived_pins"]:
-                    authorize_release_file(scope, release, row["path"])
                 spec["project_id"] = project_id
             with open_lifecycle_root(root, scope, execution) as root_fd:
                 with _checked_directory(root_fd, release) as release_fd:

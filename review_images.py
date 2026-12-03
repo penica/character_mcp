@@ -182,8 +182,8 @@ def metadata(path, digest, image):
     }
 
 
-def save_image(image, path, scale=1.0):
-    image.save(path, format="PNG")
+def save_image(image, path, scale=1.0, **png_options):
+    image.save(path, format="PNG", **png_options)
     with Image.open(path) as saved:
         return {
             **metadata(f"{path.parent.name}/{path.name}", sha256(path.read_bytes()).hexdigest(), saved),
@@ -227,7 +227,7 @@ def pixel_counts(base, changed, alpha, mask):
     return counts
 
 
-def save_pair(base, result, path):
+def save_pair(base, result, path, **png_options):
     scale = min(1.0, PANEL_LIMIT / max(*base.size, *result.size))
     panels = [
         image.convert("RGBA").resize(
@@ -251,7 +251,7 @@ def save_pair(base, result, path):
         draw.text((x, 4), label, fill="white")
         sheet.paste(panel, (x, HEADER_HEIGHT))
         boxes[label.lower()] = [x, HEADER_HEIGHT, x + panel.width, HEADER_HEIGHT + panel.height]
-    return {**save_image(sheet, path, scale), "panel_boxes": boxes}
+    return {**save_image(sheet, path, scale, **png_options), "panel_boxes": boxes}
 
 
 def bounded_box(image, box):

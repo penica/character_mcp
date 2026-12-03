@@ -4,10 +4,10 @@ import json
 import os
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from approval_set import _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _DIRECTORY, _parts, _read_file, _validate_sha256
@@ -39,6 +39,14 @@ class AssetMapping(BaseModel):
     authority_status: str | None = None
 
 
+class EvidenceBundles(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    qc_root: str
+    groups: dict[str, str]
+    generated_markdown: StrictBool = False
+
+
 class ConfigFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -51,6 +59,8 @@ class ConfigFields(BaseModel):
     assets: dict[str, AssetMapping] | None = None
     allow_markdown: StrictBool = False
     allow_project_lifecycle: StrictBool = False
+    external_release_derivatives: dict[str, dict[str, str]] = Field(default_factory=dict)
+    evidence_bundles: EvidenceBundles | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +89,8 @@ class ProjectConfig:
     assets: dict[str, AssetMapping]
     allow_markdown: bool = False
     allow_project_lifecycle: bool = False
+    external_release_derivatives: dict[str, dict[str, str]] = field(default_factory=dict)
+    evidence_bundles: EvidenceBundles | None = None
 
 
 def _directory_identity(fd):
@@ -156,6 +168,31 @@ def _validate_project_dirs(root_fd, groups):
                 continue
 
 
+def _validate_external_derivatives(fields, directory_groups):
+    grants = fields.external_release_derivatives
+    if grants and not fields.allow_project_lifecycle:
+        raise ValueError("External derivative grants require allow_project_lifecycle.")
+    directories = [tuple(map(_name_key, _path_parts(path)))
+                   for group in directory_groups for path in group]
+    files = set()
+    parents = set()
+    for release, paths in grants.items():
+        if release not in fields.revision_roots:
+            raise ValueError("External derivative grants must name an exact revision_roots entry.")
+        for path, digest in paths.items():
+            parts = tuple(map(_name_key, _path_parts(path)))
+            _validate_sha256(digest)
+            for directory in directories:
+                depth = min(len(parts), len(directory))
+                if parts[:depth] == directory[:depth]:
+                    raise ValueError("An external derivative grant overlaps a configured directory.")
+            prefixes = {parts[:depth] for depth in range(1, len(parts))}
+            if parts in files or parts in parents or prefixes & files:
+                raise ValueError("Each external derivative path must belong to one release without aliases or overlaps.")
+            files.add(parts)
+            parents.update(prefixes)
+
+
 def load_project_config(config_path, edit_root):
     """Validate operator paths, ids, directory lists and optional asset pins at startup."""
     try:
@@ -174,8 +211,25 @@ def load_project_config(config_path, edit_root):
             raise ValueError("Keep the operator configuration outside both the project and job roots.")
 
         directory_groups = (fields.candidate_dirs, fields.qc_dirs, fields.revision_roots)
+        bundles = fields.evidence_bundles
+        if bundles:
+            if not any(bundles.qc_root.startswith(qc + "/") for qc in fields.qc_dirs):
+                raise ValueError("Choose a dedicated evidence_bundles.qc_root below a configured QC directory.")
+            if not 1 <= len(bundles.groups) <= 32 or any(
+                not PORTABLE_ID.fullmatch(group) for group in bundles.groups
+            ):
+                raise ValueError("Configure 1–32 portable evidence group names.")
+            group_paths = [[_name_key(part) for part in _path_parts(path)] for path in bundles.groups.values()]
+            if len({_name_key(group) for group in bundles.groups}) != len(bundles.groups) or any(
+                left[:len(right)] == right
+                for index, left in enumerate(group_paths)
+                for other, right in enumerate(group_paths) if index != other
+            ):
+                raise ValueError("Use distinct evidence group names and non-overlapping group directories.")
+            directory_groups += ([bundles.qc_root],)
         with project_root.open() as fd:
             _validate_project_dirs(fd, directory_groups)
+        _validate_external_derivatives(fields, directory_groups)
         assets = fields.assets or {}
         if len({_name_key(asset_id) for asset_id in assets}) != len(assets):
             raise ValueError("Use distinct asset IDs, including after case normalization.")
@@ -196,6 +250,8 @@ def load_project_config(config_path, edit_root):
             assets=assets,
             allow_markdown=fields.allow_markdown,
             allow_project_lifecycle=fields.allow_project_lifecycle,
+            external_release_derivatives=fields.external_release_derivatives,
+            evidence_bundles=bundles,
         )
     except (OSError, UnicodeError) as exc:
         raise ValueError("Choose readable operator directories without aliases or symlinks.") from exc

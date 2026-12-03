@@ -12,3 +12,11 @@ Read structuredContent, with JSON text in content. The run_id identifies the fix
 - Use packet.prompt_ref and packet.workflow_ref as job-relative references. packet.expected_roles, packet.image_bindings and packet.prompt_binding define their ordered staging handoff.
 - Use expected_pixels for independent placement and pixel checks. placement_box is [left, top, right, bottom] with right and bottom exclusive. Compare expected_pixels.replay_pixel_sha256 to inspect_fixture_file's image.pixel_sha256.
 - Use lifecycle.mixed_review and lifecycle.first_review for review inputs. The mixed review's selected front candidate gets its pin from the verified export. Use negative_requests for the supplied invalid inputs.
+
+Fresh runs also include `pilot` with pinned Travel Kit inputs, expected PNGs,
+and independent sample, count, and digest expectations. The `pilot.job`
+references are job-relative and `pilot.project_base` is project-relative.
+Use `decoded_pixel_sha256` for current inspection and protected edit, and
+`raw_pixel_sha256` for legacy fixture inspection. See the [Phase 4
+acceptance runbook](pilot-phase-4-acceptance.md) for copyable calls and the
+contract-dependent checks.

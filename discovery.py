@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import re
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 from urllib.parse import urlsplit
 
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
@@ -33,11 +33,18 @@ class ToolCall(TypedDict):
     arguments: dict[str, str]
 
 
+class BundleDestinations(TypedDict):
+    qc_root: str
+    groups: dict[str, str]
+    generated_markdown: bool
+
+
 class Destinations(TypedDict):
     candidate_dirs: tuple[str, ...]
     qc_dirs: tuple[str, ...]
     revision_roots: tuple[str, ...]
     allow_markdown: bool
+    evidence_bundles: NotRequired[BundleDestinations]
 
 
 class Binding(TypedDict):
@@ -164,6 +171,12 @@ def register_discovery(
             "revision_roots": config.revision_roots,
             "allow_markdown": config.allow_markdown,
         }
+        bundle_destinations = (
+            {"evidence_bundles": config.evidence_bundles.model_dump(mode="json")}
+            if config and config.evidence_bundles else {}
+        )
+        if destinations is not None:
+            destinations.update(bundle_destinations)
         project_id = config.project_id if config else None
         job_id = config.job_id if config else None
         review_packet = "<candidates_path>/_For_Approval/<release_version>/<selection_id>"
@@ -183,12 +196,16 @@ def register_discovery(
                 "project_paths": project_base,
                 "stage_project_inputs.source": project_base,
                 "stage_project_inputs.destination": job_base if config else None,
+                "record_edit.output": job_base if config else None,
+                "record_edit.references.job": job_base if config else None,
+                "record_edit.references.project": project_base,
                 "export_job_results.source": job_base if config else None,
                 "export_job_results.destination": project_base,
                 "inspect_file.job": job_base if config else None,
                 "inspect_file.project": project_base,
                 "review_images": job_base,
                 "prepare_candidates": job_base,
+                "prepare_donor": job_base,
                 "prepare_candidates.with_project_id": project_base,
                 "prepare_approval_set": lifecycle_base,
                 "publish_approved_set": lifecycle_base,
@@ -200,7 +217,7 @@ def register_discovery(
                     "consumers": [
                         "align_reference", "artifact_source_packet", "artifact_stage_packet",
                         "artifact_verify_replay", "build_edit_mask", "comfy_generate",
-                        "export_job_results", "prepare_approval_set", "prepare_candidates",
+                        "export_job_results", "prepare_approval_set", "prepare_candidates", "prepare_donor",
                         "protected_edit", "publish_approved_set", "review_images",
                     ],
                 },
@@ -229,6 +246,7 @@ def register_discovery(
                 "qc_dirs": config.qc_dirs if config else (),
                 "revision_roots": config.revision_roots if config else (),
                 "allow_markdown": config.allow_markdown if config else False,
+                **bundle_destinations,
                 "export_scope": project_base,
                 "review": {
                     "scope": lifecycle_base,

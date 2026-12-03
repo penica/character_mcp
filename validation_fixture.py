@@ -7,6 +7,8 @@ from shutil import copytree
 
 from PIL import Image
 
+from pilot_validation_fixture import provision_pilot_fixture
+
 SIZE = (11, 9)
 BASE_RGB = (24, 48, 72)
 PATCH_RGB = (200, 80, 16)
@@ -168,6 +170,8 @@ def provision_fixture(staging: Path, final: Path, run_id: str):
     ]
     _json(staging, "fixture.json", {
         "schema_version": "1.0", "run_id": run_id, **fixtures,
+        "pilot": provision_pilot_fixture(project, job, _png, _json),
+        "asset_refs": {"travel_kit_case": {"asset_id": "props/case.png", **prop["members"][0]}},
         "packet": {
             "prompt_ref": prompt, "workflow_ref": graph,
             "prompt_binding": {"node_id": "4", "input_key": "text"},
@@ -203,6 +207,9 @@ def provision_fixture(staging: Path, final: Path, run_id: str):
         "project_root": str(final / "project"),
         "candidate_dirs": [f"{RELEASE}/Candidates", f"{FIRST}/Candidates", PROP_WORK],
         "qc_dirs": [QC], "revision_roots": [RELEASE, PROP],
+        "evidence_bundles": {
+            "qc_root": f"{QC}/Bundles", "groups": {"review": "Review"}, "generated_markdown": True,
+        },
         "assets": {
             "props/case.png": {
                 "project_path": prop["members"][0]["path"], "sha256": prop["members"][0]["sha256"],

@@ -14,8 +14,10 @@ from discovery import (
     DEFAULT_SERVER_VERSION, INITIALIZE_INSTRUCTIONS, Environment, public_endpoint, register_discovery,
 )
 from edit_mask import register_mask_builder
+from edit_record import register_record_edit
 from file_inspection import register_inspect_file
 from prepare_candidates import register_prepare_candidates
+from prepare_donor import register_prepare_donor
 from project_config import load_project_config
 from project_export import register_export_job_results
 from project_stage import register_stage_project_inputs
@@ -70,6 +72,7 @@ def create_server(
         register_export_job_results(mcp, config)
         register_inspect_file(mcp, config)
         register_production_discovery(mcp, config)
+        register_record_edit(mcp, config)
     elif edit_root is not None:
         try:
             root = Path(edit_root).resolve(strict=True)
@@ -90,6 +93,7 @@ def create_server(
         return mcp
 
     register_protected_edit(mcp, root)
+    register_prepare_donor(mcp, root)
     register_alignment(mcp, root)
     register_review(mcp, root)
     register_mask_builder(mcp, root)

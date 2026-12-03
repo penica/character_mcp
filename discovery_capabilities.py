@@ -90,5 +90,5 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
             "runtime_state": "unchecked" if "comfy_generate" in tools else "not_applicable",
         },
         "documentation": describe("get_tool_guide", "No tool guide transport is registered.", file_types=(".md",)),
-        "record": describe("record_edit", "No edit record tool is registered."),
+        "record": describe("record_edit", bound, bases=("job_root", "project_root"), file_types=(".json",)),
     }
