@@ -77,17 +77,17 @@ the checkpoint and synthetic developer authorization.
 
 | Check | Developer | Deployed MCP | Independent client | Developer evidence |
 | --- | --- | --- | --- | --- |
-| Bootstrap, compact guide, exact grants, fresh sessions, restart and run isolation | PASS | NOT RUN | NOT RUN | `test_lifecycle_fresh_client_stops_and_resumes_with_fixture_consent` |
-| Eight mixed selections, two carry-forwards, distinct review sheets and seven native panels | PASS | NOT RUN | NOT RUN | Lifecycle fixture test |
-| Independent three-member first release and two native panels | PASS | NOT RUN | NOT RUN | Lifecycle fixture test |
+| Bootstrap, compact guide, exact grants, fresh sessions, restart and run isolation | PASS | PASS for HTTPS bootstrap and fresh sessions | PASS for bound run discovery | `test_lifecycle_fresh_client_stops_and_resumes_with_fixture_consent` |
+| Eight mixed selections, two carry-forwards, distinct review sheets and seven native panels | PASS | PASS | PASS for sealed and published readback | Lifecycle fixture test |
+| Independent three-member first release and two native panels | PASS | PASS | PASS | Lifecycle fixture test |
 | Missing and duplicate members, unsupported version, unavailable authorization | PASS | NOT RUN | NOT RUN | Lifecycle fixture test |
 | Decision and scope mismatch, candidate drift after selection and approval, stale manifest and destination conflicts | PASS | NOT RUN | NOT RUN | Lifecycle fixture decision mismatch plus `test_project_owner_decision_fault_restart_and_binding` and `test_decision_publication_native_archive_and_restart` |
 | Occupied archive and third active manifest conflict | PASS | NOT RUN | NOT RUN | `test_occupied_archive_and_third_manifest_conflict` |
 | Decision, publication and document interruption, retry after committed response loss, restart and contention | PASS | NOT RUN | NOT RUN | Decision and publication fault-and-restart regressions, `test_creation_interruption_retry_and_lost_response` and governance lock/recovery tests |
-| Publication, complete archive, registry transitions and scoped status updates | PASS | NOT RUN | NOT RUN | Lifecycle fixture test with labeled developer-only synthetic consent |
-| Independent MCP byte and crop readback inside the developer harness, release validation, persisted report and rerun | PASS | NOT RUN | NOT RUN | Lifecycle fixture test with a new MCP session |
+| Publication, complete archive, registry transitions and scoped status updates | PASS | PASS | PASS for committed bytes and document readback | Lifecycle fixture test with labeled developer-only synthetic consent |
+| Independent MCP byte and crop readback inside the developer harness, release validation, persisted report and rerun | PASS | PASS | PASS | Lifecycle fixture test with a new MCP session |
 | Corrupt data, unavailable checks and unrelated baseline findings | PASS | NOT RUN | NOT RUN | `test_project_validation.py` |
-| Human fixture authorization and separately operated fresh-client acceptance | NOT RUN | NOT RUN | NOT RUN | Requires the explicit checkpoint and independent execution |
+| Human fixture authorization and separately operated fresh-client acceptance | NOT RUN | PASS | PASS | Sealed review checkpoint, actual owner authorization and read-only Codex verification |
 
 ## Limits
 
@@ -117,7 +117,7 @@ fresh session recomputed both intent digests unchanged.
 | Independent intent readback and matching digests | PASS |
 | Record owner decisions, publish, and retry | PASS after explicit owner authorization for both exact intents |
 | Reopen publication, archive, governance and validation in a fresh coordinator session | PASS |
-| Separate Codex verifier using only the supplied MCP connection | IN PROGRESS |
+| Separate Codex verifier using only the supplied MCP connection | PASS |
 
 The private run and both exact intents are retained for review. GitHub
 Actions and the HP Z4 local hook run the same synthetic acceptance entry
@@ -146,6 +146,23 @@ documents preserved the unrelated independent-validation section. The
 coordinator reran scope validation without persistence after reopening each
 report. Developer-only fault injection, an unavailable dependency check and
 job filesystem isolation remain distinct from hosted checks.
+
+The first independent Codex session reopened the ten supplied pins, all
+current and archived members and derivative panels, and both saved
+validation reports. Codex blocked three calls under its tool approval
+policy. A second session enabled only the six relevant tools for the
+disposable connection and reran validation with `persist=false`. Both
+reports passed with zero findings, warnings, or unavailable checks.
+The nine retired Turnaround paths returned `file_unavailable` with the
+inspector's missing-file message. Their archived copies reopened with
+the expected hashes.
+
+For fresh Codex sessions, scope client tool permission overrides to the
+disposable binding and the exact readback tools needed. Keep publication
+writes and owner authorization under the existing project grants. The
+verification used a fresh Codex client and the private HTTPS MCP service.
+The ChatGPT user interface and subsequent Daisy production exercise
+remain unverified.
 
 ### Implementation and rollout
 
