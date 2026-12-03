@@ -159,14 +159,15 @@ def public_endpoint(url: str | None, option: str) -> str | None:
 def register_discovery(
     mcp, *, config: ProjectConfig | None, has_job_root: bool,
     workflows: list[str], server_version: str, environment: Environment,
-    validation_url: str | None, lifecycle_project_root: bool,
+    validation_url: str | None, lifecycle_project_root: bool, r02_validation: bool = False,
 ):
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     async def get_context() -> ContextResult:
         """Call first to discover the binding, path bases, tools, guides, and validation entry."""
         inventory = await mcp.list_tools()
         tools = sorted(tool.name for tool in inventory)
-        guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES})
+        extra_guides = {"r02_validation"} if r02_validation else set()
+        guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES} | extra_guides)
         guide_calls = {
             name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
             for name in guide_names
@@ -319,7 +320,9 @@ def register_discovery(
         try:
             if tool_name in WORKFLOW_GUIDES:
                 markdown = read_packaged_file(REPO_ROOT, WORKFLOW_GUIDES[tool_name]).decode("utf-8")
-            elif re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool_name):
+            elif re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool_name) and (
+                tool_name != "r02_validation" or r02_validation
+            ):
                 markdown = read_packaged_file(GUIDE_DIRECTORY, f"{tool_name}.md").decode("utf-8")
         except (OSError, ValueError):
             pass

@@ -32,11 +32,14 @@ from file_inspection import (
     check_png, inspection_result, pixel_samples, png_bytes,
 )
 from project_config import load_project_config
+from r02_validation_fixture import provision_r02_fixture
 from server import create_server
 from validation_fixture import provision_fixture
 
-BOOTSTRAP_PATH = "/character-validation/mcp"
-RUN_PATH = "/character-validation/runs/{run_id}/mcp"
+DEFAULT_ROUTE_PREFIX = "/character-validation"
+BOOTSTRAP_PATH = DEFAULT_ROUTE_PREFIX + "/mcp"
+RUN_PATH = DEFAULT_ROUTE_PREFIX + "/runs/{run_id}/mcp"
+ROUTE_PREFIX = re.compile(r"(?:/[A-Za-z0-9][A-Za-z0-9_-]*)+")
 RUN_ID = re.compile(r"[0-9a-f]{48}")
 MAX_RUNS = 32
 FIRST_CALL = {"name": "get_context", "arguments": {}}
@@ -138,8 +141,15 @@ def _origin(public_origin):
 def create_validation_app(
     storage_root, *, public_origin="http://127.0.0.1:8876", max_runs=16,
     server_version="unversioned", comfy_url=None, enable_qwen_reference=False,
+    route_prefix=DEFAULT_ROUTE_PREFIX, fixture_mode="default",
 ):
     """Serve a bootstrap and at most max_runs persistent, independently bound MCP endpoints."""
+    if not ROUTE_PREFIX.fullmatch(route_prefix):
+        raise ValueError("Choose a slash-prefixed route with alphanumeric, hyphen or underscore segments.")
+    if fixture_mode not in {"default", "r02"}:
+        raise ValueError("Choose fixture mode default or r02.")
+    bootstrap_path = route_prefix + "/mcp"
+    run_path = route_prefix + "/runs/{run_id}/mcp"
     if not 1 <= max_runs <= MAX_RUNS:
         raise ValueError(f"Choose max_runs between 1 and {MAX_RUNS}.")
     if enable_qwen_reference and comfy_url is None:
@@ -169,13 +179,15 @@ def create_validation_app(
         fixture = _read_manifest(folder)
         if binding.project_root.path != folder / "project" or fixture["run_id"] != run_id:
             raise ValueError("Restore the run's original fixture and directory binding.")
+        if fixture.get("fixture_mode", "default") != fixture_mode:
+            raise ValueError("Choose storage dedicated to the configured fixture mode.")
         mcp = create_server(
             job, project_config=config, comfy_url=comfy_url, enable_qwen_reference=enable_qwen_reference,
             server_version=server_version, environment="validation", lifecycle_project_root=True,
-            validation_url=origin + BOOTSTRAP_PATH,
+            validation_url=origin + bootstrap_path, r02_validation=fixture_mode == "r02",
         )
         _register_fixture_tools(mcp, fixture, binding)
-        return transport(mcp, RUN_PATH.format(run_id=run_id))
+        return transport(mcp, run_path.format(run_id=run_id))
 
     bootstrap = MCPServer("Character MCP validation bootstrap")
     apps = {}
@@ -188,7 +200,7 @@ def create_validation_app(
         """Discover how to open a disposable Character MCP validation run."""
         return {
             "environment": "validation", "server_version": server_version,
-            "bootstrap_endpoint": origin + BOOTSTRAP_PATH,
+            "bootstrap_endpoint": origin + bootstrap_path,
             "first_call": {"name": "open_validation_run", "arguments": {}},
         }
 
@@ -206,7 +218,10 @@ def create_validation_app(
                 final = storage / run_id
                 with TemporaryDirectory(prefix=".staging-", dir=storage) as temporary:
                     staging = Path(temporary)
-                    provision_fixture(staging, final, run_id, include_external_overview=True)
+                    if fixture_mode == "r02":
+                        provision_r02_fixture(staging, final, run_id)
+                    else:
+                        provision_fixture(staging, final, run_id, include_external_overview=True)
                     staging.rename(final)
 
             # A disconnected client must not leave the in-memory and persisted inventories out of sync.
@@ -219,9 +234,9 @@ def create_validation_app(
                     apps[run_id] = app
                 except (OSError, ValueError) as exc:
                     raise ToolError("Ask the operator to check validation storage and configuration.") from exc
-        return {"run_id": run_id, "endpoint": origin + RUN_PATH.format(run_id=run_id), "first_call": FIRST_CALL}
+        return {"run_id": run_id, "endpoint": origin + run_path.format(run_id=run_id), "first_call": FIRST_CALL}
 
-    boot_app = transport(bootstrap, BOOTSTRAP_PATH)
+    boot_app = transport(bootstrap, bootstrap_path)
 
     async def serve_run(app, *, task_status):
         async with app.router.lifespan_context(app):
@@ -263,7 +278,7 @@ def create_validation_app(
 
     methods = ["GET", "POST", "DELETE"]
     return Starlette(
-        routes=[Route(BOOTSTRAP_PATH, Dispatch(), methods=methods), Route(RUN_PATH, Dispatch(), methods=methods)],
+        routes=[Route(bootstrap_path, Dispatch(), methods=methods), Route(run_path, Dispatch(), methods=methods)],
         lifespan=lifespan,
     )
 
@@ -273,6 +288,11 @@ def main():
     parser.add_argument("--storage-root", required=True, type=Path)
     parser.add_argument("--port", type=int, default=8876)
     parser.add_argument("--public-origin", help="Origin published in validation endpoint URLs")
+    parser.add_argument("--route-prefix", default=DEFAULT_ROUTE_PREFIX, help="Path prefix for bootstrap and run URLs")
+    parser.add_argument(
+        "--fixture-mode", choices=["default", "r02"], default="default",
+        help="Synthetic dataset to provision in this instance's dedicated storage",
+    )
     parser.add_argument("--max-runs", type=int, default=16)
     parser.add_argument("--server-version", default="unversioned")
     parser.add_argument("--comfy-url")
@@ -285,6 +305,7 @@ def main():
             args.storage_root, public_origin=args.public_origin or f"http://127.0.0.1:{args.port}",
             max_runs=args.max_runs, server_version=args.server_version,
             comfy_url=args.comfy_url, enable_qwen_reference=args.enable_qwen_reference,
+            route_prefix=args.route_prefix, fixture_mode=args.fixture_mode,
         )
     except ValueError as exc:
         parser.error(str(exc))

@@ -168,3 +168,38 @@ route and upstream. The active MCP virtual host inherits loopback and private
 network allow rules followed by `deny all`. Add the validation location
 without local access rules so it inherits that boundary. Keep access logging
 disabled for capability URLs and leave both existing MCP route blocks intact.
+
+## Gate 11 operator configuration
+
+The [MCP-only runbook](../mcp-guides/r02_validation.md) covers the sealed
+preview, owner decision, and exact continuation. It is also available
+through guide discovery on the r02 run endpoint.
+
+For an authorized disposable host, use an unused loopback port and a fresh,
+operator-controlled store. The following command illustrates the values.
+Substitute the approved public origin, staging storage path and exact build.
+
+```bash
+.venv/bin/python validation_server.py \
+  --storage-root /path/to/isolated-r02-validation \
+  --port 8877 \
+  --public-origin https://validation.example.test \
+  --route-prefix /character-r02-validation \
+  --fixture-mode r02 \
+  --server-version <reviewed-build>
+```
+
+Record the loopback command and storage path in the operator handoff. On the
+restricted virtual host, forward both `/character-r02-validation/mcp` and
+`/character-r02-validation/runs/<run_id>/mcp` to that listener, preserving
+the request path, host and Streamable HTTP semantics. The bootstrap advertises
+the configured HTTPS origin and prefix. Validate the staged proxy configuration
+before any reload. Check the original bootstrap and a saved original run,
+the new bootstrap and a new r02 run, and the original production build through
+read-only MCP discovery. Roll back by withdrawing the two r02 routes and
+stopping its listener. Retain the r02 store for review or an authorized retry.
+
+The repository supplies configuration options and a local regression harness.
+Installing the HTTPS route and running deployed acceptance are subsequent
+operator actions. Gate 5 coverage and gate 9 diagnostics must be integrated
+before their matrix rows can pass.

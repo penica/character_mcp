@@ -53,8 +53,8 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             self.enterContext(patch("validation_server.create_server", _preintegration_factory))
 
     @asynccontextmanager
-    async def transport(self, max_runs=2):
-        app = create_validation_app(self.storage, max_runs=max_runs)
+    async def transport(self, max_runs=2, **options):
+        app = create_validation_app(self.storage, max_runs=max_runs, **options)
 
         async def pump():
             # In-process HTTP has no socket to wake event loops with restricted thread callbacks.
@@ -108,6 +108,141 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
         run = await self.call(client, BOOTSTRAP_PATH, bootstrap, "open_validation_run")
         path = urlsplit(run["endpoint"]).path
         return run, path, await self.connect(client, path)
+
+    async def test_r02_prefixed_fixture_through_sealed_preview(self):
+        prefix = "/validation/character-r02"
+        origin = "https://validation.example.test"
+        bootstrap_path = prefix + "/mcp"
+        async with self.transport(route_prefix=prefix, fixture_mode="r02", public_origin=origin) as client:
+            response = await client.post(BOOTSTRAP_PATH, headers=ACCEPT)
+            self.assertEqual(response.status_code, 404)
+            bootstrap = await self.connect(client, bootstrap_path)
+            boot_context = await self.call(client, bootstrap_path, bootstrap, "get_context")
+            self.assertEqual(boot_context["bootstrap_endpoint"], origin + bootstrap_path)
+            run = await self.call(client, bootstrap_path, bootstrap, "open_validation_run")
+            path = f"{prefix}/runs/{run['run_id']}/mcp"
+            self.assertEqual(run["endpoint"], origin + path)
+            headers = await self.connect(client, path)
+
+            async def call(name, arguments=None, **options):
+                return await self.call(client, path, headers, name, arguments, **options)
+
+            context = await call("get_context")
+            self.assertEqual(context["validation"]["url"], origin + bootstrap_path)
+            guide_call = context["guide_calls"]["r02_validation"]
+            guide = await call(guide_call["name"], guide_call["arguments"])
+            self.assertEqual(guide["status"], "available")
+            self.assertIn("Continue after authorization", guide["markdown"])
+            fixture = await call("get_fixture_manifest")
+            self.assertEqual(fixture["fixture_mode"], "r02")
+            inputs, calls, oracle = (fixture[key] for key in ("inputs", "calls", "oracle"))
+
+            release_args = {"scope": "release", "path": fixture["release_root"]}
+            starting_release = await call("discover_artifacts", release_args)
+            self.assertEqual(starting_release["manifest"]["authority"]["status"], "approved_active")
+            self.assertEqual(starting_release["total"], 2)
+
+            async def inspect_pin(pin):
+                return await call("inspect_file", {
+                    "root": "job", "path": pin["path"], "expected_sha256": pin["sha256"], "preview": False,
+                })
+
+            for role, expected in {"base": (0, None), "donor": (None, None), "conflicting": (0, 1.0)}.items():
+                image = (await inspect_pin(inputs[role]))["image"]
+                header = image["png_header"]
+                self.assertEqual((header["srgb_intent"], header["gamma"]), expected)
+                self.assertIsNone(header["chromaticity"])
+                self.assertIsNone(image["icc_profile"])
+                self.assertEqual([image["width"], image["height"]], oracle["box"][2:])
+            normalize = calls["normalize"]
+            await call("normalize_image_color", {k: v for k, v in normalize.items() if k != "source_assumption"},
+                       error=True)
+            await call("normalize_image_color", {**normalize, "source": inputs["conflicting"]}, error=True)
+            normalized_plan = await call("normalize_image_color", normalize)
+            normalized = await call("normalize_image_color", normalized_plan["write_arguments"])
+            self.assertEqual(normalized["method"], "relabel")
+            self.assertEqual(normalized["changed_rgb_pixels"], 0)
+            self.assertEqual(normalized["changed_alpha_pixels"], 0)
+            self.assertEqual((await inspect_pin(normalized["artifact"]))["image"]["png_header"]["srgb_intent"], 0)
+
+            initial = await call("build_edit_mask", calls["initial_mask"])
+            outgoing = await call("select_native_feature", calls["outgoing_selection"])
+            incoming = await call("select_native_feature", {
+                **calls["incoming_selection"], "source": normalized["artifact"],
+            })
+            self.assertEqual(outgoing["count"], oracle["source_feature_pixels"])
+            self.assertEqual(incoming["count"], oracle["donor_feature_pixels"])
+
+            async def prepare(built):
+                return await call("prepare_donor", {
+                    **calls["prepare"], "donor": normalized["artifact"],
+                    "permission": {"path": built["mask_path"], "sha256": built["mask_sha256"]},
+                    "exclusions": {"path": built["exclusions_path"], "sha256": built["exclusions_sha256"]},
+                    **outgoing["handoff"]["source_feature"]["prepare_donor"],
+                    **incoming["handoff"]["donor_feature"]["prepare_donor"],
+                })
+
+            initial_prepare = await prepare(initial)
+            initial_preview = await call("protected_edit", initial_prepare["next_call"]["arguments"])
+            region = initial_preview["feature_coverage"]["regions"]["incoming_outside_effective_permission"]
+            self.assertEqual(region["pixels"], oracle["initial_clipped_pixels"])
+            refined = await call("build_edit_mask", {
+                **calls["refine_mask"], "prior_definition": {
+                    "path": initial["evidence_path"], "sha256": initial["evidence_sha256"],
+                },
+            })
+            prepared = await prepare(refined)
+            self.assertEqual(prepared["regions"]["restored"]["pixels"], oracle["restored_pixels"])
+            preview_result = await call("protected_edit", {
+                **prepared["next_call"]["arguments"], "save_review_receipt": True,
+                "include_difference": True, "review_boxes": calls["review_boxes"],
+                "required_clear": calls["required_clear"],
+            }, raw=True)
+            preview = preview_result["structuredContent"]
+            self.assertTrue(any(block["type"] == "image" for block in preview_result["content"]))
+            self.assertEqual(preview["proposed_pixel_sha256"], oracle["pixel_sha256"])
+            self.assertEqual(preview["feature_coverage"]["failures"], [])
+            self.assertEqual(preview["counts"], {
+                "changed_rgb_pixels": oracle["changed_rgb_pixels"], "changed_alpha_pixels": 0,
+                "changed_exclusion_pixels": 0, "changed_pixels_outside": 0,
+            })
+            receipt = preview["review_receipt"]
+            review = await call("inspect_file", {
+                "root": "job", "path": receipt["path"], "expected_sha256": receipt["sha256"],
+            })
+            proposed = review["json"]["preview_artifacts"]["proposed"]
+            samples = list(oracle["samples"].values())
+            inspected = await call("inspect_fixture_file", {
+                "root": "job", "path": proposed["path"], "pixels": [sample["xy"] for sample in samples],
+            })
+            self.assertEqual(inspected["sha256"], proposed["sha256"])
+            self.assertEqual(inspected["image"]["samples"], [
+                {"x": sample["xy"][0], "y": sample["xy"][1], "value": sample["rgba"]}
+                for sample in samples
+            ])
+            analysis = await call("analyze_image_region", {
+                "source": {"path": proposed["path"], "sha256": proposed["sha256"]},
+                "comparison": oracle["ref"], "box": oracle["box"], "tolerance": 0,
+            })
+            self.assertEqual(analysis["difference"]["exact_mismatch_count"], 0)
+            diagnostics = await call("review_images", {
+                "base_path": inputs["base"]["path"], "result_path": proposed["path"],
+                "mask_path": refined["mask_path"], "exclusions_path": refined["exclusions_path"],
+                "protected_masks": {role: inputs[role]["path"] for role in ("neck", "clothing")},
+                "require_unchanged_alpha": True,
+            })
+            self.assertTrue(diagnostics["checks"]["passed"])
+            self.assertEqual(await call("discover_artifacts", release_args), starting_release)
+            for ref in fixture["untouched"]:
+                readback = await call("inspect_fixture_file", {"root": ref["root"], "path": ref["path"]})
+                self.assertEqual(readback["sha256"], ref["sha256"])
+
+    def test_validation_route_options(self):
+        for prefix in ("", "/", "relative", "/has//gaps", "/../path", "/{run_id}", "/escape%2fother"):
+            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+                create_validation_app(self.storage, route_prefix=prefix)
+        with self.assertRaises(ValueError):
+            create_validation_app(self.storage, fixture_mode="unknown")
 
     async def test_sessions_capacity_persistence_and_independent_readback(self):
         async with self.transport() as client:

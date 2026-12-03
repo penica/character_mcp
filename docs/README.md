@@ -17,6 +17,7 @@
 | [Pilot deployed acceptance](handoffs/pilot-deployed-acceptance.md) | Public HTTPS evidence, 21 callable tools, and verified owner-approved outcomes | Complete |
 | [Daisy r02 tooling follow-up](handoffs/daisy-back-r02-tooling.md) | Color, selection, receipts, and independent MCP acceptance | In progress |
 | [Daisy r02 acceptance matrix](handoffs/daisy-back-r02-acceptance-matrix.md) | Separate developer and deployed evidence for the 20-step disposable workflow | In progress |
+| [r02 synthetic validation runbook](mcp-guides/r02_validation.md) | Disposable MCP workflow, owner gate and pinned continuation | In progress |
 | [Task log](../TASKS.md) | Current status, progress, and finishing notes | Maintained at handoff |
 
 Add future handoffs under `docs/handoffs/`. Record the source, evidence status, relevant reusable components, and a link to the tracking issue. Add each document to this index. Use repository-relative links for tracked artifacts. For external material, include only references suitable for the public repository. Keep source artwork and private workflow files in their project storage.
