@@ -1,5 +1,10 @@
 # Independent Daisy regional master workstream
 
+**Implementation update.** [PR #119](https://github.com/penica/character_mcp/pull/119)
+replaced the separate production binding proposed below. Use the existing
+`/character/mcp` connection and the [current regional runbook](regional-mcp-workflow.md).
+This plan records the original discovery and disposable test design.
+
 [Issue #115](https://github.com/penica/character_mcp/issues/115)
 
 ## Objective and invariants

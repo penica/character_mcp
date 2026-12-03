@@ -1,24 +1,29 @@
-# Regional production binding proposal
+# Daisy regional production access
 
-Pending fixture acceptance and applicable authorization. Configuring the binding does not create, approve or publish a regional release.
+Use the existing [Character MCP connection](https://mcp.hp-z4.penic.net/character/mcp)
+with binding `daisy / master-body`. PR #119 deployed build
+`4017daaa4bcd66b8538536146f1b1af6ba25752a`, contract `1.0`.
+The historical `/character-hips/mcp` route was retired after HTTPS verification.
+Reconnect the existing connector if it still displays cached tools.
 
-## Isolated deployment
+Call `get_context({"detail":"full"})` for current grants. For the regional
+workstream, select `01_Character_Masters/Hips_Pelvis_and_Glutes` as the exact
+release root and its `Candidates` and `QC` directories for export. The same
+connection retains Master Body access and allows project-wide discovery of all
+11 current Daisy registries. Call `discover_artifacts({"scope":"registry"})`
+and follow `next_offset`. [Regional MCP workflow](regional-mcp-workflow.md)
 
-| Item | Proposed value |
-| --- | --- |
-| Project and job | `daisy / hips-pelvis-glutes` |
-| Connection | `https://mcp.hp-z4.penic.net/character-hips/mcp` |
-| Service and upstream | `character-mcp-hips.service`, `127.0.0.1:8771/mcp` |
-| Job store | Separate operator-owned Character MCP job directory for hips-pelvis-glutes |
-| Project root | Existing Daisy repository |
-| Candidate and QC grants | Exact `01_Character_Masters/Hips_Pelvis_and_Glutes/Candidates` and `01_Character_Masters/Hips_Pelvis_and_Glutes/QC` |
-| Revision and validation grants | Exact `01_Character_Masters/Hips_Pelvis_and_Glutes` on this binding only |
-| Publication | Dotted filename convention, encoded SHA-256 identity using `DAISY-SHA256-`, and exact reviewed-release governance grants |
-| Existing Master Body route | Continues on its existing service and binding |
+Production verification reopened all 11 registries, preserved the existing 32
+tools and nine workflow contracts, and matched three source pins in a staging
+plan. Master Body and wardrobe release validation passed. The regional
+validator expects an active manifest after first publication. Master Face
+validation still needs the historical review ZIP pin. The rollout changed
+neither artwork nor approval records.
 
-Reserve port 8771 again at install time. Use the existing trusted network and access policy and proxy an exact additional path. Bind the regional service to loopback. Keep the same installed Python and existing ComfyUI service. Use the already supported Qwen reference and native inpaint flags for protected regional editing. The operator creates the disjoint job store and scoped project configuration outside project/job roots. No real candidate or manifest is created by the rollout. Rollback removes the new route and stops the new service without changing the existing service or deleting the job store or evidence.
-
-A fresh coordinator adds a separate Character MCP connector using the regional endpoint and calls `get_context({})`, then `get_context({"detail":"full"})`. Confirm `daisy / hips-pelvis-glutes` and the only writable release root before proceeding. Reconnect if the client caches the previous binding.
+Operators can roll back the application by restoring the previous service
+override and restarting only Character MCP. Preserve the existing job store,
+Daisy files and ComfyUI service. Keep the standing single-connection rule in
+[AGENTS.md](../../AGENTS.md) when planning any follow-up.
 
 ## Exact source mapping examples
 
@@ -27,7 +32,7 @@ Map the authoritative regional composite as `hips-pelvis-glutes-v1-1` with its e
 ```json
 {
   "project_id": "daisy",
-  "job_id": "hips-pelvis-glutes",
+  "job_id": "master-body",
   "execution": "plan",
   "inputs": [
     {
@@ -44,7 +49,7 @@ Map the authoritative regional composite as `hips-pelvis-glutes-v1-1` with its e
 }
 ```
 
-Source config should pin the existing regional PNG and `Master Character/Master Body/Daisy_Back_v.1.2.png` under `01_Character_Masters`. Include registry identity and the exact existing approved scope as authority metadata. Verify the companion Markdown separately. Keep the target writer restricted to regional destination roots. Body readback stays on the Body validation binding.
+Source config should pin the existing regional PNG and `Master Character/Master Body/Daisy_Back_v.1.2.png` under `01_Character_Masters`. Include registry identity and the exact existing approved scope as authority metadata. Verify the companion Markdown separately. Use the exact regional destination for regional writes. Body readback uses its own release root on the same connection.
 
 ## Resolution constraints
 
