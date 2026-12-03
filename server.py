@@ -10,8 +10,11 @@ from artifact_replay import register_verify_replay
 from artifact_source import register_source_packet
 from artifact_stage import register_stage_packet
 from comfy_generation import register_comfy
-from discovery import DEFAULT_SERVER_VERSION, Environment, public_endpoint, register_discovery
+from discovery import (
+    DEFAULT_SERVER_VERSION, INITIALIZE_INSTRUCTIONS, Environment, public_endpoint, register_discovery,
+)
 from edit_mask import register_mask_builder
+from file_inspection import register_inspect_file
 from prepare_candidates import register_prepare_candidates
 from project_config import load_project_config
 from project_export import register_export_job_results
@@ -48,11 +51,13 @@ def create_server(
         from skill_catalog import create_skills_server
 
         try:
-            mcp = create_skills_server(Path(__file__).resolve().parent, version=server_version)
+            mcp = create_skills_server(
+                Path(__file__).resolve().parent, version=server_version, instructions=INITIALIZE_INSTRUCTIONS,
+            )
         except (OSError, ValueError) as exc:
             raise ValueError(f"--serve-skills: {exc}") from exc
     else:
-        mcp = MCPServer("Character MCP", version=server_version)
+        mcp = MCPServer("Character MCP", version=server_version, instructions=INITIALIZE_INSTRUCTIONS)
     config = None
     if project_config is not None:
         try:
@@ -62,6 +67,7 @@ def create_server(
         root = config.job_root.path
         register_stage_project_inputs(mcp, config)
         register_export_job_results(mcp, config)
+        register_inspect_file(mcp, config)
     elif edit_root is not None:
         try:
             root = Path(edit_root).resolve(strict=True)

@@ -20,6 +20,7 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 
 | Tool | What to provide | What it returns |
 | --- | --- | --- |
+| `inspect_file` | Bound root, relative PNG, JSON or Markdown path, and optional hash or native pixel region. | Byte pin, file metadata, document content or exact PNG samples and a native image preview. |
 | `stage_project_inputs` | Bound project and job IDs, ordered pinned project paths or mapped Asset MCP IDs. | A sealed job packet and verified job-relative input references. |
 | `export_job_results` | Bound IDs, job-relative outputs, and exact project-relative destinations. | A pinned export plan or verified batch receipt with an optional inline PNG preview. |
 | `build_edit_mask` | Source PNG, editable polygons or strokes, and optional exclusions and opacity marks. | Binary permission mask, optional exclusions and opacity maps, overlay, and JSON evidence. |
@@ -79,6 +80,12 @@ Submit up to 128 single-frame PNG, JPEG, or WebP images in role order. Limits ar
 The default call plans the packet. Send the returned `write_arguments` to the same tool to seal the packet in the job root. A successful write returns `status: "verified"`, `byte_exact: true`, and an `evidence` path and hash for the readable JSON manifest. Copy each returned `inputs[].ref` directly into `artifact_source_packet.originals`. For an observation, use the matching `inputs[].job_path` as `source_path`. The stage result records the exact source path and role, byte count and hash, native image format, mode and dimensions, alpha, and ICC profile evidence. If a source has changed, use the role and path in the blocker to restore the pinned bytes or review a fresh plan.
 
 After a successful stage, replaying the exact original write arguments verifies the sealed job packet even if the project source has moved.
+
+### Inspect a bound file
+
+With `--project-config`, use `inspect_file` to reopen an exact project or job
+path, verify its SHA-256, sample native PNG pixels, or read JSON and Markdown.
+The tool also returns a native PNG full preview or crop. [Inspection contract and fixture calls](docs/mcp-guides/inspect_file.md)
 
 ### Export results to a configured project
 
@@ -235,7 +242,7 @@ Before setting up a deployed endpoint, confirm the HTTPS URL and the operator's 
 
 ### Run fresh-client acceptance
 
-With a configured endpoint, start with `get_context({})` to discover the exact binding, advertised tools and workflows, and validation entry. Fetch the in-client runbook using the returned `guide_calls.acceptance`, or open the [acceptance runbook](docs/mcp-guides/acceptance.md). The runbook gives the endpoint switches, copyable MCP calls, readback checks, and owner approval and resume steps.
+With a configured endpoint, start with `get_context({})` to discover the exact binding, advertised tools and workflows, and validation entry. For protected edits, send `guides["character-protected-edit"].call` from that response to load the canonical workflow, then fetch its named references as needed. Fetch the in-client runbook using the returned `guide_calls.acceptance`, or open the [acceptance runbook](docs/mcp-guides/acceptance.md). The runbook gives the endpoint switches, copyable MCP calls, readback checks, and owner approval and resume steps.
 
 ### Verify the workflow
 
