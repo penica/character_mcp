@@ -59,10 +59,16 @@ pending.
 
 A fresh client connected over Streamable HTTP to the disposable synthetic backend. It fetched the guide, prepared the crop twice, reused the submission key, restored the pinned result, rejected a changed receipt pin, and completed protected apply and exact file/pixel replay under fixture consent.
 
-A separate isolated job used the existing local ComfyUI 0.47.0 Intel Arc Pro B70 runtime after the queue was idle. Qwen completed one synthetic regional generation. The returned raw PNG restored through the same MCP interface into a protected preview. Independent readback of the native 40 × 30 RGBA preview found 61 changed RGB pixels, zero outside-permission or exclusion RGB changes, and unchanged alpha. The real-generation preview remains pending owner review. There were no production project writes or infrastructure changes.
+A separate isolated job used the existing local ComfyUI 0.47.0 Intel Arc Pro B70 runtime after the queue was idle. Qwen completed one synthetic regional generation. The returned raw PNG restored through the same MCP interface into a protected preview. Independent readback of the native 40 × 30 RGBA preview found 61 changed RGB pixels, zero outside-permission or exclusion RGB changes, and unchanged alpha. After owner authorization for the disposable test, changing the protected-edit threshold invalidated the review. The exact approved apply and identical retry returned the proposed candidate. Independent saved-file readback confirmed the proposal pixels and permissions, and deterministic replay matched both the file and pixel pins. There were no production project writes or infrastructure changes.
 
 ## Native masked reference qualification
 
 The installed Qwen Image 2.1 stack completed mask and independent visual
 reference controls. See the [qualification record](qwen-masked-qualification.md)
 for graph dataflow, controls, decode limits and archived dependency gaps.
+
+## Live native inpaint and generation group verification
+
+Two public MCP sessions qualified masked inpaint and reference inpaint on the local XPU using disposable fixtures. ComfyUI returned RGBA preview PNGs. The server retained those exact bytes and recovered the first job by its existing key after an MCP restart. Both output pins matched ComfyUI history and executed graph pins. The reference-guided run reached a protected preview with 14,911 changed RGB pixels and zero outside-permission or exclusion changes. The approved disposable apply, identical retry and independent deterministic replay matched the reviewed proposal. Native inpainting landed in [PR #98](https://github.com/penica/character_mcp/pull/98).
+
+A separate serialized FLUX group produced two distinct PNGs for consecutive seeds. Both exact raw file hashes and both graph history receipts were verified. The same group request and status calls returned the completed results without admitting further jobs. Bounded variations landed in [PR #97](https://github.com/penica/character_mcp/pull/97). Its squash commit subject misidentifies the change as native inpainting.
