@@ -4,6 +4,10 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ## Unreleased
 
+### Deployment
+
+- Rolled out the accepted r02 build `3a6a2ededa6a016dca1d6c4ea57705f6c7694639` to Daisy production. HTTPS checks verified 22 tools, the existing binding, published Master Body members, working seeds, and plan-only Back staging. The previous build is available for rollback. The GitHub changes are tracked in [PR #47](https://github.com/penica/character_mcp/pull/47).
+
 ### Changed
 
 - Publication writes require a caller-attested owner decision for the exact `publication_review_sha256` returned by a read-only plan. The digest binds destinations, sealed bytes, prior archive and retirement, and applicable policy. Completed legacy receipts remain replayable, and unfinished legacy journals support explicit owner-reviewed recovery.

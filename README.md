@@ -2,6 +2,12 @@
 
 Character MCP is a standalone Streamable HTTP server for AI-assisted character production. Daisy is the first project informing its design. The default configuration advertises discovery tools. Image and artifact tools require an edit root.
 
+## Daisy production deployment
+
+On the authorized private network, connect to `https://mcp.hp-z4.penic.net/character/mcp` and call `get_context({})`. The r02 rollout uses build `3a6a2ededa6a016dca1d6c4ea57705f6c7694639`, contract `1.0`, and the `daisy / master-body` binding with 22 callable tools. Use the returned policies to check what the binding permits. The production filename token is dotted. Project lifecycle writes and automatic QC bundles are disabled for this binding.
+
+For the disposable acceptance workflow, see the [r02 runbook](docs/mcp-guides/r02_validation.md) and [verification matrix](docs/handoffs/daisy-back-r02-acceptance-matrix.md).
+
 ## Run locally
 
 With Python 3.11 or later:
