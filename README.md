@@ -42,6 +42,7 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | [`analyze_image_region`](docs/mcp-guides/analyze_image_region.md) | Pinned job PNG, optional native box, aligned comparison and binary mask. | Exact native statistics, tiled coverage, global differences and components, and optional pinned JSON and mismatch PNG evidence. |
 | `review_images` | Base and result, with optional crop boxes, mask, ordered panels, or named pixel checks. | Comparison and diagnostic images, artifact pins, and JSON evidence. |
 | `comfy_generate` | A submission UUID and settings for the selected workflow. | A job record and status, with the executed graph and raw output hash when the job completes. |
+| [`canvas_geometry`](docs/mcp-guides/canvas_geometry.md) | Pinned RGB/RGBA job PNG and extension margins or a Lanczos scale. | Pinned canvas and outpaint masks, regional inpaint handoff, or independent candidate verification. |
 | [`regional_generation`](docs/mcp-guides/regional_generation.md) | Pinned native PNGs for prepare, or a prepare plan and completed Qwen receipt pin for restore. | Staged generation inputs or a verified aligned donor and protected-edit preview arguments. |
 | `artifact_source_packet` | Pinned originals, piece IDs, and observations. | Source inventory, native crops, a contact sheet, and provenance. |
 | `artifact_stage_packet` | Ordered pinned images, a UTF-8 prompt, an API graph, and graph bindings. | Byte-exact staged inputs and a bound graph for later use. |
