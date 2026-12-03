@@ -1,6 +1,7 @@
 """Public capability descriptions for the tools registered on this endpoint."""
 
 import comfy_generation
+import feature_selection as selection
 import file_inspection as inspection
 import image_region_analysis as analysis
 import native_image
@@ -91,6 +92,14 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
                 "input_bytes": native_image.MAX_BYTES, "decoded_pixels": native_image.MAX_PIXELS,
                 "region_pixels": analysis.MAX_REGION_PIXELS, "samples": analysis.MAX_SAMPLES,
                 "dominant_colors": analysis.MAX_COLORS, "components": analysis.MAX_COMPONENTS,
+            },
+        ),
+        "feature_selection": describe(
+            "select_native_feature", job, bases=("job_root",), file_types=(".png",),
+            limits={
+                "input_bytes": native_image.MAX_BYTES, "decoded_pixels": native_image.MAX_PIXELS,
+                "refinements": selection.MAX_STEPS, "seeds": selection.MAX_SEEDS,
+                "geometry_points": selection.MAX_GEOMETRY_POINTS,
             },
         ),
         "review": describe(
