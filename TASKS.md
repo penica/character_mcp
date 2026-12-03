@@ -24,10 +24,11 @@ Fresh-client acceptance tracking: [Issue #25](https://github.com/penica/characte
   - Finishing notes: Added numeric geometry and typed output descriptions and verified image content, direct/padded placement, RGB replay and stubbed receipt fixtures. Lesson learned: use native image content alongside structured paths.
 - `[x]` Build isolated per-run validation service, fixture and independent readback. [Plan](docs/handoffs/fresh-client-acceptance.md#validation-service)
   - Finishing notes: Verified independent run roots, persistent restart recovery, native image readback, lifecycle handoffs and missing owner approval rejection through Streamable HTTP fixtures. Lesson learned: bind lifecycle review to the same synthetic project file exported by the run.
-- `[o]` Integrate public MCP runbook, deploy reviewed revision and verify ordered acceptance. [Plan](docs/handoffs/fresh-client-acceptance.md#ordered-acceptance)
+- `[x]` Integrate public MCP runbook, deploy reviewed revision and verify ordered acceptance. [Plan](docs/handoffs/fresh-client-acceptance.md#ordered-acceptance)
   - Produce the MCP-readable ordered runbook using the public fixture manifest, exact response references, independent pixel checks, negative expectations, two generation exercises, and owner-gated publication. Coordinator verifies the live route and writes only to the validation binding.
   - Correct conflicting unbound-inventory assertions in the new guide tests. The unbound server exposes only discovery tools. Keep existing server behavior and verify the combined suite.
-  - Deployed the GitHub-pinned build and verified 142 tests, discovery, isolation, revision/staging, packets, replay and both actual generation workflows. Preserve the exact pending preview and publication gates. [Deployed verification](docs/handoffs/fresh-client-deployed-verification.md)
+  - Deployed the GitHub-pinned build and verified 142 tests, discovery, isolation, revision/staging, packets, replay and both actual generation workflows. Completed both exact owner-approved edits and both synthetic publications. Independently verified active members, archived manifest and members, derived overviews, retries, and the final read-only Daisy staging plan.
+  - Lesson learned: Save the exact approval and resume arguments across pauses, then verify every artifact through pinned readback. [Deployed verification](docs/handoffs/fresh-client-deployed-verification.md)
 
 
 Project-file workflow tracking: [Issue #24](https://github.com/penica/character_mcp/issues/24).
