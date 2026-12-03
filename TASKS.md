@@ -392,7 +392,9 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Implemented the opt-in recipe from Daisy's preserved API graph. The [operating guide](docs/mcp-guides/comfy_generate.md#flux2-klein-text-to-image) records the source pin, bounds, local dependency checks, receipt and recovery calls.
   - Public Streamable HTTP passed against simulated ComfyUI. The tests cover the source-derived graph, strict arguments, dependency blockers, exact PNG and receipt verification, and lost-response recovery across restart. A fresh disposable MCP client also completed one live local XPU job and verified the expected RGB PNG dimensions, exact raw output hash and identical same-key retry.
 - `[]` Critical · Qualify native masked inpainting and then independent reference conditioning. Track and report missing dependencies without changing the stack.
-- `[]` High · Add qualified image-to-image, multiple-reference generation and bounded variations.
+- `[o]` High · Add qualified image-to-image, multiple-reference generation and bounded variations.
+  - Implemented bounded FLUX.2 Klein text-to-image groups on the isolated variations lane. See the [MCP guide](docs/mcp-guides/generate_variations.md) for the normalized group manifest, seed sequence, serial admission, and existing generation receipt recovery. Native and reference recipe work remains with the coordinator.
+  - Synthetic Streamable HTTP verification covered concurrent calls through two processes sharing the job root, queue busy retry, restart and history recovery after a lost response, settings conflicts, seed overflow, partial failure, and replay verification of completed child receipts. Existing CI discovers these tests.
 - `[]` Medium · Qualify and implement outpaint, upscale, pose, depth and contour workflows.
 - `[]` Release gate · Complete MCP guides, regression and live validation matrices, fresh-client acceptance, rollout and rollback instructions.
 

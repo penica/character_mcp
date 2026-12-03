@@ -32,6 +32,8 @@ For `qwen_reference`, supply `target_path`, exactly two ordered `reference_paths
 
 ## FLUX.2 Klein text-to-image
 
+For up to four serial candidates from the same prompt, see [generate_variations](generate_variations.md).
+
 Use `text_to_image` to generate one raw PNG from a positive prompt on local ComfyUI. The operator enables the recipe on a job endpoint with an idle, authorized backend.
 
 ```bash
