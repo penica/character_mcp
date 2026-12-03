@@ -84,9 +84,17 @@ def _color_space(image, header, assumption, role):
         raise ValueError(f"{role}: cICP requires RGB matrix coefficients and a valid range flag.")
     if assumption is not None and any(value is not None for value in (icc, srgb, gamma, chromaticity, cicp)):
         raise ValueError(f"{role}: use an sRGB assumption only for an untagged PNG.")
+    if srgb is not None:
+        if icc is not None:
+            raise ValueError(f"{role}: mixed ICC and sRGB declarations are unsupported.")
+        if gamma not in (None, SRGB_GAMMA) or chromaticity not in (None, SRGB_CHROMATICITY):
+            raise ValueError(f"{role}: sRGB contradicts gAMA or cHRM. Resolve the declarations before retrying.")
+    if chromaticity and any(
+        x < 0 or y <= 0 or x + y > 1.00001
+        for x, y in zip(chromaticity[::2], chromaticity[1::2])
+    ):
+        raise ValueError(f"{role}: supply valid cHRM coordinates.")
     if icc is not None:
-        if any(value is not None for value in (srgb, gamma, chromaticity)):
-            raise ValueError(f"{role}: mixed ICC and sRGB/gAMA/cHRM declarations are unsupported.")
         if not features.check_module("littlecms2"):
             raise ValueError("Install Pillow with Little CMS support to use ICC profiles.")
         try:
@@ -95,16 +103,11 @@ def _color_space(image, header, assumption, role):
             raise ValueError(f"{role}: supply a valid RGB ICC profile.") from exc
         if profile.profile.xcolor_space.strip() != "RGB":
             raise ValueError(f"{role}: supply an ICC profile with an RGB color space.")
-        return (("cicp", cicp), None) if cicp is not None else (("icc", icc), profile)
-    if srgb is not None:
-        if gamma not in (None, SRGB_GAMMA) or chromaticity not in (None, SRGB_CHROMATICITY):
-            raise ValueError(f"{role}: sRGB contradicts gAMA or cHRM. Resolve the declarations before retrying.")
-    if gamma is not None or chromaticity is not None:
-        if chromaticity and any(
-            x < 0 or y <= 0 or x + y > 1.00001
-            for x, y in zip(chromaticity[::2], chromaticity[1::2])
-        ):
-            raise ValueError(f"{role}: supply valid cHRM coordinates.")
+        if cicp is not None:
+            return ("cicp", cicp), None
+        if gamma is not None or chromaticity is not None:
+            return ("icc_fallback",), None
+        return ("icc", icc), profile
     if cicp is not None:
         return ("cicp", cicp), None
     if srgb is not None:
@@ -205,6 +208,11 @@ def normalize(root, source, target, source_assumption, target_assumption, execut
             blocked_reason = (
                 "cICP is unsupported for normalization. Re-encode the tagged input in a supported RGB ICC "
                 "or sRGB encoding with a color-managed tool."
+            )
+        elif "icc_fallback" in kinds:
+            blocked_reason = (
+                "ICC with gAMA/cHRM fallback declarations is unsupported for normalization. "
+                "Re-export the tagged input with a color-managed encoder using a standalone RGB ICC or sRGB encoding."
             )
         elif "legacy" in kinds and source_space != target_space:
             blocked_reason = (
