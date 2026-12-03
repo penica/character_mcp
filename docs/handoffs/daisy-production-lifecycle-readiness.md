@@ -171,3 +171,9 @@ Standalone loopback initialization and tool discovery passed on an ephemeral
 port because 8876 was occupied. Ruff and both Git whitespace checks passed.
 The base checkout's [CI run](https://github.com/penica/character_mcp/actions/runs/47193962839)
 passed. This lane is a local commit for coordinator review.
+
+### Production repository parity verification
+
+Production HTTPS on `b05effb1ba491e5051806aa0b5b5b761e34d7a99` repeated both read-only checks. The scoped Master Body release passed with zero findings, and both publication planners retained the corrected #89 identity and intent. The repository scan reported 3,771 checksum findings, 16 current Markdown errors, 186 historical warnings, and three unavailable dependency checks. Asset registry validation passed without ZIP limits. The final scan therefore reports 3,787 errors overall and remains a failing repository audit. Existing finding remediation and external root grants are separate operator work.
+
+The deployed code used the existing project configuration and work budget. Rollback removes `91-validation-parity.conf` and restarts the previous publication-identity build. The coordinator's 14 focused validation tests included live MCP reads of valid and corrupt disposable release ZIPs.
