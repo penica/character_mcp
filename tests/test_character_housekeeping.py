@@ -121,6 +121,9 @@ class HousekeepingTest(unittest.TestCase):
             "are_floating_panes_visible": False, "panes_to_hide": 0,
         }
         self.assertTrue(housekeeping.safe_target(config, [pane], [tab], ["terminal_3"]))
+        hidden_plugin = {**pane, "id": 8, "is_plugin": True, "is_suppressed": True}
+        self.assertTrue(housekeeping.safe_target(config, [pane, hidden_plugin], [tab], ["terminal_3"]))
+
         self.assertFalse(housekeeping.safe_target(config, [pane], [tab], []))
         self.assertFalse(housekeeping.safe_target(config, [pane], [tab], ["terminal_2"]))
         self.assertFalse(housekeeping.safe_target(config, [pane], [{**tab, "name": "Wrong"}], ["terminal_3"]))

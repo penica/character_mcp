@@ -124,7 +124,8 @@ def safe_target(config, panes, tabs, clients):
         return False
     tiled = [
         pane for pane in panes if pane["tab_id"] == tab_id
-        and not pane["is_floating"] and (not pane["is_plugin"] or pane["is_selectable"])
+        and not pane["is_floating"]
+        and (not pane["is_plugin"] or (pane["is_selectable"] and not pane["is_suppressed"]))
     ]
     if len(tiled) != 1:
         return False
