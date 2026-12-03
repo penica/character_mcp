@@ -15,8 +15,8 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 - `[o]` Add opt-in post-merge housekeeping. [Issue #112](https://github.com/penica/character_mcp/issues/112)
   - Queue a bounded read-only report after primary main fast-forwards to origin/main and local acceptance is queued. Use the existing coordinator wake-up. Retain pending work if the configured Zellij target has no safe right split.
-  - The synthetic tests exercise a real fast-forward and the documented hook tail with a stub user service, plus deduplication and safe target selection. [Installation and retry](docs/local-housekeeping.md)
-  - Next step: the coordinator owns host installation, live verification of pane targeting and wake-up, and AGENTS.md changes.
+  - Synthetic tests cover the review reproductions, including enqueue during a drain, invalid handoff output, a misleading Codex command argument, and acceptance scheduling failure. The runbook installs a helper from a reviewed commit and takes the optional production endpoint from host configuration. [Installation and retry](docs/local-housekeeping.md)
+  - Next step: the coordinator owns host installation, live verification of the acceptance gate, pane targeting, wake-up and production probe, and PR publication.
 
 ## Planned Codex integration
 

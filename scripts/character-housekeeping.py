@@ -19,6 +19,9 @@ STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "chara
 LAUNCHER = HOME / ".local/bin/codex-worker-with-wakeup"
 SCRIPT = Path(__file__).resolve()
 GITHUB = "https://api.github.com/repos/penica/character_mcp"
+REPORT_TITLE = "# Character MCP housekeeping"
+REPORT_END = "<!-- Character MCP housekeeping report complete -->"
+PRODUCTION_URL = re.compile(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?/[a-zA-Z0-9/_-]+")
 SHA = re.compile(r"[a-f0-9]{40}")
 TASK = re.compile(r"^- `?\[([^\]]*)\]`?\s+(.*)$")
 LINK = re.compile(r"github\.com/penica/character_mcp/(issues|pull)/(\d+)(?!\d)")
@@ -46,6 +49,9 @@ def load_config():
         or config.get("verified_uncapped") is not True
     ):
         raise ValueError("Invalid housekeeping config or unverified Zellij pane cap")
+    url = config.get("production_url")
+    if url is not None and (not isinstance(url, str) or not PRODUCTION_URL.fullmatch(url)):
+        raise ValueError("Invalid operator-approved production URL")
     return config
 
 
@@ -82,13 +88,15 @@ def queue(commit, queue_dir):
     return True
 
 
-def schedule():
+def schedule(*, after_drain=False):
+    # Give Zellij time to remove the close-on-exit worker pane before inspecting the tab.
+    delay = ("--on-active=2s",) if after_drain else ()
     run("systemd-run", "--user", "--collect", "--no-block",
-        "--property=RuntimeMaxSec=25s", "--property=TimeoutStopSec=3s",
+        *delay, "--property=RuntimeMaxSec=25s", "--property=TimeoutStopSec=3s",
         f"--setenv=PATH={os.environ['PATH']}",
         f"--setenv=XDG_CONFIG_HOME={CONFIG.parent.parent}",
         f"--setenv=XDG_STATE_HOME={STATE.parent}",
-        sys.executable, str(SCRIPT), "dispatch")
+        sys.executable, "-I", str(SCRIPT), "dispatch")
 
 
 def pending(queue_dir):
@@ -96,7 +104,7 @@ def pending(queue_dir):
         return []
     return sorted(
         job for job in queue_dir.iterdir()
-        if job.is_dir() and SHA.fullmatch(job.name) and not (job / "reported").exists()
+        if job.is_dir() and SHA.fullmatch(job.name) and not os.path.lexists(job / "reported")
     )
 
 
@@ -131,12 +139,13 @@ def safe_target(config, panes, tabs, clients):
         return False
     pane = tiled[0]
     command = pane.get("pane_command") or pane.get("terminal_command") or ""
+    argv = command.split(maxsplit=1)
     return (
         pane["id"] == pane_id and not pane["is_plugin"] and not pane["exited"]
         and not pane["is_held"] and not pane["is_suppressed"] and not pane["is_collapsed"]
         and pane["is_selectable"] and pane["pane_x"] == 0
         and pane["pane_columns"] >= 100 and pane["pane_rows"] >= 20
-        and re.search(r"(?:^|[/\s])codex(?:\s|$)", command) is not None
+        and bool(argv) and Path(argv[0]).name == "codex"
         and f"terminal_{pane_id}" in clients
     )
 
@@ -160,7 +169,7 @@ def dispatch(config, queue_dir):
             "--no-focus", "--close-on-exit", "--name", "Character MCP housekeeping",
             "--cwd", config["repo"], "--", "/usr/bin/env",
             f"PATH={os.environ['PATH']}", f"XDG_CONFIG_HOME={CONFIG.parent.parent}",
-            f"XDG_STATE_HOME={STATE.parent}", sys.executable, str(SCRIPT), "worker",
+            f"XDG_STATE_HOME={STATE.parent}", sys.executable, "-I", str(SCRIPT), "worker",
             config["session"], str(config["pane"]), str(config["tab_id"]), config["tab_name"])
 
 
@@ -245,22 +254,21 @@ async def probe(url):
                 print(build)
 
 
-def deployment(repo, revision):
-    try:
-        config = json.loads(git(repo, "show", f"{revision}:.mcp.production.json"))
-        url = config["mcpServers"]["character-mcp"]["url"]
-        if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?/[a-zA-Z0-9/_-]+", url):
-            raise ValueError("Invalid deployment URL")
-        build = run(str(repo / ".venv/bin/python"), str(SCRIPT), "probe", url, timeout=8)
-        if SHA.fullmatch(build):
-            return f"Deployed endpoint {url} reported production build `{build}` via get_context."
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        pass
+def deployment(url):
+    if url is not None:
+        try:
+            build = run(sys.executable, "-I", str(SCRIPT), "probe", url, timeout=8)
+            if SHA.fullmatch(build):
+                return f"Deployed endpoint {url} reported production build `{build}` via get_context."
+        except (OSError, subprocess.SubprocessError):
+            pass
     return "Deployed endpoint and build: unverified."
 
 
-def report(repo, jobs):
+def report(repo, jobs, production_url):
     revision = git(repo, "rev-parse", "refs/remotes/origin/main")
+    if not SHA.fullmatch(revision):
+        raise ValueError("Invalid upstream revision")
     tasks = git(repo, "show", f"{revision}:TASKS.md")
     inventory = []
     for resource in ("issues", "pulls"):
@@ -268,7 +276,7 @@ def report(repo, jobs):
             inventory.append(github_items(resource))
         except (OSError, ValueError):
             inventory.append(None)
-    lines = ["# Character MCP housekeeping", "", f"TASKS.md reviewed at `{revision}`.", ""]
+    lines = [REPORT_TITLE, "", f"TASKS.md reviewed at `{revision}`.", ""]
     lines.extend(f"- {finding}" for finding in reconcile(tasks, *inventory))
     for job in jobs:
         path = STATE / "local-acceptance" / f"{job.name}.status"
@@ -279,8 +287,28 @@ def report(repo, jobs):
         match = re.fullmatch(rf"(PASS|FAIL) {job.name}", first)
         verdict = match[1] if match else "unverified (may still be queued or running)"
         lines.append(f"- Local acceptance for `{job.name}`: {verdict}.")
-    lines.append(f"- {deployment(repo, revision)}")
-    print("\n".join(lines))
+    lines.append(f"- {deployment(production_url)}")
+    lines.extend(["", REPORT_END])
+    print("\n".join(lines), flush=True)
+
+
+def valid_handoff(handoff, jobs):
+    try:
+        lines = handoff.read_text().splitlines()
+    except (OSError, UnicodeError):
+        return False
+    if len(lines) < 4 or lines[0] != REPORT_TITLE or lines[-1] != REPORT_END:
+        return False
+    if not re.fullmatch(r"TASKS\.md reviewed at `[a-f0-9]{40}`\.", lines[2]):
+        return False
+    acceptance = {
+        match[1] for line in lines
+        if (match := re.fullmatch(
+            r"- Local acceptance for `([a-f0-9]{40})`: "
+            r"(?:PASS|FAIL|unverified \(may still be queued or running\))\.", line,
+        ))
+    }
+    return acceptance == {job.name for job in jobs}
 
 
 def worker(config, queue_dir):
@@ -295,17 +323,20 @@ def worker(config, queue_dir):
                 str(LAUNCHER), "--session", config["session"], "--pane", str(config["pane"]),
                 "--task", "character mcp housekeeping", "--issue", "112", "--prompt", "/dev/null",
                 "--handoff", str(handoff), "--",
-                "timeout", "--kill-after=3s", "45s", sys.executable, str(SCRIPT), "report",
+                "timeout", "--kill-after=3s", "45s", sys.executable, "-I", str(SCRIPT), "report",
                 *(job.name for job in jobs),
             ], stdout=stream, stderr=subprocess.DEVNULL, check=False)
-            if result.returncode:
-                stream.seek(0)
-                stream.truncate()
-                stream.write("Housekeeping report did not complete. Pending revisions were retained.\n")
-        if result.returncode == 0:
+        complete = result.returncode == 0 and valid_handoff(handoff, jobs)
+        if complete:
             for job in jobs:
-                (job / "reported").touch()
+                (job / "reported").symlink_to(handoff)
+        else:
+            handoff.write_text("Housekeeping report did not complete. Pending revisions were retained.\n")
         print(f"Housekeeping handoff: {handoff}")
+    # Recheck even if the successful snapshot emptied the queue. Enqueue can
+    # race with pane teardown and its immediate dispatch can see an occupied tab.
+    if complete or set(pending(queue_dir)).difference(jobs):
+        schedule(after_drain=True)
 
 
 def main():
@@ -313,15 +344,18 @@ def main():
     parser.add_argument("action", choices=("enqueue", "retry", "dispatch", "worker", "report", "probe"))
     parser.add_argument("args", nargs="*")
     options = parser.parse_args()
-    if options.action == "probe":
-        asyncio.run(probe(options.args[0]))
-        return
     config = load_config()
     if config is None:
+        if options.action == "report":
+            raise ValueError("Housekeeping config disappeared before reporting")
         return
     repo = Path(config["repo"])
     queue_dir = STATE / "housekeeping"
-    if options.action == "enqueue":
+    if options.action == "probe":
+        if options.args != [config.get("production_url")]:
+            raise ValueError("Probe URL differs from operator-approved production URL")
+        asyncio.run(probe(options.args[0]))
+    elif options.action == "enqueue":
         commit = merge_commit(Path(options.args[0]), repo, options.args[1])
         if commit and queue(commit, queue_dir):
             schedule()
@@ -334,7 +368,7 @@ def main():
         if options.args == [config["session"], str(config["pane"]), str(config["tab_id"]), config["tab_name"]]:
             worker(config, queue_dir)
     elif options.action == "report":
-        report(repo, [queue_dir / sha for sha in options.args if SHA.fullmatch(sha)])
+        report(repo, [queue_dir / sha for sha in options.args if SHA.fullmatch(sha)], config.get("production_url"))
 
 
 if __name__ == "__main__":
