@@ -60,3 +60,9 @@ pending.
 A fresh client connected over Streamable HTTP to the disposable synthetic backend. It fetched the guide, prepared the crop twice, reused the submission key, restored the pinned result, rejected a changed receipt pin, and completed protected apply and exact file/pixel replay under fixture consent.
 
 A separate isolated job used the existing local ComfyUI 0.47.0 Intel Arc Pro B70 runtime after the queue was idle. Qwen completed one synthetic regional generation. The returned raw PNG restored through the same MCP interface into a protected preview. Independent readback of the native 40 × 30 RGBA preview found 61 changed RGB pixels, zero outside-permission or exclusion RGB changes, and unchanged alpha. The real-generation preview remains pending owner review. There were no production project writes or infrastructure changes.
+
+## Native masked reference qualification
+
+The installed Qwen Image 2.1 stack completed mask and independent visual
+reference controls. See the [qualification record](qwen-masked-qualification.md)
+for graph dataflow, controls, decode limits and archived dependency gaps.

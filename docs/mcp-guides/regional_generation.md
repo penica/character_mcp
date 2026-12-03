@@ -1,8 +1,8 @@
-# Protected regional Qwen reference generation
+# Protected regional Qwen generation
 
 Run the whole workflow through Character MCP on a disposable job root. The
-endpoint advertises `regional_generation` when Qwen reference generation is
-enabled. Call `get_context({})`, then use
+endpoint advertises `regional_generation` when Qwen reference generation or
+native Qwen inpaint is enabled. Call `get_context({})`, then use
 `guide_calls.regional_generation` to reopen this guide. File pins use
 `{"path":"job-relative.png","sha256":"<64 lowercase hex characters>"}`.
 
@@ -33,7 +33,7 @@ enabled. Call `get_context({})`, then use
 4. Pass restore's `preview` object to [protected_edit](protected_edit.md).
    Add `include_proposed:true` and `include_difference:true` to inspect the
    proposal. Compare preview's `input_sha256` entries for `base`, `mask`,
-   `exclusions` when present, and `donor` with the original prepare inputs
+   `exclusions` and `opacity` when present, and `donor` with the original prepare inputs
    and restore's `donor` pin. If any pin differs, recover the
    intended bytes before obtaining approval.
 5. After owner review, copy restore's `preview` object, remove
@@ -48,7 +48,8 @@ enabled. Call `get_context({})`, then use
    a portable label, `check_kind:"offline_fixture"`,
    `recipe_id:"protected_composite_v1"`, and `donor_blend:"alpha"`.
    Use prepare's original base, permission and exclusion pins as `base_ref`,
-   `mask_ref` and `exclusions_ref`. Use restore's `donor` as `patch_ref`
+   `mask_ref` and `exclusions_ref`. If used, supply prepare's opacity pin as
+   `opacity_ref`. Use restore's `donor` as `patch_ref`
    and apply's output path and SHA-256 as `expected_ref`. Look for
    `status:"verified"` and both `metrics.file_match` and
    `metrics.pixel_match` true.
@@ -58,8 +59,8 @@ The plan captures the original context request and clipped native half-open
 crop. The pilot expands the effective-permission bounds by 16 native pixels,
 scales the longest crop edge to 512 with Lanczos, and centers it on a white
 512 × 512 working image. It flattens target alpha onto white for conditioning.
-The Qwen graph takes three image inputs. The plan records
-`generation_mask=null`. Qwen may change any working pixel. Restore requires
+The legacy `qwen_reference` graph takes three image inputs and may change
+any working pixel. That plan records `generation_mask=null`. Restore requires
 a 512 × 512 result, discards generated alpha, crops out the recorded padding and
 resizes back to the native crop. It rejects a no-op inside effective permission.
 The protected composite uses only the native permission minus hard exclusions
@@ -72,8 +73,43 @@ review and applied candidate. The workflow assumes sRGB samples and rejects
 ICC-tagged PNGs. See [normalize_image_color](../../normalize_image_color.py)
 for the existing color-normalization implementation.
 
-The automated disposable fixture exercises these calls over Streamable HTTP
-against a simulated ComfyUI response and independently checks the reopened
-PNG. Local Qwen GPU inference and fresh independent client acceptance are
-pending. See the [readiness inventory](../handoffs/daisy-comfy-readiness.md)
-for backend, model and node evidence.
+## Native inpaint preparation
+
+Use the same sequence, with these fields in the prepare request.
+
+```text
+{
+  "request": {
+    "action": "prepare",
+    "workflow_id": "reference_inpaint",
+    "base": BASE_PIN,
+    "permission": PERMISSION_PIN,
+    "exclusions": EXCLUSION_PIN,
+    "opacity": OPACITY_PIN,
+    "generation_mask": GENERATION_MASK_PIN,
+    "references": [VISUAL_REFERENCE_PIN]
+  }
+}
+```
+
+For `masked_inpaint`, omit `references`. Independently pin a native-size
+8-bit binary L-mode generation mask. White requests denoising. The crop
+contains both the effective permission and all white generation-mask pixels.
+Prepare applies the same placement as the target with nearest-neighbor
+mask resampling and black padding. It records both source and working
+mask pins, transform, polarity, and zero expansion and feathering. Supply
+the visual reference as an 8-bit RGB PNG with both edges positive multiples
+of 32. If supplied, opacity is a separately pinned native-size 8-bit
+L-mode PNG. It affects the protected composite and remains independent of
+the sampler mask.
+
+Use the returned `generation` object as in step 2. Restore checks the
+completed receipt against the staged inputs and exact recipe, then verifies
+the plan's source pins and inverse transform. Generation context can extend
+outside effective permission. The reviewed composite honors native permission,
+hard exclusions and opacity and preserves base alpha.
+
+The public Streamable HTTP tests use a simulated backend. See the [XPU
+qualification record](../handoffs/qwen-masked-qualification.md) for the five
+disposable graph controls and [issue #87](https://github.com/penica/character_mcp/issues/87)
+for serialized public live acceptance.

@@ -69,6 +69,58 @@ On `completed`, keep the job record and the original bytes at `outputs[0].path`.
 
 The recipe comes from Daisy's preserved `08_ComfyUI/Workflows/Original_Templates/3d013ab8b5ea02fd/image_flux2_text_to_image_9b.api.json` (source SHA-256 `3d013ab8b5ea02fd1eb09cad1106b6c4b836db0908f06ee5951b120bc639a56e`). The bundled template removes editor metadata and sample prompt text. Submission binds the prompt, dimensions, steps, seed and job output prefix. It encodes CFG as a JSON float to match ComfyUI's validated history.
 
+## Native Qwen inpainting
+
+The operator enables `masked_inpaint` and `reference_inpaint` together with
+`--enable-native-inpaint` on an endpoint with `--edit-root` and `--comfy-url`.
+Check each recipe in `get_context({"detail":"full"})` for the template pin, required nodes,
+model filenames, defaults, limits and qualification evidence.
+
+```json
+{
+  "action": "submit",
+  "submission_key": "bd01629b-ab01-4c7b-8eda-189cbcc1d253",
+  "workflow_id": "reference_inpaint",
+  "target_path": "working-target.png",
+  "generation_mask": {"path": "working-mask.png", "sha256": "<encoded PNG SHA-256>"},
+  "reference_paths": ["visual-reference.png"],
+  "prompt": "Recolor the selected area to match the reference."
+}
+```
+
+For `masked_inpaint`, omit `reference_paths`. For `reference_inpaint`, give
+exactly one visual reference. Use distinct job-relative paths. The target and
+visual reference are single-frame, opaque, 8-bit RGB PNGs whose edges are
+positive multiples of 32. The reference may have its own dimensions. The
+generation mask is a single-frame 8-bit L-mode PNG at the target's working
+dimensions. White (255) enables denoising and black (0) retains the source
+latent. The sampler uses the binary input with zero expansion and feathering.
+Default steps are 16, with a range of 1–50. The unsigned 64-bit seed defaults
+to 0. The nonblank prompt has a limit of 8192 UTF-8 bytes.
+
+The server checks the idle queue, node registry and exact model selectors
+before uploading. It validates, hashes and uploads the same byte snapshots
+in target, generation mask, visual reference order. The graph encodes the
+target, places the mask on its latent, and sends the optional reference to
+a separate conditioning slot. The five [XPU controls](../handoffs/qwen-masked-qualification.md)
+qualify the graph behavior. ComfyUI returns a temporary preview, which
+Character MCP verifies against matching history and working dimensions and
+retains byte-for-byte as `character-mcp-comfy-<uuid>/raw.png`.
+
+Keep the original input bytes and completed `record_ref`. The record includes
+the submission UUID, backend prompt UUID, graph and template pins, ordered
+input pins, backend evidence, working size, and raw output pin. `resolved`
+indicates dependency resolution. `runtime_validated` also confirms matching
+history and raw PNG verification. Retry interrupted uploads with the same key
+and unchanged files. After a lost prompt response, poll with the original
+key to recover via the saved backend prompt UUID, including after a server
+restart. Use [regional generation](regional_generation.md) for a protected
+native placement and review. VAE decoding can change pixels around the
+generation boundary, so use the reviewed `protected_edit` apply to produce
+the authorized candidate.
+
+The retained raw preview can be RGB or RGBA. Region restoration uses its RGB samples and preserves base alpha through protected compositing. A disposable public MCP run on ComfyUI 0.47.0 and Intel Arc Pro B70 verified both native recipes, exact PNG and graph history pins, and same-key retry.
+
 ## Status and receipt verification
 
 Poll with the returned key, omitting generation options and workflow selection (explicit default `solid_color` is accepted even when looking up a Qwen job). For Qwen use `${qwen.submission_key}` in place of the solid key.
@@ -81,7 +133,7 @@ Poll with the returned key, omitting generation options and workflow selection (
 }
 ```
 
-Read `structuredContent` or the matching JSON text block. Use `status` and `recovery` when present. A recorded job supplies `record_path`, normalized `settings`, `seed`, and `inputs` with each snapshot's file hash and role. A pending prompt has `status: "submitted"` and a `prompt_id`. On completion, `outputs[0].path` and `outputs[0].sha256` pin the retained raw PNG, and `graph` identifies the submitted graph. A status call may download and retain that output. There is no inline image block. Use the path as `align_reference.source_path` when placing a crop, and trace the raw, aligned and protected result hashes separately. Downloads are byte-exact. Size is verified for `solid_color` and `text_to_image`. Inspect Qwen output dimensions before selecting placement geometry.
+Read `structuredContent` or the matching JSON text block. Use `status` and `recovery` when present. A recorded job supplies `record_path`, normalized `settings`, `seed`, and `inputs` with each snapshot's file hash and role. A pending prompt has `status: "submitted"` and a `prompt_id`. On completion, `outputs[0].path` and `outputs[0].sha256` pin the retained raw PNG, and `graph` identifies the submitted graph. A status call may download and retain that output. There is no inline image block. Use the path as `align_reference.source_path` when placing a crop, and trace the raw, aligned and protected result hashes separately. Downloads are byte-exact. Size is verified for `solid_color`, `text_to_image` and both native inpaint recipes. Inspect legacy `qwen_reference` output dimensions before selecting placement geometry.
 
 Retry busy queue or submit-time connectivity failures with the same key and arguments. During an upload interruption, retry submit with the same key, settings and PNG bytes. Poll for submitted jobs, including recoverable lookup or output errors. An ambiguous prompt submission is durable and never resubmitted with the same key. Inspect ComfyUI queue and history before authorizing a new UUID. Unknown means the job key has no local record. Failed means ComfyUI reported a terminal execution error. An identical completed submit or status reuses the recorded job. A Qwen submit retry checks original input pins even after completion, while status uses the record.
 

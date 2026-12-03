@@ -14,6 +14,7 @@ from comfy_generation import (
 from discovery_capabilities import describe_capabilities
 from discovery_policies import PublicPolicies, describe_policies, tool_schema_sha256
 from flux_text_to_image import describe_recipe
+from qwen_masked_graph import WORKFLOWS as NATIVE_INPAINT_WORKFLOWS, describe_recipe as describe_inpaint
 from project_config import ProjectConfig
 from skill_catalog import SKILL_FILES, SKILL_NAME, read_packaged_file
 
@@ -370,6 +371,8 @@ def register_discovery(
                     "optional_inputs": [], "defaults": {}, "limits": {"output_bytes": PNG_LIMIT},
                 }} if "r03_fixture" in enabled_workflows else {}),
                 **({"text_to_image": describe_recipe()} if "text_to_image" in enabled_workflows else {}),
+                **{name: describe_inpaint(name, QWEN_MAX_STEPS, QWEN_SEED_BITS) for name in NATIVE_INPAINT_WORKFLOWS
+                   if name in enabled_workflows},
                 "qwen_reference": {
                     "enabled": qwen_enabled,
                     "runtime_state": "unchecked" if qwen_enabled else "not_applicable",
