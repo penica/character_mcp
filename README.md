@@ -227,6 +227,8 @@ Use `$character-protected-edit` and check `/mcp` in the session. Restart Codex a
 
 For plugin distribution, the [Codex manifest](.codex-plugin/plugin.json) points to the canonical `skills/` directory and the shared URL-only `.mcp.json`. A local marketplace can install this plugin with `codex plugin add character-mcp@<marketplace>`. Invoke the installed plugin skill as `$character-mcp:character-protected-edit`. Use one configuration path per session. [Codex plugin packaging](https://developers.openai.com/plugins/build/plugins)
 
+To verify discovery with just the MCP connection and a disposable synthetic job, use the [MCP-only Codex acceptance runbook](docs/mcp-guides/codex-discovery-validation.md).
+
 ### Pi 1.7.0
 
 Install the local skill package and register the URL separately in Pi's native MCP settings:

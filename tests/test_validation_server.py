@@ -1,6 +1,7 @@
 """Verify disposable validation runs through the Streamable HTTP protocol."""
 
 import asyncio
+from builtins import ExceptionGroup
 from base64 import b64decode
 from contextlib import asynccontextmanager, suppress
 from hashlib import sha256
@@ -14,7 +15,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import httpx2
-from PIL import Image
+from PIL import Image, ImageChops
 
 from approval_set import register_prepare_approval_set
 from project_config import load_project_config
@@ -289,6 +290,151 @@ class ValidationServiceTest(unittest.IsolatedAsyncioTestCase):
             for ref in fixture["untouched"]:
                 readback = await call("inspect_fixture_file", {"root": ref["root"], "path": ref["path"]})
                 self.assertEqual(readback["sha256"], ref["sha256"])
+
+    async def test_r03_pinned_oracle_staging_and_native_geometry(self):
+        prefix = "/validation/character-r03"
+        async with self.transport(route_prefix=prefix, fixture_mode="r03") as client:
+            bootstrap = await self.connect(client, prefix + "/mcp")
+            inventory = await self.rpc(client, prefix + "/mcp", bootstrap, "tools/list")
+            self.assertEqual({row["name"] for row in inventory["tools"]}, {"get_context", "open_validation_run"})
+            run = await self.call(client, prefix + "/mcp", bootstrap, "open_validation_run")
+            path = urlsplit(run["endpoint"]).path
+            self.assertEqual(path, f"{prefix}/runs/{run['run_id']}/mcp")
+            headers = await self.connect(client, path)
+
+            async def call(name, arguments=None, **options):
+                return await self.call(client, path, headers, name, arguments, **options)
+
+            manifest = await call("get_fixture_manifest")
+            self.assertEqual(manifest["fixture_mode"], "r03")
+            self.assertEqual(manifest["run_id"], run["run_id"])
+            context = await call("get_context")
+            self.assertNotIn("r02_validation", context["guide_calls"])
+            self.assertIsNone(context["path_bases"]["publish_approved_set.with_project_id"])
+            oracle, inputs, calls = (manifest[key] for key in ("oracle", "inputs", "calls"))
+            pin = calls["inspect_oracle"]
+            readback = await call("inspect_file", pin)
+            image = readback["image"]
+            self.assertEqual(readback["sha256"], oracle["ref"]["sha256"])
+            self.assertEqual(image["pixel_sha256"], oracle["pixel_sha256"])
+            self.assertEqual(oracle["pixel_sha256"],
+                             "e9e4d4362e59750380e55fcfd2b2b8a1a142857e897ea26f12dd312cbd51c0a8")
+            self.assertEqual((image["mode"], image["width"], image["height"]), ("RGBA", 1024, 1536))
+            self.assertEqual(image["width"] * image["height"], oracle["covered_pixels"])
+            self.assertEqual(
+                {(sample["x"], sample["y"]): sample["value"] for sample in image["samples"]},
+                {tuple(sample["xy"]): sample["rgba"] for sample in oracle["samples"].values()},
+            )
+            self.assertEqual(oracle["samples"]["partial_alpha"]["rgba"], [100, 120, 130, 203])
+            self.assertEqual(oracle["samples"]["neck_half"]["rgba"], [160, 130, 80, 193])
+
+            cropped = await call("inspect_file", {
+                **pin, "preview": True, "pixels": [[1023, 1535]], "crop": [1022, 1534, 1024, 1536],
+            }, raw=True)
+            self.assertEqual(cropped["structuredContent"]["preview"]["box"], [1022, 1534, 1024, 1536])
+            image_block = next(block for block in cropped["content"] if block["type"] == "image")
+            with Image.open(BytesIO(b64decode(image_block["data"]))) as decoded:
+                self.assertEqual(decoded.size, (2, 2))
+                self.assertEqual(decoded.getpixel((1, 1)), (20, 40, 60, 255))
+            for invalid in (
+                {"pixels": [[1024, 1535]]}, {"pixels": [[0, -1]]}, {"pixels": [[0, 0]] * 65},
+                {"preview": True, "crop": [1023, 1535, 1025, 1536]},
+                {"preview": True, "crop": [1023, 1535, 1023, 1536]},
+                {"expected_sha256": "0" * 64},
+            ):
+                await call("inspect_file", {**pin, **invalid}, error=True)
+
+            plan = await call("stage_project_inputs", calls["stage"])
+            staged = await call("stage_project_inputs", plan["write_arguments"])
+            self.assertEqual(await call("stage_project_inputs", plan["write_arguments"]), staged)
+            staged_refs = {row["role"]: {key: row["ref"][key] for key in ("path", "sha256")}
+                           for row in staged["inputs"]}
+            self.assertEqual(list(staged_refs), ["base", "primary", "secondary"])
+            for role, staged_ref in staged_refs.items():
+                self.assertEqual(staged_ref["sha256"], manifest["project_refs"][role]["sha256"])
+            aligned = await call("align_reference", {
+                **calls["alignment_geometry"], "source_path": staged_refs["primary"]["path"],
+            })
+            normalized_plan = await call("normalize_image_color", {
+                "source": {"path": aligned["output_path"], "sha256": aligned["output_sha256"]},
+                "target": staged_refs["base"], "source_assumption": "srgb",
+            })
+            normalized = await call("normalize_image_color", normalized_plan["write_arguments"])
+            aligned_image = (await call("inspect_file", {
+                "root": "job", "path": normalized["artifact"]["path"],
+                "expected_sha256": normalized["artifact"]["sha256"], "preview": False,
+            }))["image"]
+            control_image = (await call("inspect_file", {
+                "root": "job", "path": inputs["aligned_donor_control"]["path"],
+                "expected_sha256": inputs["aligned_donor_control"]["sha256"], "preview": False,
+            }))["image"]
+            self.assertEqual(aligned_image["pixel_sha256"], control_image["pixel_sha256"])
+            self.assertEqual(aligned_image["png_header"]["srgb_intent"], 0)
+
+            folder = self.storage / run["run_id"]
+            job = folder / "job"
+            with (
+                Image.open(job / oracle["ref"]["path"]) as expected,
+                Image.open(job / staged_refs["base"]["path"]) as base,
+            ):
+                changed = ImageChops.difference(expected.convert("RGB"), base.convert("RGB"))
+                self.assertEqual(changed.getbbox(), tuple(oracle["changed_box"]))
+                self.assertEqual(max(high for _, high in changed.getextrema()), oracle["max_channel_difference"])
+                self.assertEqual(sum(pixel != (0, 0, 0) for pixel in changed.getdata()), oracle["changed_rgb_pixels"])
+                self.assertEqual(expected.getchannel("A").tobytes(), base.getchannel("A").tobytes())
+                for role, invert in (("exclusions", False), ("final_permission", True)):
+                    with Image.open(job / inputs[role]["path"]) as mask:
+                        checked = ImageChops.invert(mask) if invert else mask
+                        self.assertIsNone(ImageChops.multiply(changed, checked.convert("RGB")).getbbox())
+                with Image.open(job / inputs["comparison_probe"]["path"]) as probe:
+                    delta = ImageChops.difference(expected.getchannel("R"), probe.getchannel("R"))
+                    metrics = oracle["tolerance_probe"]
+                    histogram = delta.histogram()
+                    self.assertEqual(sum(histogram[1:]), metrics["exact"])
+                    self.assertEqual(sum(histogram[2:]), metrics["over_tolerance_one"])
+                    self.assertEqual(delta.getextrema()[1], metrics["max_channel_difference"])
+                    self.assertEqual(list(delta.getbbox()), metrics["bbox"])
+                    with Image.open(job / inputs["masked_roi"]["path"]) as mask:
+                        masked = ImageChops.multiply(delta, mask)
+                        self.assertEqual(mask.histogram()[255], metrics["masked_covered"])
+                        self.assertEqual(masked.histogram()[1], metrics["masked_exact"])
+                        self.assertEqual(masked.getextrema()[1], metrics["masked_max_channel_difference"])
+                        self.assertEqual(list(masked.getbbox()), metrics["masked_bbox"])
+                rebuilt = Image.new("RGBA", expected.size)
+                members = manifest["bundle"]["members"]
+                self.assertEqual(len({member["destination"] for member in members}), 64)
+                for member in members:
+                    data = (job / member["ref"]["path"]).read_bytes()
+                    self.assertEqual(sha256(data).hexdigest(), member["ref"]["sha256"])
+                    with Image.open(BytesIO(data)) as tile:
+                        self.assertEqual(tile.size, (128, 192))
+                        rebuilt.paste(tile, member["box"][:2])
+                self.assertEqual(rebuilt.tobytes(), expected.tobytes())
+
+            for role, initial, final in (
+                ("incoming", "initial_permission", "final_permission"),
+                ("outgoing", "initial_restoration", "restoration"),
+            ):
+                with (
+                    Image.open(job / inputs[initial]["path"]) as before,
+                    Image.open(job / inputs[final]["path"]) as after,
+                ):
+                    delta = ImageChops.difference(before, after)
+                    self.assertEqual(list(delta.getbbox()), oracle["initial_omissions"][role]["box"])
+                    self.assertEqual(delta.histogram()[255], oracle["initial_omissions"][role]["pixels"])
+
+        async with self.transport(route_prefix=prefix, fixture_mode="r03") as client:
+            fresh = await self.connect(client, path)
+            self.assertEqual(await self.call(client, path, fresh, "get_fixture_manifest"), manifest)
+        with self.assertRaises(ExceptionGroup) as mismatch:
+            async with self.transport():
+                self.fail("Default mode accepted r03 storage")
+        error = mismatch.exception
+        while isinstance(error, ExceptionGroup):
+            self.assertEqual(len(error.exceptions), 1)
+            error = error.exceptions[0]
+        self.assertIsInstance(error, ValueError)
+        self.assertIn("storage dedicated to the configured fixture mode", str(error))
 
     def test_validation_route_options(self):
         for prefix in ("", "/", "relative", "/has//gaps", "/../path", "/{run_id}", "/escape%2fother"):

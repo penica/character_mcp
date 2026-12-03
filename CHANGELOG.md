@@ -11,10 +11,12 @@ User-facing changes are recorded here. Versioning and release steps are describe
 ### Changed
 
 - Native image analysis supports full pinned PNGs with exact tiled coverage, global components across tile edges, and optional pinned JSON reports.
+- Add an opt-in r03 validation fixture and runbook for disposable 1024 × 1536 MCP verification.
 
 - Publication writes require a caller-attested owner decision for the exact `publication_review_sha256` returned by a read-only plan. The digest binds destinations, sealed bytes, prior archive and retirement, and applicable policy. Completed legacy receipts remain replayable, and unfinished legacy journals support explicit owner-reviewed recovery.
 - Operator project configuration can require lowercase dotted `v.X.Y` or undotted `vX.Y` filename tokens for selected members and new derivatives. The legacy defaults and historical filenames are preserved.
 
+- Document MCP-only Codex discovery, native preview verification, and the owner-approval pause on a disposable validation run.
 - Document the r02 independent coverage checks, bounded diagnostic review, and migration paths for existing protected-edit clients.
 
 ### Fixed
