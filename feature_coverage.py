@@ -7,6 +7,8 @@ from typing_extensions import NotRequired, TypedDict
 
 from pixel_digest import decoded_pixel_sha256
 
+MAX_COVERAGE_CROP_EDGE = 256
+
 CoverageCondition = Literal[
     "incoming_outside_effective_permission",
     "incoming_over_exclusions",
@@ -125,7 +127,7 @@ def measure_independent(roi, regions, restoration, alpha, opacity, result, suspe
         "compositor_weight": {"pixel_sha256": decoded_pixel_sha256(weight), "mode": "I;16", "denominator": 65025},
         "verified": verified,
         "suspected": suspected,
-    }, masks
+    }, masks, weight
 
 
 def measure_coverage(source, donor_feature, permission, exclusions, editable, preservation,

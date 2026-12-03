@@ -19,6 +19,8 @@ RECEIPT_GROUPS = {
     "source_feature": "masks",
     "preserve_feature": "masks",
     "restoration": "masks",
+    "inspection_roi": "masks",
+    "compositor_weight": "masks",
     "donor": "donor",
 }
 

@@ -24,7 +24,8 @@ from typing_extensions import NotRequired, TypedDict
 
 from artifact_io import canonical_json, plan_sha256, publish_packet
 from feature_coverage import (
-    COVERAGE_COLORS, CoverageCondition, CoverageRegion, FeatureCoverage, coverage_overlay, measure_coverage,
+    COVERAGE_COLORS, MAX_COVERAGE_CROP_EDGE, CoverageCondition, CoverageRegion, FeatureCoverage,
+    coverage_overlay, measure_coverage,
     measure_independent,
 )
 from image_coordinates import NativeBox
@@ -39,7 +40,6 @@ MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 8_000_000
 MAX_REVIEW_BOXES = 4
 MAX_REVIEW_EDGE = 768
-MAX_COVERAGE_CROP_EDGE = 256
 MAX_INLINE_EDGE = 1560
 MAX_INLINE_BYTES = 2 * 1024 * 1024
 REVIEW_CONTRACT_VERSION = 3
@@ -325,7 +325,7 @@ def inline_overlay(overlay):
 
 
 def save_preview(root, base, result, overlay, include_proposed, include_difference, boxes, blocks,
-                 coverage_image=None, *, durable=False, independent_masks=None):
+                 coverage_image=None, *, durable=False, independent_masks=None, compositor_weight=None):
     from review_images import save_pair
 
     for left, top, right, bottom in boxes:
@@ -341,7 +341,7 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
         packet = Path(temporary) / job_name
         packet.mkdir(mode=0o700)
 
-        def record(role, image, *, box=None, scale=None):
+        def record(role, image, *, box=None, scale=None, inline=True):
             nonlocal remaining
             path = packet / f"{role}.png"
             if image is not None:
@@ -354,7 +354,7 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
                     image = saved.copy()
             raw = path.read_bytes()
             content_index = None
-            if len(raw) <= remaining and max(image.size) <= MAX_INLINE_EDGE:
+            if inline and len(raw) <= remaining and max(image.size) <= MAX_INLINE_EDGE:
                 content_index = len(blocks) + 1
                 blocks.append(MCPImage(data=raw, format="png").to_image_content())
                 remaining -= len(raw)
@@ -384,6 +384,8 @@ def save_preview(root, base, result, overlay, include_proposed, include_differen
             record(f"detail-{index}-proposed", result.crop(box), box=box)
         if coverage_image is not None:
             record("coverage_overlay", coverage_image)
+        if compositor_weight is not None:
+            record("compositor_weight", compositor_weight, inline=False)
         for name, mask in (independent_masks or {}).items():
             bounds = mask.getbbox()
             if bounds is not None:
@@ -720,7 +722,7 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
             "donor_blend": donor_blend,
             "coverage_threshold": coverage_threshold,
         }
-        independent_masks = None
+        independent_masks = compositor_weight = None
         if source_feature_path is not None:
             report, coverage_regions = measure_coverage(
                 source, donor_geometry, permission, excluded if excluded is not None else empty,
@@ -732,7 +734,7 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                     suspects = predicate_mask(result, selector) if selector is not None else None
                 except ValueError as exc:
                     raise ActionableToolError(str(exc)) from exc
-                independent, independent_masks = measure_independent(
+                independent, independent_masks, compositor_weight = measure_independent(
                     roi, coverage_regions, restoration, alpha, opacity, result, suspects,
                 )
                 independent["inputs"] = {
@@ -787,6 +789,7 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
                         root, base, result, overlay, include_proposed, include_difference,
                         review_boxes or [], blocks, coverage_image, durable=save_review_receipt,
                         independent_masks=independent_masks,
+                        compositor_weight=compositor_weight if save_review_receipt else None,
                     )
                 except ExpectedJobError as exc:
                     raise ActionableToolError(str(exc)) from exc

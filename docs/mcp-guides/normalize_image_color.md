@@ -13,11 +13,12 @@ declaration. Output dimensions, channel mode, and alpha come from the source.
 | Compatible sRGB declarations, with or without canonical sRGB gAMA and cHRM fallback values | `relabel` to match the target's exact declarations while preserving native samples. |
 | Untagged PNG whose intended space is known to be sRGB | Supply `source_assumption: "srgb"` or `target_assumption: "srgb"` for each applicable input. The output follows the target's actual declarations, including their absence if it is untagged. |
 | Different supported RGB ICC profiles, or supported RGB ICC and sRGB | `icc_conversion` through Pillow ImageCms and Little CMS with relative colorimetric intent. RGB is converted even at transparent pixels. The alpha channel is copied exactly. |
-| Standalone gAMA/cHRM | Identical declaration tuples can pass through. Differing standalone declarations require inputs with supported sRGB or ICC encodings. |
+| Standalone gAMA/cHRM | Identical declaration tuples can pass through. Differing standalone declarations produce a read-only comparison. |
+| cICP | Valid declarations produce a read-only comparison. |
 
 Use single-frame 8-bit RGB or RGBA, up to 16 MiB and 4,194,304 pixels
 per input and output. Use explicit RGBA for transparency. Malformed or
-non-RGB profiles, mixed ICC and sRGB/gAMA/cHRM declarations, cICP,
+non-RGB profiles, mixed ICC and sRGB/gAMA/cHRM declarations, invalid cICP,
 contradictory sRGB fallback values, and unsupported transforms return an
 actionable error. Untagged inputs need an explicit interpretation and tagged
 inputs reject assumptions.
@@ -30,9 +31,20 @@ values with the pinned file digests.
 {"source":{"path":"donor.png","sha256":"$donor_sha256"},"target":{"path":"base.png","sha256":"$base_sha256"},"source_assumption":"srgb"}
 ~~~
 
-The default `execution: "compare"` creates no files. The result gives
-`method`, `source`, `target`, and predicted `output` with independent file and
-decoded-pixel pins and PNG declarations. `changed_rgb_pixels` counts pixels
+The default `execution: "compare"` creates no files. The result gives `source`
+and `target` with independent file and decoded-pixel pins and PNG headers.
+`metadata_mismatches` lists each differing header field as
+`{"field":"srgb_intent","source":null,"target":0}`, for example. It is empty
+when the headers match. Differences describe the inputs, even when the target's
+dimensions, color type or alpha representation have no effect on the output.
+
+Valid declarations that the tool cannot normalize return `status: "compared"`
+and an actionable `blocked_reason`. This result omits the output prediction,
+plan digest and write arguments. Use a color-managed encoder to prepare fresh
+pinned inputs in a supported RGB ICC or sRGB encoding.
+
+Supported comparisons also provide `method` and the predicted `output` pin.
+`changed_rgb_pixels` counts pixels
 with any changed RGB channel, and `max_rgb_delta` is the maximum absolute
 channel difference on the 0–255 scale. `changed_alpha_pixels` is zero on
 success. ICC conversion identifies the engine and intent. A relabel preserves

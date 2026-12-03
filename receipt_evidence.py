@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
 from approval_set import _check_alias, _checked_directory, _path_parts
 from artifact_io import _read_file
+from feature_coverage import MAX_COVERAGE_CROP_EDGE
 from pixel_digest import PIXEL_DIGEST_VERSION
 from protected_receipts import (
     APPLY_FAMILY, DOCUMENT_LIMIT, OUTPUT_LIMIT, REVIEW_FAMILY, Approval, apply_identity,
@@ -18,11 +19,19 @@ from protected_receipts import (
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 INPUT_ROLES = (
     "base", "mask", "exclusions", "donor", "opacity", "donor_feature",
-    "source_feature", "preserve_feature", "restoration",
+    "source_feature", "preserve_feature", "restoration", "inspection_roi",
 )
+INDEPENDENT_CROP_ROLES = tuple(
+    f"coverage-{finding}-{side}" for finding in (
+        "incoming_clipping", "incoming_exclusion_overlap", "outgoing_exclusion_overlap",
+        "unresolved_outgoing", "unchanged_outgoing_samples", "background_drift", "color_remnants",
+    ) for side in ("mask", "proposed")
+)
+INDEPENDENT_PREVIEW_ROLES = ("compositor_weight", *INDEPENDENT_CROP_ROLES)
 PREVIEW_ROLES = (
     "original", "proposed", "comparison", "overlay", "difference", "coverage_overlay",
     *(f"detail-{index}-{side}" for index in range(1, 5) for side in ("original", "proposed")),
+    *INDEPENDENT_PREVIEW_ROLES,
 )
 
 
@@ -120,7 +129,40 @@ def receipt_edges(read, review_ref, apply_ref):
         }:
             raise ValueError("The review input pins differ from the declared edit inputs.")
         edges.update(input_edges)
-        edges.update(_edges(review["preview_artifacts"], PREVIEW_ROLES, ("original", "proposed", "comparison")))
+        artifacts = review["preview_artifacts"]
+        preview_edges = dict(_edges(artifacts, PREVIEW_ROLES, ("original", "proposed", "comparison")))
+        roi = input_edges.get("inspection_roi")
+        inspection = review["edit_arguments"].get("coverage_inspection", {})
+        if inspection.get("roi") != (roi.model_dump() if roi else None):
+            raise ValueError("The inspection ROI pin differs from the declared coverage input.")
+        proposed_path = PurePosixPath(preview_edges["proposed"].path)
+        for role in INDEPENDENT_PREVIEW_ROLES:
+            if role not in preview_edges:
+                continue
+            if roi is None or preview_edges[role].path != str(proposed_path.with_name(f"{role}.png")):
+                raise ValueError(f"Use the saved preview PNG and inspection ROI for receipt role {role!r}.")
+            if role in INDEPENDENT_CROP_ROLES:
+                crop = artifacts[role]
+                left, top, right, bottom = crop["box"]
+                width, height = artifacts["proposed"]["size"]
+                if (
+                    not all(type(value) is int for value in (left, top, right, bottom))
+                    or not (0 <= left < right <= width and 0 <= top < bottom <= height)
+                    or max(right - left, bottom - top) > MAX_COVERAGE_CROP_EDGE
+                    or crop["size"] != [right - left, bottom - top]
+                ):
+                    raise ValueError(f"Use a bounded native crop for receipt role {role!r}.")
+        if "compositor_weight" in preview_edges:
+            weight = artifacts["compositor_weight"]
+            measured = review["coverage"]["features"]["independent"]["compositor_weight"]
+            if (
+                weight["mode"] != "I;16" or weight["mode"] != measured["mode"]
+                or weight["pixel_sha256"] != measured["pixel_sha256"]
+                or weight["size"] != artifacts["proposed"]["size"]
+                or measured["denominator"] != 65025
+            ):
+                raise ValueError("The compositor weight pin disagrees with the independent coverage report.")
+        edges.update(preview_edges)
         for role, pin in edges.items():
             if role in {"review_receipt", "apply_receipt"}:
                 continue
