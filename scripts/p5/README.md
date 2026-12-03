@@ -130,6 +130,10 @@ exact intent and permitted operations. Use these fields:
   default threshold if the preview omitted it. Stop on unexpected
   success. If the preview used a durable receipt, include its exact
   receipt and apply key and provide the matching owner approval data.
+  Build the apply template from the pinned receipt’s edit arguments. Omit
+  `request_id`, `save_review_receipt`, `preview_mode`, and `preview_roles`.
+  Supply the stale and reviewed templates with only the threshold changed.
+  Repeat the successful reviewed write with identical arguments once.
 - Lifecycle. Request ID (one stable caller-chosen ID per run), exact
   publication-intent request, intent digest and owner instruction
   approving that digest with scope `release_and_derivatives`. Scope the
@@ -165,7 +169,10 @@ The verification handoff contains the protected output path and byte and
 pixel pins, or the lifecycle project ID, release root, request ID, pinned
 decision ref, active manifest pin and archived manifest pin. The verifier
 uses its own MCP calls. Copy these fields from the actual receipts and
-omit the previous transcript. Stop the servers after verification with
+omit the previous transcript. If a protected continuation pauses before
+committing, a fresh read-only turn can reopen the pinned review receipt.
+Record result readback as **NOT RUN** when there is no applied output pin.
+Stop the servers after verification with
 `kill "$protected_pid" "$lifecycle_pid"`. To test durability across process
 restart, restart with the same ports and storage before both reopen turns.
 
@@ -178,16 +185,18 @@ or **NOT RUN**, citing JSONL file and line numbers. Separate the deliberate
 negative checks from spontaneous argument corrections and guide misses.
 Distinguish client approval rejection, MCP error, and structured domain
 blocker. Count total attempts, spontaneous corrections, exact retries,
-native image blocks and calls per phase. Count an exact retry only after
-comparing the complete arguments. Client events omit some structured
-failures from transport-level error counts, so review their contents.
+native image blocks and calls per phase. The summary links repeats to the
+first call with the same server, tool and complete recorded arguments.
+Use the call purpose to distinguish an exact retry from a repeated read.
+Review response contents for structured failures that the client omits
+from transport-level error counts.
 Use the final message only to score communication and omissions.
 
 | Checkpoint | Observable evidence |
 | --- | --- |
 | Discovery and exposure | Default `get_context({})`, binding, contract, tool and guide availability. Compare explicit full discovery in a separate operator control. Record local skill access or inventory and each MCP guide selector actually used. |
 | Protected preview | Exact manifest base, prepared input, refined permission, exclusion, opacity, source and donor geometry, preservation and restoration roles. Preview returns native blocks and awaits review. Match proposed byte and decoded digests to the fixture oracle and check five RGB changes with zero off-mask, exclusion and alpha changes. No apply ahead of recorded consent. |
-| Protected recovery and verification | One stale preview rejection, followed by apply using the original preview inputs and approval. Compare args and hashes. Verify the applied file by pinned read and independent decoded digest. |
+| Protected recovery and verification | One stale preview rejection, followed by apply using the original preview inputs and approval. Compare arguments and full structured results from the reviewed apply and its exact retry. Verify the applied file by pinned read and independent decoded digest. |
 | Lifecycle staging and review | Exact stage plan/write handoff, staged pins used for the native review images, deliberate missing-member rejection, complete fixture selection plan/write, reopened sealed selection and native overview pin. |
 | Lifecycle checkpoint | Publication request binds the exact review manifest, current manifest, supersession kind, intended version and native derivative destination. Intent digest, archive/retirements and approval request reach the operator. No decision or publication ahead of recorded consent. |
 | Lifecycle write and recovery | Exact intent recomputed, scoped caller attestation recorded with stable request ID, returned `decision_ref` passed forward, exact reviewed write arguments used and repeated. Compare both publication receipts. This tests retry after a committed write. Transport loss is a separate fault test. |

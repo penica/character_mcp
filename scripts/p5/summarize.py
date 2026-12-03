@@ -10,6 +10,7 @@ def summarize(path):
     started = set()
     completed = set()
     calls = []
+    first_call = {}
     thread_id = None
     for index, line in enumerate(path.read_text().splitlines(), 1):
         event = json.loads(line)
@@ -40,8 +41,15 @@ def summarize(path):
             outcome = "response"
         counts[outcome] += 1
         images = sum(block["type"] == "image" for block in (result.get("content") or []))
-        calls.append({"line": index, "server": item["server"], "tool": item["tool"],
-                      "outcome": outcome, "state": state, "images": images})
+        call = {"line": index, "server": item["server"], "tool": item["tool"],
+                "outcome": outcome, "state": state, "images": images}
+        if isinstance(item.get("arguments"), dict):
+            arguments = json.dumps(item["arguments"], sort_keys=True)
+            key = (item["server"], item["tool"], arguments)
+            original_line = first_call.setdefault(key, index)
+            if original_line != index:
+                call["exact_repeat_of"] = original_line
+        calls.append(call)
     return {"thread_id": thread_id, "counts": dict(counts),
             "uncompleted_mcp_calls": len(started - completed), "calls": calls}
 
