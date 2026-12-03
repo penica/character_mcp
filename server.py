@@ -12,6 +12,7 @@ from artifact_stage import register_stage_packet
 from canvas_geometry import register_canvas_geometry
 from comfy_generation import register_comfy
 from upscale_detail import WORKFLOW as UPSCALE_WORKFLOW
+from z_image_structure import WORKFLOW as STRUCTURE_WORKFLOW
 from qwen_masked_graph import WORKFLOWS as NATIVE_INPAINT_WORKFLOWS
 from discovery import (
     CONTRACT_VERSION, DEFAULT_SERVER_VERSION, INITIALIZE_INSTRUCTIONS, Environment, public_endpoint, register_discovery,
@@ -41,7 +42,7 @@ from workflow_resume import register_resume_workflow
 
 def create_server(
     edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False, enable_text_to_image=False,
-    enable_native_inpaint=False,
+    enable_native_inpaint=False, enable_structure_control=False,
     enable_image_to_image=False, enable_multi_reference_generate=False,
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
@@ -68,6 +69,8 @@ def create_server(
         raise ValueError("--enable-qwen-reference requires --edit-root and --comfy-url")
     if enable_text_to_image and (edit_root is None or comfy_url is None):
         raise ValueError("--enable-text-to-image requires --edit-root and --comfy-url")
+    if enable_structure_control and (edit_root is None or comfy_url is None):
+        raise ValueError("--enable-structure-control requires --edit-root and --comfy-url")
     if enable_native_inpaint and (edit_root is None or comfy_url is None):
         raise ValueError("--enable-native-inpaint requires --edit-root and --comfy-url")
     image_workflows = {
@@ -128,6 +131,8 @@ def create_server(
     workflows.extend(workflow for workflow, enabled in image_workflows.items() if enabled)
     if enable_upscale_detail:
         workflows.append(UPSCALE_WORKFLOW)
+    if enable_structure_control:
+        workflows.append(STRUCTURE_WORKFLOW)
     if r03_validation and comfy_url:
         workflows.append("r03_fixture")
     register_discovery(
@@ -160,6 +165,8 @@ def create_server(
             options.update({f"enable_{workflow}": True for workflow, enabled in image_workflows.items() if enabled})
             if enable_upscale_detail:
                 options.update(enable_upscale_detail=True, upscale_model_path=upscale_model_path)
+            if enable_structure_control:
+                options["enable_structure_control"] = True
             if r03_validation:
                 options["enable_r03_fixture"] = True
             register_comfy(mcp, root, comfy_url, **options)
@@ -212,6 +219,10 @@ if __name__ == "__main__":
         "--upscale-model-path", type=Path,
         help="Approved Real-ESRGAN file served by the configured ComfyUI model selector",
     )
+    parser.add_argument(
+        "--enable-structure-control", action="store_true",
+        help="Enable Z-Image Turbo Union prepared-map control (requires --edit-root and --comfy-url)",
+    )
     parser.add_argument("--serve-skills", action="store_true", help="Serve the bundled skill via SEP-2640")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
@@ -224,6 +235,7 @@ if __name__ == "__main__":
             enable_text_to_image=args.enable_text_to_image,
             enable_image_to_image=args.enable_image_to_image,
             enable_multi_reference_generate=args.enable_multi_reference_generate,
+            enable_structure_control=args.enable_structure_control,
             server_version=args.server_version, validation_url=args.validation_url,
             serve_skills=args.serve_skills, enable_upscale_detail=args.enable_upscale_detail,
             upscale_model_path=args.upscale_model_path,

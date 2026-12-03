@@ -28,6 +28,7 @@ import flux_image_recipes as flux_images
 import flux_text_to_image as flux
 import qwen_masked_graph as native
 import upscale_detail as upscale
+import z_image_structure as structure
 from protected_edit import ActionableToolError, ExpectedJobError, MAX_BYTES, MAX_PIXELS, decode_edit_png, load_png
 
 HTTP_TIMEOUT = 5
@@ -69,7 +70,7 @@ class GenerationFile(TypedDict):
 class GenerationInput(GenerationFile):
     slot: int
     role: Literal["target_canvas", "primary_reference", "secondary_reference", "primary",
-                  "generation_mask", "visual_reference", "source", "target", "appearance", "upscale_source"]
+                  "generation_mask", "visual_reference", "source", "target", "appearance", "upscale_source", "control_map"]
     upload_name: NotRequired[str]
 
 
@@ -91,7 +92,7 @@ class GenerationResult(TypedDict):
     settings: NotRequired[
         SolidSettings | QwenSettings | FixtureSettings | flux.TextToImageSettings | native.NativeSettings
         | flux_images.ImageToImageSettings | flux_images.MultiReferenceSettings
-        | upscale.UpscaleSettings
+        | upscale.UpscaleSettings | structure.StructureSettings
     ]
     seed: NotRequired[int | None]
     inputs: NotRequired[list[GenerationInput]]
@@ -356,6 +357,22 @@ def capture_native_inputs(root_fd, settings):
     return inputs, snapshots, list(images[0].size)
 
 
+def capture_structure_input(root_fd, control):
+    raw = capture_png_bytes(root_fd, control["path"])
+    digest = sha256(raw).hexdigest()
+    if digest != control["sha256"]:
+        raise ExpectedJobError("The control map SHA-256 differs from the requested pin.")
+    image = decode_edit_png(raw, {"RGB"} if control["kind"] == "pose" else {"L"})
+    if any(not structure.MIN_EDGE <= edge <= structure.MAX_EDGE or edge % structure.EDGE_MULTIPLE for edge in image.size):
+        raise ExpectedJobError(
+            f"Use control map dimensions from {structure.MIN_EDGE} to {structure.MAX_EDGE} "
+            f"in multiples of {structure.EDGE_MULTIPLE}."
+        )
+    if control["kind"] == "contour" and any(image.histogram()[1:255]):
+        raise ExpectedJobError("Use a binary contour PNG with only values 0 and 255.")
+    return [{"slot": 1, "role": "control_map", "path": control["path"], "sha256": digest}], [raw], list(image.size)
+
+
 def capture_flux_inputs(root_fd, settings):
     if settings["workflow_id"] == "image_to_image":
         pins = [{"role": "source", **settings["source"]}]
@@ -382,7 +399,7 @@ def capture_flux_inputs(root_fd, settings):
 
 
 def tracked_workflow(workflow):
-    return workflow in FLUX_VERSIONS or workflow in native.WORKFLOWS or workflow == upscale.WORKFLOW
+    return workflow in FLUX_VERSIONS or workflow in native.WORKFLOWS or workflow in (upscale.WORKFLOW, structure.WORKFLOW)
 
 
 def submit(
@@ -408,6 +425,7 @@ def submit(
     workflow = settings["workflow_id"]
     flux_recipe = workflow in FLUX_VERSIONS
     inpaint = workflow in native.WORKFLOWS
+    structure_control = workflow == structure.WORKFLOW
     model_upscale = workflow == upscale.WORKFLOW
     tracked = tracked_workflow(workflow)
     if inputs:
@@ -418,6 +436,11 @@ def submit(
         graph = native.render_graph(settings, inputs)
         template = native.recipe_template(workflow)
         recipe_version = native.RECIPE_VERSION
+        record["working_size"] = working_size
+    elif structure_control:
+        graph = structure.render_graph(settings, inputs[0]["upload_name"], working_size)
+        template = structure.TEMPLATE
+        recipe_version = structure.RECIPE_VERSION
         record["working_size"] = working_size
     elif model_upscale:
         graph = upscale.render_graph(inputs[0]["upload_name"], job.name)
@@ -438,7 +461,7 @@ def submit(
                 upscale.verify_model(upscale_model_path)
                 backend = flux.resolve_dependencies(client, graph, loaders={"UpscaleModelLoader": "model_name"})
             else:
-                backend = flux.resolve_dependencies(client, graph)
+                backend = flux.resolve_dependencies(client, graph, check_schema=structure_control)
         except flux.RecipeDependencyError as exc:
             return {"submission_key": key, "status": "dependency_error", "code": exc.code, "error": str(exc),
                     "recovery": "Ask the operator to resolve the reported dependency, then retry with the same key."}
@@ -510,11 +533,15 @@ def download_output(client, job, record, history):
     qwen = workflow == "qwen_reference"
     flux_recipe = workflow in FLUX_VERSIONS
     inpaint = workflow in native.WORKFLOWS
+    structure_control = workflow == structure.WORKFLOW
+    preview = inpaint or structure_control
     model_upscale = workflow == upscale.WORKFLOW
     tracked = tracked_workflow(workflow)
     outputs = history.get("outputs")
     if inpaint:
         save_node = native.OUTPUT_NODE
+    elif structure_control:
+        save_node = structure.OUTPUT_NODE
     elif flux_recipe:
         save_node = flux.SAVE_NODE
     elif model_upscale:
@@ -527,8 +554,8 @@ def download_output(client, job, record, history):
         raise ExpectedJobError("Expected one PNG from the bundled output node.")
     image = images[0]
     filename = image.get("filename")
-    kind = "temp" if inpaint else "output"
-    pattern = r"[A-Za-z0-9_-]{1,220}\.png" if inpaint else re.escape(job.name) + r"_[0-9]{5,}_\.png"
+    kind = "temp" if preview else "output"
+    pattern = r"[A-Za-z0-9_-]{1,220}\.png" if preview else re.escape(job.name) + r"_[0-9]{5,}_\.png"
     if (image.get("type") != kind or image.get("subfolder") != ""
             or not isinstance(filename, str) or not re.fullmatch(pattern, filename)):
         raise ExpectedJobError("ComfyUI reported a file outside this job's expected output.")
@@ -544,12 +571,12 @@ def download_output(client, job, record, history):
             temporary.write(raw)
             temporary.flush()
             saved, digest = load_png(job, Path(temporary.name).name, {"RGB", "RGBA"})
-        expected_size = record["working_size"] if inpaint else (
+        expected_size = record["working_size"] if preview else (
             [settings["width"], settings["height"]] if flux_recipe or workflow == "solid_color" else None
         )
     if expected_size is not None and list(saved.size) != expected_size:
         raise ExpectedJobError("ComfyUI returned a PNG with unexpected dimensions.")
-    destination = job / ("raw.png" if inpaint or model_upscale else filename)
+    destination = job / ("raw.png" if preview or model_upscale else filename)
     if tracked:
         try:
             atomic_write(destination, raw, replace=False)
@@ -607,7 +634,7 @@ def refresh(client, job, record):
 def generation_status(client, job, record):
     result = refresh(client, job, record)
     if result["status"] == "completed" and result["settings"]["workflow_id"] in (
-        "qwen_reference", upscale.WORKFLOW, *native.WORKFLOWS, *flux_images.IMAGE_RECIPE_VERSIONS,
+        "qwen_reference", upscale.WORKFLOW, structure.WORKFLOW, *native.WORKFLOWS, *flux_images.IMAGE_RECIPE_VERSIONS,
     ):
         return {**result, "record_ref": {
             "path": f"{job.name}/job.json", "sha256": sha256(record_bytes(result)).hexdigest(),
@@ -661,6 +688,8 @@ def run_generation(
                 upscale_sizes = upscale.input_geometry(raw, source["sha256"])
                 inputs = [{**source, "role": "upscale_source", "slot": 1}]
                 snapshots = [raw]
+            elif settings["workflow_id"] == structure.WORKFLOW:
+                inputs, snapshots, working_size = capture_structure_input(root_fd, settings["control"])
             elif settings["workflow_id"] == "qwen_reference":
                 inputs, snapshots = capture_inputs(root_fd, settings)
             elif settings["workflow_id"] == "r03_fixture":
@@ -686,13 +715,17 @@ def run_generation(
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
 
 
-def normalize_text_to_image(prompt, width, height, steps, seed) -> flux.TextToImageSettings:
+def validate_prompt(prompt):
     try:
         prompt_size = len(prompt.encode("utf-8")) if prompt else 0
     except UnicodeEncodeError as exc:
         raise ActionableToolError("Supply a valid UTF-8 prompt.") from exc
     if not prompt or not prompt.strip() or prompt_size > flux.MAX_PROMPT_BYTES:
         raise ActionableToolError(f"Supply a nonempty prompt of at most {flux.MAX_PROMPT_BYTES} UTF-8 bytes.")
+
+
+def normalize_text_to_image(prompt, width, height, steps, seed) -> flux.TextToImageSettings:
+    validate_prompt(prompt)
     options = {"width": width, "height": height, "steps": steps, "seed": seed}
     options = {name: flux.DEFAULTS[name] if value is None else value for name, value in options.items()}
     for name in ("width", "height"):
@@ -709,7 +742,7 @@ def normalize_text_to_image(prompt, width, height, steps, seed) -> flux.TextToIm
 
 
 def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False,
-                   enable_text_to_image=False, enable_native_inpaint=False,
+                   enable_text_to_image=False, enable_native_inpaint=False, enable_structure_control=False,
                    enable_image_to_image=False, enable_multi_reference_generate=False,
                    enable_upscale_detail=False, upscale_model_path=None):
     """Register local generation with an operator-provided job root and ComfyUI URL."""
@@ -733,6 +766,8 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         workflows.extend(native.WORKFLOWS)
     if enable_upscale_detail:
         workflows.append(upscale.WORKFLOW)
+    if enable_structure_control:
+        workflows.append(structure.WORKFLOW)
     workflow_choices = Literal[tuple(workflows)]
 
     def validate_edge(value, info):
@@ -764,6 +799,7 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
                                                     description="Ordered target and appearance PNG pins.")
         ] | None = None,
         denoise: StrictFloat | None = None,
+        control: structure.PreparedControl | None = None,
     ) -> Annotated[CallToolResult, GenerationResult]:
         """Submit an enabled bundled ComfyUI workflow or poll by submission key.
 
@@ -777,6 +813,7 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         For masked_inpaint and reference_inpaint, supply target_path, a pinned generation_mask,
         and a prompt. Reference_inpaint also requires exactly one reference_paths entry.
         For upscale_detail, supply only the pinned RGB PNG as source. The output is 4× per side.
+        For structure_control, supply a prompt and one pinned prepared control map.
         """
         try:
             key = str(UUID(submission_key))
@@ -792,6 +829,8 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             raise ActionableToolError("Use source only when submitting image_to_image or upscale_detail.")
         if generation_mask is not None and (action != "submit" or workflow_id not in native.WORKFLOWS):
             raise ActionableToolError("Use generation_mask only when submitting a native inpaint recipe.")
+        if control is not None and (action != "submit" or workflow_id != structure.WORKFLOW):
+            raise ActionableToolError("Use control only when submitting structure_control.")
         if action == "status":
             if solid_options or qwen_options or image_options or workflow_id != "solid_color":
                 raise ActionableToolError("Use the submission key alone to look up status.")
@@ -840,6 +879,20 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
                 if not 0 < strength <= 1 or round(settings["steps"] * strength) < 1:
                     raise ActionableToolError("Supply denoise in (0, 1] that retains at least one sampling step.")
             settings = {**settings, "workflow_id": workflow_id, "prompt": prompt, **recipe_inputs}
+        elif workflow_id == structure.WORKFLOW and enable_structure_control:
+            if control is None or solid_options or target_path is not None or reference_paths is not None:
+                raise ActionableToolError("Supply control and prompt, with optional seed and steps. Use the map size.")
+            validate_prompt(prompt)
+            seed = 0 if seed is None else seed
+            steps = structure.DEFAULT_STEPS if steps is None else steps
+            if not 0 <= seed < 2**structure.SEED_BITS:
+                raise ActionableToolError(f"Supply an unsigned {structure.SEED_BITS}-bit seed.")
+            if not 1 <= steps <= structure.MAX_STEPS:
+                raise ActionableToolError(f"Supply steps from 1 to {structure.MAX_STEPS}.")
+            settings = {
+                "workflow_id": workflow_id, "control": control.model_dump(),
+                "prompt": prompt, "seed": seed, "steps": steps,
+            }
         elif workflow_id in native.WORKFLOWS and enable_native_inpaint:
             if solid_options or not target_path or generation_mask is None:
                 raise ActionableToolError("Supply target_path and generation_mask. Omit width, height and color.")

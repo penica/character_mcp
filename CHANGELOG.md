@@ -7,6 +7,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 ### Added
 
 - Add opt-in Real-ESRGAN 4× detail enlargement with a pinned RGB source, model verification, bounded output geometry and recoverable generation receipts. [Issue #87](https://github.com/penica/character_mcp/issues/87)
+- Add opt-in Z-Image Turbo Union generation from one pinned pose, depth or contour map, with model and node preflight and recoverable output receipts. [Issue #87](https://github.com/penica/character_mcp/issues/87)
+- Add an offline FLUX.2 reference graph helper and document local pose, depth and contour readiness. [Issue #87](https://github.com/penica/character_mcp/issues/87)
 - Add bounded `generate_variations` on FLUX-enabled job endpoints, with serial ComfyUI admission, stable child UUIDs and seeds, and restart recovery. [Issue #87](https://github.com/penica/character_mcp/issues/87)
 - Configure publication member IDs as a project prefix plus verified encoded SHA-256. Publication, governance, and release validation agree on exact registry mappings and report pending registration separately from identity conflicts. [Issue #89](https://github.com/penica/character_mcp/issues/89)
 - Stage and restore native crops through the Qwen-enabled `regional_generation` MCP tool. Restore verifies the server's completed generation receipt and returns pinned donor and protected-edit preview arguments.
