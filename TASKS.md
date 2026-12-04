@@ -456,11 +456,15 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - The combined disposable MCP catalogue passed a protected outpaint, original RGBA readback, exact replay, export retry, and independent project and active manifest inspection. A second fresh validation run submitted both pinned pose fixtures from the public manifest, verified graph receipts, reopened native previews, and recovered the original jobs after the validation server restarted with the packaged graphs.
   - [Acceptance report, exact hashes, operating scope and rollout/rollback](docs/handoffs/local-generation-acceptance.md). The expansion is opt-in. The production connection and Daisy project were outside these tests. Independent ChatGPT testing over private HTTPS requires an operator-provided validation URL.
 
+## ComfyUI Production Expansion Phase 1
+
+- `[o]` Qualify existing generation and extend Character MCP with deterministic QC, durable batches and structural exchange. [Issue #129](https://github.com/penica/character_mcp/issues/129) · [Phase 1 plan](docs/handoffs/comfyui-phase1.md)
+
 ## Guide acknowledgment and MCP client contracts
 
 [Worker implementation plan and examples](docs/handoffs/guide-acknowledgment-plan.md)
 
-- `[o]` P1 · Review the existing Character MCP against the `mcp-builder` guidance before the client-contract changes.
+- `[x]` P1 · Review the existing Character MCP against the `mcp-builder` guidance before the client-contract changes. [Independent audit](docs/handoffs/108-schema-baseline.md#independent-audit-against-mcp-builder)
   - Audit tool annotations and schemas, discovery and response size, actionable errors, and existing approval and retry flows. Record confirmed gaps and what already works.
   - Reuse the live P1–P3 checks as baseline evidence. Validate tester-rendered schemas through [#108](https://github.com/penica/character_mcp/issues/108) and a fresh disposable protected-edit and publication recovery run through [#109](https://github.com/penica/character_mcp/issues/109). Keep the findings linked to the guide acknowledgment pilot in [#107](https://github.com/penica/character_mcp/issues/107).
 - `[x]` P1 · Require a guide acknowledgment for scoped lifecycle writes. [Issue #107](https://github.com/penica/character_mcp/issues/107)
