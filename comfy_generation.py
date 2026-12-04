@@ -92,7 +92,7 @@ class GenerationResult(TypedDict):
     settings: NotRequired[
         SolidSettings | QwenSettings | FixtureSettings | flux.TextToImageSettings | native.NativeSettings
         | flux_images.ImageToImageSettings | flux_images.MultiReferenceSettings
-        | upscale.UpscaleSettings | structure.StructureSettings
+        | upscale.UpscaleSettings | structure.ControlledSettings | structure.BaselineSettings
     ]
     seed: NotRequired[int | None]
     inputs: NotRequired[list[GenerationInput]]
@@ -446,7 +446,8 @@ def submit(
         recipe_version = native.RECIPE_VERSION
         record["working_size"] = working_size
     elif structure_control:
-        graph = structure.render_graph(settings, inputs[0]["upload_name"], working_size)
+        upload_name = inputs[0]["upload_name"] if inputs else None
+        graph = structure.render_graph(settings, upload_name, working_size)
         template = structure.TEMPLATE
         recipe_version = structure.RECIPE_VERSION
         record["working_size"] = working_size
@@ -667,7 +668,10 @@ def capture_generation_inputs(root_fd, settings):
         inputs = [{**source, "role": "upscale_source", "slot": 1}]
         snapshots = [raw]
     elif settings["workflow_id"] == structure.WORKFLOW:
-        inputs, snapshots, working_size = capture_structure_input(root_fd, settings["control"])
+        if "control" in settings:
+            inputs, snapshots, working_size = capture_structure_input(root_fd, settings["control"])
+        else:
+            working_size = [settings["width"], settings["height"]]
     elif settings["workflow_id"] == "qwen_reference":
         inputs, snapshots = capture_inputs(root_fd, settings)
     elif settings["workflow_id"] == "r03_fixture":
@@ -790,11 +794,12 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
     workflow_choices = Literal[tuple(workflows)]
 
     def validate_edge(value, info):
-        if info.data.get("workflow_id") in FLUX_VERSIONS and value is not None and type(value) is not int:
-            raise ValueError("FLUX dimensions must be JSON integers.")
+        workflow = info.data.get("workflow_id")
+        if (workflow in FLUX_VERSIONS or workflow == structure.WORKFLOW) and value is not None and type(value) is not int:
+            raise ValueError("FLUX and structure_control dimensions must be JSON integers.")
         return value
 
-    edge_type = Annotated[int, BeforeValidator(validate_edge)] if flux_templates else int
+    edge_type = Annotated[int, BeforeValidator(validate_edge)] if flux_templates or enable_structure_control else int
 
     def normalize_settings(
         action, workflow_id, *, width=None, height=None, color=None, target_path=None, reference_paths=None,
@@ -862,8 +867,21 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
                     raise ActionableToolError("Supply denoise in (0, 1] that retains at least one sampling step.")
             settings = {**settings, "workflow_id": workflow_id, "prompt": prompt, **recipe_inputs}
         elif workflow_id == structure.WORKFLOW and enable_structure_control:
-            if control is None or solid_options or target_path is not None or reference_paths is not None:
-                raise ActionableToolError("Supply control and prompt, with optional seed and steps. Use the map size.")
+            if any(value is not None for value in (color, target_path, reference_paths)):
+                raise ActionableToolError("Omit color, target_path and reference_paths for structure_control.")
+            if control is not None:
+                if width is not None or height is not None:
+                    raise ActionableToolError("Omit width and height when supplying a control map.")
+                recipe_inputs = {"control": control.model_dump()}
+            else:
+                for name, edge in (("width", width), ("height", height)):
+                    if (type(edge) is not int or not structure.MIN_EDGE <= edge <= structure.MAX_EDGE
+                            or edge % structure.EDGE_MULTIPLE):
+                        raise ActionableToolError(
+                            f"Supply baseline {name} from {structure.MIN_EDGE} to {structure.MAX_EDGE} "
+                            f"in multiples of {structure.EDGE_MULTIPLE}."
+                        )
+                recipe_inputs = {"width": width, "height": height}
             validate_prompt(prompt)
             seed = 0 if seed is None else seed
             steps = structure.DEFAULT_STEPS if steps is None else steps
@@ -872,7 +890,7 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             if not 1 <= steps <= structure.MAX_STEPS:
                 raise ActionableToolError(f"Supply steps from 1 to {structure.MAX_STEPS}.")
             settings = {
-                "workflow_id": workflow_id, "control": control.model_dump(),
+                "workflow_id": workflow_id, **recipe_inputs,
                 "prompt": prompt, "seed": seed, "steps": steps,
             }
         elif workflow_id in native.WORKFLOWS and enable_native_inpaint:
@@ -972,7 +990,9 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         Final permission bounds changes and opacity controls blending within permission.
         Use upscale_detail to enlarge a pinned RGB PNG by 4× per side. Supply only source.
         Use structure_control when a prepared pose, depth or contour map should guide
-        generation. Supply a prompt and one pinned prepared control map.
+        generation. Supply a prompt and either one pinned map or explicit width and
+        height (256–1024 in multiples of 16) for a same-model baseline. Strength
+        zero retains the control patch. Omitting control bypasses it.
         """
         try:
             key = str(UUID(submission_key))

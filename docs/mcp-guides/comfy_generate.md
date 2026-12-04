@@ -281,7 +281,7 @@ for status and interrupted-response recovery. See the [canvas upscale
 guide](canvas_geometry.md#real-esrgan-detail-enlargement) for operator
 configuration, input bounds, dependency checks and receipt verification.
 
-## Z-Image Turbo Union structure control
+## Z-Image Turbo structure control and same-model baseline
 
 On the generation-enabled default validation binding, call
 `get_tool_guide({"tool_name":"structure_control_fixture"})` for the
@@ -290,11 +290,13 @@ pinned maps and complete `comfy_generate_arguments` for each variant.
 
 Discover `structure_control` in `get_context.workflows`. It is enabled
 per binding with `--enable-structure-control`. Submit a nonblank prompt
-and one already prepared, pinned, job-relative control PNG. Pose uses RGB.
+and either a pinned control PNG or explicit `width` and `height`. Pose uses RGB.
 Depth uses grayscale with the intended polarity. Contour uses grayscale
 with white edges and black background. Each edge must be 256–1024 pixels
 in multiples of 16. The output retains the control map dimensions.
-Strength defaults to 1 and accepts values greater than 0 through 2.
+Omit dimensions when supplying a map. Strength defaults to 1 and accepts 0
+through 2 inclusive. Strength 0 still uploads the map and applies the Union
+patch with zero strength.
 Steps default to 9 and accept 1–12. Seed defaults to 0.
 
 For the saved Pose A fixture, stage the pinned RGB map as `pose-a.png`
@@ -318,6 +320,33 @@ matching control kind.
   "steps": 9
 }
 ```
+
+For the zero-strength comparison, submit the same JSON with
+`"submission_key": "105c1e49-d737-4617-ada0-318cdde5c74d"` and
+`"strength": 0.0` inside `control`.
+
+For the same-model baseline, omit `control` and use the exact map dimensions.
+Both dimensions are required JSON integers from 256 to 1024 in multiples of
+16. The graph connects ModelSamplingAuraFlow directly to the Z-Image Turbo
+UNET and keeps the text encoder, VAE, shift, and sampler settings. The receipt
+has an empty `inputs` list, the shared template pin, and its own executed graph
+digest.
+
+```json
+{
+  "action": "submit",
+  "workflow_id": "structure_control",
+  "submission_key": "fe877f3d-af00-4404-a8dc-da29dd18eb1b",
+  "prompt": "A studio image of one full-body white articulated human mannequin facing the camera, with its entire body and both hands and feet visible, on a uniform black background.",
+  "width": 512,
+  "height": 512,
+  "seed": 42,
+  "steps": 9
+}
+```
+
+For `generation_batch`, use the same recipe arguments in `members`, omitting
+`action` and `submission_key` from each member.
 
 Poll `comfy_generate` with the same submission key.
 

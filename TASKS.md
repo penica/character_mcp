@@ -41,6 +41,11 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 
 ## ComfyUI Phase 1
 
+- `[x]` · Add same-model comparison capabilities to Z-Image Turbo structure control. [Issue #142](https://github.com/penica/character_mcp/issues/142)
+  - Allow a pinned map at strength zero and an input-free baseline with explicit width and height from 256 to 1024 in multiples of 16. Preserve the controlled graph and existing plan pins.
+  - Verify graph wiring, dimension validation, mixed input rejection, and single-job and batch receipts with a synthetic backend. Live qualification remains tracked in #142.
+  - Ruff and four focused tests passed using in-memory MCP and a synthetic ComfyUI backend. The checks pinned the original controlled graph digest and exercised zero strength, baseline dimensions, status, receipt replay, and batch completion. The local sandbox blocked Streamable HTTP loopback.
+
 - `[o]` Phase 1G · Durable generation batches. [Issue #129](https://github.com/penica/character_mcp/issues/129)
   - Reuse the generation UUID journal and seeded variation conventions. Verify exact source and recipe pins, one-at-a-time admission, ambiguity and restart recovery, pause/resume, pending-only cancellation, selected definitive retries, and sealed output and evidence export with a disposable backend.
   - Implemented the opt-in `generation_batch` tool for the seven enabled versioned recipes. Disposable HTTP fixtures cover concurrent submit, disconnect and restart, exact graph reconciliation, safe upload recovery, pending-only cancellation, selective retry and sealed export.

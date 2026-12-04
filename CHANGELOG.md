@@ -14,6 +14,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Support zero-strength maps and input-free same-model baselines in Z-Image Turbo structure control, including durable batches. [Issue #142](https://github.com/penica/character_mcp/issues/142)
+
 - Add opt-in Blender exchange for a bound Character project job, including receipt-authorized structural staging and pinned reverse exports that preserve registry approval scope. [Issue #135](https://github.com/penica/character_mcp/issues/135)
 
 - Add a standard-library mailbox transport for pinned, bounded artifact packets with atomic publication and verified retries. [Issue #135](https://github.com/penica/character_mcp/issues/135)

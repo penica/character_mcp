@@ -116,7 +116,7 @@ class PlannedMember(TypedDict):
     recipe: RecipePin
     settings: (
         TextToImageSettings | ImageToImageSettings | MultiReferenceSettings
-        | native.NativeSettings | upscale.UpscaleSettings | structure.StructureSettings
+        | native.NativeSettings | upscale.UpscaleSettings | structure.ControlledSettings | structure.BaselineSettings
     )
     settings_sha256: str
     inputs: list[GenerationInput]
