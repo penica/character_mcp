@@ -85,10 +85,22 @@ the same transfers. The render broker and GPU scheduler require no changes.
 
 ## Independent coordinator procedure
 
-1. Follow the [Blender MCP install and fixture instructions](https://github.com/penica/blender-mcp)
-   to start a disposable Blender endpoint and generate and catalogue the eight
-   fixture views in its own workspace. Use workspace ID `exchange-blender`
-   and bind the destination to project `exchange-test`, job `media`.
+1. Follow the [Blender MCP install and producer instructions](https://github.com/penica/blender-mcp)
+   to configure a disposable Blender endpoint. Use workspace ID
+   `exchange-blender` and bind the destination to project `exchange-test`,
+   job `media`. Enable Blender import for the reverse test. Prepare eight
+   catalogued structural views in the disposable workspace. To reproduce the
+   original synthetic fixture, save the [pinned fixture producer](https://github.com/penica/character_mcp/blob/5154a23ab2d5e54db74ffd9e56c6f3201274c206/scripts/make-blender-exchange-fixture.py)
+   as a standalone file outside both installations. Run it with the installed
+   Blender binary against an empty directory configured as Blender's
+   `workspace_exports`. The producer writes a catalog for each view.
+
+```bash
+"$blender_binary" --background --factory-startup --threads 2 \
+  --python-exit-code 1 --python "$fixture_script" -- "$workspace_exports"
+```
+
+   Start Blender MCP and check that its own endpoint lists the catalogs.
 2. Start a separate Character endpoint using the [opt-in configuration](../mcp-guides/import_blender_transfer.md#disposable-operator-example)
    with those same IDs and both mailbox paths. Enable geometry review. For
    reverse acceptance, put a synthetic RGB PNG named `synthetic-approved.png`
