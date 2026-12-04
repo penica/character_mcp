@@ -11,6 +11,15 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[x]` | Work is complete. Keep progress bullets and append finishing notes with the result, verification, and lessons learned. |
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
+## MCP contract and onboarding audit
+
+- `[o]` · Close the Character MCP contract and onboarding audit. [Issue #137](https://github.com/penica/character_mcp/issues/137)
+  - Document exact project export-to-review mappings and the standalone lifecycle route. Separate disposable recipe qualification, hosted acceptance and live backend readiness.
+  - Preserve the full-mode `guides` alias and document `guide_calls` examples. Verify all nine advertised workflow choices, utility-only default submit, and status recovery by the original key.
+  - Check the 35 production guide selectors against the coordinator capture. Raw HTTP verification and acceptance remain with the coordinator. Production changes are outside scope.
+  - Implemented the export-to-review guide and copyable project-scoped plan, clarified generation evidence and workflow omission, and retained the full-mode alias. The coordinator capture at `a0034be447771bb0593210085fa90e799d585bea` shows all 35 registered tool names resolve to nonempty guides, with exact compact calls and matching full aliases.
+  - Ruff and 48 focused tests passed, including scoped discovery, generation omission and compatibility, artifact guide examples, export, approval and regional lifecycle. Pending coordinator raw HTTP verification and acceptance.
+
 ## Phase 1 geometry and review
 
 - `[x]` · Implement deterministic geometry, appearance and protection diagnostics and ordered multi-view review cards. [Issue #129 E/F](https://github.com/penica/character_mcp/issues/129)

@@ -95,6 +95,12 @@ class RegisteredSummaryTest(unittest.IsolatedAsyncioTestCase):
                 "detail": "summary", "tool_name": tool.name,
             })).structured_content
             arguments = {item["name"]: item for item in summary["arguments"]}
+            self.assertEqual(arguments["workflow_id"]["schema_choices"], [
+                "solid_color", "qwen_reference", "text_to_image", "image_to_image",
+                "multi_reference_generate", "masked_inpaint", "reference_inpaint",
+                "upscale_detail", "structure_control",
+            ])
+            self.assertEqual(tool.input_schema["properties"]["workflow_id"]["default"], "solid_color")
             for name in ("workflow_id", "action"):
                 with self.subTest(argument=name):
                     schema = tool.input_schema["properties"][name]

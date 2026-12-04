@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image
 
 from comfy_generation import register_comfy
@@ -262,3 +263,54 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
                 result = await server.call_tool("comfy_generate", {"action": "status", "submission_key": key})
             self.assertEqual(result.structured_content["status"], "unknown")
             self.assertEqual(result.structured_content["submission_key"], key)
+
+    async def test_mcp_omission_uses_utility_for_submit_and_stored_recipe_for_status(self):
+        async def run_inline(function):
+            return function()
+
+        backend = FakeComfy()
+        with (
+            TemporaryDirectory() as directory,
+            patch("anyio.to_thread.run_sync", run_inline),
+            patch("http.client.socket.create_connection", backend.connect),
+        ):
+            root = Path(directory)
+            server = MCPServer("test")
+            register_comfy(server, root, "http://127.0.0.1:8188", enable_text_to_image=True)
+            key = str(uuid4())
+            submit = {"action": "submit", "submission_key": key}
+            with self.assertRaisesRegex(ToolError, "Choose an explicit workflow_id"):
+                await server.call_tool("comfy_generate", {**submit, "prompt": "A cube"})
+            self.assertEqual(backend.requests, [])
+            self.assertEqual(list(root.iterdir()), [])
+
+            result = (await server.call_tool("comfy_generate", submit)).structured_content
+            self.assertEqual(result["status"], "submitted")
+            self.assertEqual(result["settings"], {
+                "workflow_id": "solid_color", "width": 64, "height": 64, "color": "#000000",
+            })
+            retry = (await server.call_tool("comfy_generate", {
+                **submit, "workflow_id": "solid_color",
+            })).structured_content
+            self.assertEqual(retry["settings"], result["settings"])
+            self.assertEqual(len(backend.prompts), 1)
+
+            recipe_key = str(uuid4())
+            job = root / f"character-mcp-comfy-{recipe_key}"
+            job.mkdir()
+            receipt = {
+                "status": "failed", "submission_key": recipe_key, "inputs": [],
+                "settings": {
+                    "workflow_id": "text_to_image", "prompt": "A cube",
+                    "width": 256, "height": 256, "steps": 6, "seed": 0,
+                },
+            }
+            (job / "job.json").write_text(json.dumps(receipt), encoding="utf-8")
+            prior_requests = backend.requests.copy()
+            status = {"action": "status", "submission_key": recipe_key}
+            for args in (status, {**status, "workflow_id": "solid_color"}):
+                recovered = (await server.call_tool("comfy_generate", args)).structured_content
+                self.assertEqual(recovered, receipt)
+            with self.assertRaisesRegex(ToolError, "submission key alone"):
+                await server.call_tool("comfy_generate", {**status, "workflow_id": "text_to_image"})
+            self.assertEqual(backend.requests, prior_requests)

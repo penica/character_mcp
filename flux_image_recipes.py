@@ -125,7 +125,10 @@ def describe_recipe(workflow):
             name: node["inputs"][LOADERS[name]]
             for node in template.values() if (name := node["class_type"]) in LOADERS
         },
-        "validation_evidence": {"live_execution": "public recipe qualification pending"},
+        "validation_evidence": {
+            "disposable_qualification": "passed in ComfyUI Phase 1 synthetic XPU qualification",
+            "public_live_acceptance": "not established for this endpoint by that qualification",
+        },
     }
 
 

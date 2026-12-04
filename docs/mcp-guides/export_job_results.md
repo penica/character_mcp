@@ -14,9 +14,25 @@ Supply 1–128 output rows with job_path, portable unique role and destination. 
 Read structuredContent and the JSON text counterpart in content. status is planned, complete, blocked, conflict or partial. Check blockers[].code and .message. Binding errors require the assigned IDs, stale sources require restored bytes or review of a fresh plan, and destination conflicts require a different destination or restored matching bytes.
 
 - A reviewed plan provides project_id, job_id, plan_sha256 and write_arguments. It does not install outputs. outputs[i] carries the requested fields, state, and when available actual_sha256, expected_sha256 and bytes. State can be unexamined, missing, verified, conflict, unverified or present_unverified.
-- A complete write reports verified outputs with destination_sha256. Use outputs[i].destination and outputs[i].destination_sha256 to identify the installed candidate. These paths are relative to the project root. With separate roots, prepare_approval_set cannot consume these paths directly. Owner review through that tool requires the same pinned bytes accessible at a valid candidate path under its job root.
+- A complete write reports verified outputs with `destination_sha256`. Use the verified candidate row for the project review handoff below.
 - A complete write with preview_role includes preview.role, project_path, sha256, width, height and reduced plus a native image/png block in content. Preview dimensions are display pixels and the digest is for the installed source file. Plans and failed writes produce no image block.
 - A partial write can leave verified files installed. Retry the original write_arguments. Matching destination bytes are accepted. Different bytes block installation.
+
+## Hand off a verified candidate to approval review
+
+On the same endpoint, check that `get_context({}).path_bases["prepare_approval_set.with_project_id"]` is `"project_root"`. In full context, check the exact release root in `policies.lifecycle.authorized_release_roots` and the matching working folder in `authorized_destinations.candidate_dirs`. The candidate destination must be inside that folder. After a `complete` export, select the verified candidate row and copy these values into the `prepare_approval_set` plan.
+
+| Approval plan field | Value |
+| --- | --- |
+| `project_id` | Export receipt `project_id`, matching the bound project ID |
+| `release_root` | Exact authorized project-relative release root |
+| `candidates_path` | Exact authorized project-relative candidate directory |
+| `selection[i].source_path` | Verified candidate row's `destination` |
+| `selection[i].sha256` | Same row's `destination_sha256` |
+
+Supply the intended `release_version`, ordered `expected_member_ids`, and each selection row's `member_id`, `source_revision` and `published_filename` from the release selection and filename policy. Include the pinned current manifest and carry-forward fields when applicable. The tool reviews the exported bytes in place, even when the job and project roots are separate. Review the plan before sending its exact `write_arguments` to seal the packet.
+
+In standalone mode, omit `project_id` and use the default lifecycle root shown by `path_bases.prepare_approval_set`. Supply `release_root`, `candidates_path` and `selection[i].source_path` relative to that root, with the hash of the candidate bytes available there. For a job-root review with separate roots, first make the pinned bytes available under its valid candidate path. [Approval arguments and review receipt](prepare_approval_set.md)
 
 ## Example
 
@@ -33,6 +49,30 @@ Export the verified synthetic offline replay PNG as a revision-qualified candida
 ~~~json
 {"tool":"export_job_results","save":"export_retry","arguments":"$export_plan.write_arguments"}
 ~~~
+
+If `Release` and `Release/Candidates` are granted for project lifecycle review,
+use the completed export above to plan a one-member review. The first output is
+the candidate in this example. Substitute the receipt fields before sending the
+call.
+
+```json
+{
+  "project_id": "$export_write.project_id",
+  "release_root": "Release",
+  "candidates_path": "Release/Candidates",
+  "release_version": "v1.1",
+  "expected_member_ids": ["rear"],
+  "selection": [
+    {
+      "member_id": "rear",
+      "source_path": "$export_write.outputs.0.destination",
+      "sha256": "$export_write.outputs.0.destination_sha256",
+      "source_revision": "r01",
+      "published_filename": "rear_v.1.1.png"
+    }
+  ]
+}
+```
 
 ## Indexed evidence bundles
 

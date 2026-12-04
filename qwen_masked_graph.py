@@ -138,7 +138,10 @@ def describe_recipe(workflow, max_steps, seed_bits):
         },
         "validation_evidence": {
             "graph_controls": "Five local XPU previews qualified sampler masking and independent reference conditioning",
-            "public_live_execution": "pending", "artistic_approval": "pending",
+            "disposable_qualification": "passed in ComfyUI Phase 1 synthetic XPU qualification",
+            "public_live_execution": "not established for this endpoint by that qualification",
+            "public_live_acceptance": "not established for this endpoint by that qualification",
+            "artistic_approval": "pending",
         },
     }
 
