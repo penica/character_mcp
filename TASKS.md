@@ -463,6 +463,11 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[o]` P2 · Baseline MCP schema size and verify rendered client contracts. [Issue #108](https://github.com/penica/character_mcp/issues/108)
   - Pin existing contracts first, then verify the additive acknowledgment field and integrated discovery.
 
+## External review of tool descriptions
+
+- `[o]` Describe prerequisites and verified handoffs for protected edits, regional generation, replay, validation and publication. [Issue #122](https://github.com/penica/character_mcp/issues/122)
+  - Compare the proposed wording with production schemas and actual response fields. Run the five clean-session fixtures with and without the guide. Record choices, handoffs, approval stop points and failures. Keep the change to descriptions and workflow guidance.
+
 ## Task Log
 
 - `[x]` Define Zellij pane and tab placement for coding workers. [Issue #74](https://github.com/penica/character_mcp/issues/74)

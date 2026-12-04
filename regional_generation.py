@@ -353,11 +353,15 @@ def register_regional_generation(mcp, root, *, enable_qwen_reference=True, enabl
     def regional_generation(
         request: Annotated[PrepareRequest | RestoreRequest, Field(discriminator="action")],
     ) -> Annotated[CallToolResult, RegionalResult]:
-        """Stage a native Qwen crop or restore its completed generation into a protected-edit donor.
+        """Prepare a native crop for Qwen reference generation or inpainting, then restore a
+        completed generation as a native protected-edit donor.
 
-        Prepare returns generation arguments for comfy_generate. Restore takes the prepare plan
-        and comfy_generate record_ref, then returns preview arguments for protected_edit.
-        """
+        Copy the prepare result's generation fields into comfy_generate. Add prompt,
+        submission_key and action=submit, then poll for completion. Set restore request.plan_pin to the
+        prepare result plan and request.job_pin to the completed record_ref. Pass
+        restore result preview to protected_edit and show the native composite for approval.
+        The generation mask directs sampling, permission bounds final changes and
+        opacity controls blend weight within permission."""
         try:
             if isinstance(request, PrepareRequest):
                 enabled = enable_qwen_reference if request.workflow_id == "qwen_reference" else enable_native_inpaint

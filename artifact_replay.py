@@ -317,10 +317,8 @@ def register_verify_replay(mcp, root, comfy_url=None):
         color: StrictStr | None = None,
         donor_blend: Literal["replace", "alpha"] | None = None,
     ) -> ReplayResult:
-        """Check pinned job-root files using offline_fixture or live_receipt.
-
-        Offline replay compares encoded PNG bytes and decoded RGB/RGBA pixels. Receipt mode
-        checks an existing completed ComfyUI record with optional history lookup.
+        """Use offline_fixture to replay pinned local PNG inputs and compare bytes and pixels.
+        Use live_receipt to reconcile a completed ComfyUI receipt, with optional history lookup.
         Write seals evidence using the reviewed digest. See the artifact_verify_replay guide."""
         result = {
             "tool": TOOL, "schema_version": schema_version, "task_id": task_id, "check_kind": check_kind,

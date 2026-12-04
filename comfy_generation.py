@@ -803,15 +803,20 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
     ) -> Annotated[CallToolResult, GenerationResult]:
         """Submit an enabled bundled ComfyUI workflow or poll by submission key.
 
-        For qwen_reference, supply the target canvas, ordered primary and secondary PNG references,
-        and an edit prompt. Seed defaults to 0 and steps to 25. Generated PNGs are raw candidates.
-        Inspect reference-guided output before placement with align_reference.
+        For qwen_reference, supply target_path, two ordered visual PNGs in reference_paths
+        (primary, then secondary), and an edit prompt. Seed defaults to 0 and steps to 25.
+        Inspect the raw candidate before placement with align_reference.
         For text_to_image, supply a prompt and optionally width, height, steps and seed.
         For image_to_image, also supply an RGB PNG source pin and optional denoise.
-        For multi_reference_generate, supply a prompt and exactly two ordered 512 × 512 RGB PNG pins,
-        one target and one appearance. Role names label the prompt, and output is a raw candidate.
+        For multi_reference_generate, supply a prompt and exactly two distinct 512 × 512
+        RGB PNG pins in references, one labeled target and one appearance. Their order
+        sets the prompt slots. Inspect the raw candidate before using it downstream.
         For masked_inpaint and reference_inpaint, supply target_path, a pinned generation_mask,
-        and a prompt. Reference_inpaint also requires exactly one reference_paths entry.
+        and a prompt. Choose reference_inpaint when also supplying exactly one visual
+        RGB PNG reference in reference_paths, with both edges positive multiples of 32.
+        The generation mask directs sampling.
+        For a native crop, use regional_generation prepare before submitting and restore
+        with its plan pin and the completed record_ref before protected_edit preview.
         For upscale_detail, supply only the pinned RGB PNG as source. The output is 4× per side.
         For structure_control, supply a prompt and one pinned prepared control map.
         """

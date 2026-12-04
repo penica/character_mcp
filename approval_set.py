@@ -565,12 +565,14 @@ def register_prepare_approval_set(mcp, root: Path, *, config=None):
         project_id: str | None = None,
         native_overview_member_ids: list[str] | None = None,
     ) -> ApprovalSetResult:
-        """Plan or seal an owner-review selection under the endpoint's default root.
+        """Plan or seal the exact ordered candidate selection for owner review.
 
         Supply project_id to use an operator-authorized project binding.
 
         Use verified export_job_results member pins for project candidates.
-        Pass the sealed manifest pin to a read-only publish_approved_set plan.
+        For a configured project, pass review_manifest_path and review_manifest_sha256
+        to plan_publication_intent as part of publication. For standalone work, use
+        the sealed manifest pin in a read-only publish_approved_set plan.
         The optional labeled PNG overview is stored in the packet. Supply
         native_overview_member_ids to seal a separate horizontal, native-size
         PNG with exact per-panel readback evidence in the manifest.

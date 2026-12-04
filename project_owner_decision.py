@@ -279,7 +279,9 @@ def register_project_owner_decisions(mcp, config):
     def plan_publication_intent(
         project_id: str, release_root: str, publication: PublicationInputs,
     ) -> PublicationIntentResult:
-        """Run project publication preflight and return the exact owner-reviewable intent and digest."""
+        """Run read-only project publication preflight on the sealed review manifest pin.
+        Show the exact publication_intent and publication_intent_sha256 to the owner
+        and wait for approval before recording a decision."""
         with _project_release(config, project_id, release_root) as (scope, root, release_fd):
             release, spec = publication.publication_spec(scope, release_root)
             intent = _publication_intent(root, release_fd, release, spec, scope)
@@ -294,7 +296,9 @@ def register_project_owner_decisions(mcp, config):
         publication_intent_sha256: str,
         attestation: DecisionAttestation,
     ) -> DecisionResult:
-        """Record one actual caller-attested instruction for the exact sealed review and intent."""
+        """Record an actual owner approval for the exact sealed review and publication intent.
+        Use the reviewed publication arguments and publication_intent_sha256 with the
+        caller attestation of the owner instruction. Retain decision_ref for publish_approved_set."""
         with _project_release(config, project_id, release_root, write=True) as (scope, root, release_fd):
             _validate_sha256(publication_intent_sha256)
             _validate_text(attestation.owner, "owner", 256)
