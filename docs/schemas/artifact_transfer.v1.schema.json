@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MCP artifact transfer v1",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "mcp-artifact-transfer/v1"
+    },
+    "transfer_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+    },
+    "source_service": {
+      "enum": [
+        "blender",
+        "character"
+      ]
+    },
+    "source_build": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_workspace": {
+      "type": "string",
+      "minLength": 1
+    },
+    "destination": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "service": {
+              "const": "character"
+            },
+            "project_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "job_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "service",
+            "project_id",
+            "job_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "service": {
+              "const": "blender"
+            },
+            "workspace_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "service",
+            "workspace_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "artifacts": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$",
+            "not": {
+              "pattern": "\\.$"
+            }
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 67108864
+          },
+          "metadata": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "sha256",
+          "size_bytes",
+          "metadata"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "metadata": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema",
+    "transfer_id",
+    "source_service",
+    "source_build",
+    "source_workspace",
+    "destination",
+    "artifacts",
+    "metadata"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "source_service": {
+        "const": "blender"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "destination": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "const": "character"
+          },
+          "project_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "job_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "service",
+          "project_id",
+          "job_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "destination": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "const": "blender"
+          },
+          "workspace_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "service",
+          "workspace_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

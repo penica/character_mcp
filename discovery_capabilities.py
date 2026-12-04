@@ -87,7 +87,24 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
             "transport_configured": policy.transport_root is not None,
         }
 
+    transfer = {}
+    if "import_blender_transfer" in tools:
+        from exchange_transport import MAX_PACKET_BYTES
+
+        transfer["blender_transfer"] = {
+            **describe("import_blender_transfer", bound, bases=("job_root",),
+                       limits={"packet_bytes": MAX_PACKET_BYTES, "canvas_pixels": 4_194_304}),
+            "directions": ["blender_to_character", "character_to_blender"],
+            "formats": ["png", "json", "structural_f32le", "structural_f64le", "structural_u32le"],
+            "retention": "operator-managed; no automatic removal",
+            "authorization": "exact bound project and job, configured Blender peer, immutable manifest pin",
+            "group_receipt_tool": "link_blender_transfers",
+            "structural_staging_tool": "stage_transferred_structure",
+            "reverse_export_tool": "export_character_transfer",
+        }
+
     return {
+        **transfer,
         **governance,
         **validation,
         "discovery": discover,

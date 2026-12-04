@@ -11,6 +11,16 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[x]` | Work is complete. Keep progress bullets and append finishing notes with the result, verification, and lessons learned. |
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
+## Blender and Character artifact exchange
+
+- `[o]` · Implement bidirectional pinned exchange between authorized Blender workspaces and Character jobs. [Issue #135](https://github.com/penica/character_mcp/issues/135)
+  - Implemented and exercised both adapters on disposable bindings. Candidate acceptance and rollout instructions are in the [exchange handover](docs/handoffs/blender-character-exchange.md). Production rollout requires separate authorization.
+  - Shared transport scope. Define the stand-alone standard-library packet API and v1 base schema. Verify exact pins, bounded reads, malformed packets, mailbox isolation, durable atomic publication, conflicting writers, and idempotent retry with disposable fixtures.
+  - Shared transport implemented. Fifteen synthetic tests pass on Python 3.11 and 3.14, including staged readback, concurrent identical and conflicting seals, and retry after a mailbox sync failure. [Base schema and API](docs/artifact-transfer-v1.md)
+  - Character binding implemented with operator-scoped mailboxes and a private receipt root. Synthetic single-view and eight-view imports stage through the existing structural validator and reopen through job inspection. Tests cover interrupted import, local replay, exact source grants and reverse registry scope. Loopback HTTP verified tool discovery and staging. [Character setup and recovery](docs/mcp-guides/import_blender_transfer.md)
+  - Split Blender implementation and packaging into the independent Blender MCP repository. Character retains its adapter, transport and schemas. Preserve the release-candidate evidence, verify the Character regression suite and 39-tool reference discovery over loopback, and document disposable two-endpoint acceptance. Deployment requires separate authorization.
+  - The Character split removes the Blender overlay and legacy mixed harness. The [MCP acceptance procedure](docs/handoffs/blender-character-exchange.md#independent-coordinator-procedure) uses independently started peers. Character loopback discovery verified 35 tools with exchange disabled and 39 with exchange enabled, including the canonical envelope schema resource. Independent two-peer acceptance remains open.
+
 ## Phase 1 geometry and review
 
 - `[x]` · Implement deterministic geometry, appearance and protection diagnostics and ordered multi-view review cards. [Issue #129 E/F](https://github.com/penica/character_mcp/issues/129)

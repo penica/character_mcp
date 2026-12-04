@@ -20,6 +20,7 @@
 | [Daisy r02 acceptance matrix](handoffs/daisy-back-r02-acceptance-matrix.md) | Separate developer and deployed evidence for the 20-step disposable workflow | In progress |
 | [r02 synthetic validation runbook](mcp-guides/r02_validation.md) | Disposable MCP workflow, owner gate and pinned continuation | In progress |
 | [Daisy Back r03 tooling follow-up](handoffs/daisy-back-r03-tooling.md) | Production evidence and real-size acceptance | Planned |
+| [Blender and Character exchange](handoffs/blender-character-exchange.md) | Independent peer setup, two-endpoint MCP acceptance, and release-candidate evidence | Disposable validation |
 | [Task log](../TASKS.md) | Current status, progress, and finishing notes | Maintained at handoff |
 
 Add future handoffs under `docs/handoffs/`. Record the source, evidence status, relevant reusable components, and a link to the tracking issue. Add each document to this index. Use repository-relative links for tracked artifacts. For external material, include only references suitable for the public repository. Keep source artwork and private workflow files in their project storage.

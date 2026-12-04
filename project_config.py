@@ -192,12 +192,12 @@ def _unique_object(pairs):
     return result
 
 
-def _load_fields(path):
+def _load_fields(path, model=ConfigFields):
     try:
         with _absolute_directory(path.parent) as fd:
             _check_alias(fd, path.name)
             raw = _read_file(fd, _parts(path.name), CONFIG_LIMIT)
-        return ConfigFields.model_validate(json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object))
+        return model.model_validate(json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object))
     except (OSError, ValueError, RecursionError) as exc:
         raise ValueError("Supply a readable project configuration with the documented JSON fields, without aliases or symlinks.") from exc
 

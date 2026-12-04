@@ -293,13 +293,18 @@ def _pin(path, raw):
     return {"path": path, "sha256": sha256(raw).hexdigest(), "bytes": len(raw)}
 
 
-def structural_exchange(root, manifest_ref, operation="validate", expected_plan_sha256=None):
+def structural_exchange(root, manifest_ref, operation="validate", expected_plan_sha256=None, *, read_member=None, read_manifest=None):
     """Validate pinned sources and optionally seal the exact plan under the job root."""
     if operation not in {"validate", "stage"}:
         raise ValueError("Choose validate or stage.")
     if operation == "stage" and expected_plan_sha256 is None:
         raise ValueError("Validate first and supply the returned plan_sha256 as expected_plan_sha256.")
-    raw_manifest = read_pinned(root, manifest_ref["path"], manifest_ref["sha256"], MAX_MANIFEST)
+    if read_manifest is None:
+        raw_manifest = read_pinned(root, manifest_ref["path"], manifest_ref["sha256"], MAX_MANIFEST)
+    else:
+        if operation != "validate":
+            raise ValueError("An in-memory structural manifest is only available for validation.")
+        raw_manifest = read_manifest(manifest_ref["path"], manifest_ref["sha256"], MAX_MANIFEST)
     manifest = _manifest(raw_manifest)
     width, height = size = (manifest["dimensions"]["width"], manifest["dimensions"]["height"])
     if width * height > MAX_PIXELS:
@@ -320,7 +325,10 @@ def structural_exchange(root, manifest_ref, operation="validate", expected_plan_
         encoding = member["format"]
         limit = {"json": MAX_METADATA, "png": MAX_BYTES}.get(encoding, MAX_SOURCE)
         try:
-            raw = read_pinned(root, member["ref"]["path"], member["ref"]["sha256"], min(limit, remaining))
+            path, pin = member["ref"]["path"], member["ref"]["sha256"]
+            budget = min(limit, remaining)
+            raw = (read_pinned(root, path, pin, budget) if read_member is None
+                   else read_member(path, pin, budget))
             metadata, png, conversion = _member(raw, size, role, member, manifest["orientation"]["raster_origin"])
         except ValueError as exc:
             raise ValueError(f"{role}: {exc}") from exc
