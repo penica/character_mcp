@@ -276,6 +276,56 @@ class CharacterTransferTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ToolError, "active approved"):
             await self.call("export_character_transfer", **args)
 
+    async def test_reverse_accepts_configured_content_id_and_checks_source_identity(self):
+        prefix = "DAISY-SHA256-"
+        pin = digest(self.approved)
+        asset_id = prefix + pin
+        wrong_digest_id = prefix + digest(self.dev)
+        config = json.loads(self.config.read_text())
+        config["publication_asset_id_policy"] = {"scheme": "sha256", "prefix": prefix}
+        self.config.write_text(json.dumps(config))
+
+        grants = self.policy_fields["approved_assets"]
+        grants["approved/legacy-front.png"] = "registry.json"
+        for invalid in ("OTHER-" + pin, prefix + pin.upper(), asset_id + "0"):
+            with self.subTest(invalid=invalid):
+                grants[invalid] = "registry.json"
+                self.write_policy()
+                with self.assertRaises(ValueError):
+                    self.create()
+                del grants[invalid]
+        grants.update(dict.fromkeys((asset_id, wrong_digest_id), "registry.json"))
+        self.write_policy()
+        self.server = self.create()
+
+        row = {
+            "asset_id": asset_id, "relative_path": "front.png", "sha256": pin,
+            "approval_status": "APPROVED_REGIONAL_ONLY", "approved_scope": ["front silhouette"],
+            "approval_evidence": ["disposable fixture"], "superseded_by": None,
+        }
+        registry = self.project / "registry.json"
+        (self.project / "front.png").write_bytes(self.approved)
+        artifact = {"root": "project", "path": "front.png", "sha256": pin,
+                    "asset_id": asset_id, "name": "front.png", "role": "reference"}
+        transfer_id = str(uuid4())
+        for denied, error in ((prefix + "0" * 64, "explicitly granted"),
+                              (wrong_digest_id, "verified encoded SHA-256")):
+            with self.subTest(denied=denied):
+                registry.write_bytes(canonical([{**row, "asset_id": denied}]))
+                with self.assertRaisesRegex(ToolError, error):
+                    await self.call("export_character_transfer", transfer_id=transfer_id,
+                                    artifacts=[{**artifact, "asset_id": denied}])
+        self.assertEqual(list(self.outbox.iterdir()), [])
+
+        registry.write_bytes(canonical([row]))
+        receipt = await self.call("export_character_transfer", transfer_id=transfer_id, artifacts=[artifact])
+        manifest, payloads = read_packet(self.outbox, transfer_id, receipt["manifest_sha256"])
+        self.assertEqual(payloads, {"front.png": self.approved})
+        self.assertEqual(manifest["artifacts"][0]["metadata"]["authority"], {
+            "kind": "registry_approval", "project_id": self.ids["project_id"],
+            "registry": {"path": "registry.json", "sha256": digest(registry.read_bytes())}, "row": row,
+        })
+
     async def test_replaced_mailbox_and_mismatched_policy_fail_closed(self):
         self.policy_fields["job_id"] = "other"
         self.write_policy()
