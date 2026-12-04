@@ -220,10 +220,10 @@ def register_blender_transfer(mcp, job, config_path, build):
         """Read the v1 structural exchange manifest schema for transferred renders."""
         return exchange_schema_bytes().decode("utf-8")
 
-    @mcp.resource(TRANSPORT_SCHEMA_URI, mime_type="text/markdown")
+    @mcp.resource(TRANSPORT_SCHEMA_URI, mime_type="application/schema+json")
     def artifact_transfer_schema() -> str:
         """Read the v1 transport manifest fields and mailbox packet format."""
-        return read_packaged_file(Path(__file__).resolve().parent, "docs/artifact-transfer-v1.md").decode("utf-8")
+        return read_packaged_file(Path(__file__).resolve().parent, "docs/schemas/artifact_transfer.v1.schema.json").decode("utf-8")
 
     def read_authorized(authority_fd, key, transfer_id, manifest_sha256):
         path = f"artifact-packets/{FAMILY}/{key}/manifest.json"
