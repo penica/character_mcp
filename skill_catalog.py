@@ -91,7 +91,7 @@ def load_catalog(repo_root: Path) -> tuple[str, tuple[SkillFile, ...]]:
     return description, tuple(files)
 
 
-def create_skills_server(repo_root: Path, *, version: str, instructions: str | None = None):
+def create_skills_server(repo_root: Path, *, version: str, instructions: str | None = None, lifespan=None):
     """Build the opt-in server using the upstream SEP-2640 extension."""
     try:
         from mcp.server.skills import Skills
@@ -132,7 +132,7 @@ def create_skills_server(repo_root: Path, *, version: str, instructions: str | N
     manifest = build_manifest().model_dump_json()
     server = MCPServer(
         "Character MCP", version=version, instructions=instructions,
-        extensions=[Skills(list_skills=list_skills, get_skill=get_skill)],
+        extensions=[Skills(list_skills=list_skills, get_skill=get_skill)], lifespan=lifespan,
     )
     for file in files:
         server.add_resource(TextResource(

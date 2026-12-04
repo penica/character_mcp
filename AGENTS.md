@@ -5,7 +5,7 @@
 - Work in the Character MCP Git root. Run `git status --short --branch` and inspect existing changes before editing. Preserve other contributors’ work.
 - Read `README.md`, `CONTRIBUTING.md`, `TASKS.md`, and the issue for your task. Use [issue #1](https://github.com/penica/character_mcp/issues/1) for the capability proposals.
 - Begin coding only when the task is listed in `TASKS.md` and fully specified. The task entry or its linked issue must define the objective, scope, expected behavior, and verifiable acceptance criteria. If anything is missing or unclear, resolve it with the maintainer and update the task record before writing code.
-- Keep Character MCP standalone from Asset MCP. The default server advertises zero tools. Agree on a tool’s interface and acceptance criteria with the maintainer before implementing it. Treat changes to the live proxy or service as separate infrastructure work.
+- Keep Character MCP standalone from Asset MCP. The default server advertises discovery tools. Image and artifact tools require an edit root. Agree on a tool’s interface and acceptance criteria with the maintainer before implementing it. Treat changes to the live proxy or service as separate infrastructure work.
 
 ## Design Tools Around the Agent's Job
 

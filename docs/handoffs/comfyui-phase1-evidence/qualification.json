@@ -1,0 +1,2251 @@
+{
+  "scope": "disposable_synthetic_only",
+  "validation_build": "1cb49d1c9326118a716b9dac5f08b887d4301089",
+  "production_discovery_read_only": {
+    "server_version": "b92cfb87be075121ae825033287b515da80aefe3",
+    "contract_version": "1.0",
+    "generation_workflows": {
+      "solid_color": "connectivity_probe",
+      "qwen_reference": "unchecked",
+      "text_to_image": "unchecked",
+      "masked_inpaint": "unchecked",
+      "reference_inpaint": "unchecked",
+      "image_to_image": "unchecked",
+      "multi_reference_generate": "unchecked",
+      "upscale_detail": "unchecked",
+      "structure_control": "unchecked"
+    },
+    "environment": "production"
+  },
+  "device": "xpu:0 Intel(R) Arc(TM) Pro B70 Graphics",
+  "reported_device_total_vram_bytes": 33557450752,
+  "gateway_port": 8188,
+  "comfyui_version": "0.47.0",
+  "comfyui_build": "a277b5bf213e8a44fa34817b7770b54f86ef4cea",
+  "pytorch_version": "2.15.0+xpu",
+  "python_version": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
+  "workflows": {
+    "solid_color": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "solid_color"
+    },
+    "upscale_detail": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "upscale_detail"
+    },
+    "text_to_image": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "text_to_image"
+    },
+    "image_to_image": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "image_to_image"
+    },
+    "multi_reference_generate": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "multi_reference_generate"
+    },
+    "qwen_reference": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "qwen_reference"
+    },
+    "masked_inpaint": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "masked_inpaint"
+    },
+    "reference_inpaint": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "reference_inpaint"
+    },
+    "structure_control": {
+      "configured": true,
+      "installed_on_observed_backend": true,
+      "test_state": "verified",
+      "production_qualified": null,
+      "case": "contour-a"
+    }
+  },
+  "readback_after_disposable_mcp_restart": {
+    "status_checks": {
+      "solid_color": {
+        "prompt_id": "7a5486e0-17bc-43c4-9fe0-4c26598fe425",
+        "status": "completed"
+      },
+      "upscale_detail": {
+        "prompt_id": "b363644e-56a9-41ed-ad67-445b3aacd1ee",
+        "status": "completed"
+      },
+      "text_to_image": {
+        "prompt_id": "b7e36ce3-cfa6-4f96-85cf-26f4de513a7e",
+        "status": "completed"
+      },
+      "image_to_image": {
+        "prompt_id": "251b3cbf-c651-448d-bcd9-60bcafbac6b8",
+        "status": "completed"
+      },
+      "multi_reference_generate": {
+        "prompt_id": "7a93982f-7d80-45d5-ba2a-b84b4836f6b3",
+        "status": "completed"
+      },
+      "qwen_reference": {
+        "prompt_id": "b8da4690-a6a2-4b7d-ae14-8d51fff44d93",
+        "status": "completed"
+      },
+      "masked_inpaint": {
+        "prompt_id": "4e3e7d77-b197-4691-9f87-6d1f84be1f01",
+        "status": "completed"
+      },
+      "reference_inpaint": {
+        "prompt_id": "2d39fcb4-9e47-4a82-8195-81da22f4c4ca",
+        "status": "completed"
+      },
+      "structure_control": {
+        "prompt_id": "488d1ded-eca2-4b81-9e35-cd0b020f6338",
+        "status": "completed"
+      }
+    },
+    "readiness": {
+      "path": "fixtures/phase129/generation-readiness-d32a8bd66f41bcfb.json",
+      "sha256": "d32a8bd66f41bcfb88b08067c5fc79f6fe00c76f7e26c9d436b2b00b7d9351a0"
+    }
+  },
+  "model_weights": {
+    "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors": {
+      "sha256": "22226e8d05d354bb356627d428809f5afd7819399b077238a2b70a82883a904f",
+      "size_bytes": 849608296,
+      "category": "loras"
+    },
+    "RealESRGAN_x4plus.safetensors": {
+      "sha256": "37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb",
+      "size_bytes": 66857836,
+      "category": "upscale_models"
+    },
+    "Z-Image-Turbo-Fun-Controlnet-Union.safetensors": {
+      "sha256": "86c085c0d7853f12ce5183499934b54d08371c60f549c5a6b20615cd23989388",
+      "size_bytes": 3101572408,
+      "category": "model_patches"
+    },
+    "ae.safetensors": {
+      "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
+      "size_bytes": 335304388,
+      "category": "vae"
+    },
+    "birefnet.safetensors": {
+      "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154",
+      "size_bytes": 444473596,
+      "category": "background_removal"
+    },
+    "flux-2-klein-base-9b-fp8.safetensors": {
+      "sha256": "a9f5028c24a7a96f4f45beb883aad287d9bccc246227a6803edc898ddda42cf4",
+      "size_bytes": 9567278472,
+      "category": "diffusion_models"
+    },
+    "full_encoder_small_decoder.safetensors": {
+      "sha256": "ea4273f02d1fafbf8e1d1c2cf6018ed8748652eb0bf34f2dd91171f16f15ab62",
+      "size_bytes": 249519092,
+      "category": "vae"
+    },
+    "qwen-image-edit-2511-multiple-angles-lora.safetensors": {
+      "sha256": "42426ded4e25fd22879d9e198b857556445ef4ca56e8da3246d0345155bb6765",
+      "size_bytes": 295140688,
+      "category": "loras"
+    },
+    "qwen3vl_8b_w4a8.safetensors": {
+      "sha256": "7754425e55e7bea2bfde4dde59a4cc236cb44e5ee9c215ea66ef8d47012824eb",
+      "size_bytes": 6312105364,
+      "category": "text_encoders"
+    },
+    "qwen_2.5_vl_7b_fp8_scaled.safetensors": {
+      "sha256": "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4",
+      "size_bytes": 9384670680,
+      "category": "text_encoders"
+    },
+    "qwen_3_4b.safetensors": {
+      "sha256": "6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a",
+      "size_bytes": 8044982048,
+      "category": "text_encoders"
+    },
+    "qwen_3_8b_fp8mixed.safetensors": {
+      "sha256": "abad16806e0cbabc54e0325d6565847443fe396d5f0be38bb3cd3fe75a1201d6",
+      "size_bytes": 8664848742,
+      "category": "text_encoders"
+    },
+    "qwen_image_2.1_int8_convrot.safetensors": {
+      "sha256": "cb74113cb03faecd79611b01fd7fd642f0aa60d6f0b95086abee214d75eaa57d",
+      "size_bytes": 7256783064,
+      "category": "unet"
+    },
+    "qwen_image_2.1_vae_bf16.safetensors": {
+      "sha256": "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9",
+      "size_bytes": 675509688,
+      "category": "vae"
+    },
+    "qwen_image_edit_2511_fp8mixed.safetensors": {
+      "sha256": "c9fdc158e46d3b61ef75f21ae866ca2fe808bf4a53643120d1c1e87c19280a4e",
+      "size_bytes": 20533762817,
+      "category": "unet"
+    },
+    "qwen_image_vae.safetensors": {
+      "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
+      "size_bytes": 253806246,
+      "category": "vae"
+    },
+    "sam3.1_multiplex_fp16.safetensors": {
+      "sha256": "9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03",
+      "size_bytes": 1745546848,
+      "category": "checkpoints"
+    },
+    "z_image_turbo_bf16.safetensors": {
+      "sha256": "2407613050b809ffdff18a4ac99af83ea6b95443ecebdf80e064a79c825574a6",
+      "size_bytes": 12309866400,
+      "category": "diffusion_models"
+    }
+  },
+  "mcp_cases": {
+    "contour-a": {
+      "mcp_status": "completed",
+      "receipt_sha256": "260d66b2960f0abee582d5dec643402e7eb8ff0e2da0a8e75859d192939cf1f6",
+      "backend": {
+        "prompt_id": "488d1ded-eca2-4b81-9e35-cd0b020f6338",
+        "graph_matches": true,
+        "graph_models": [
+          "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+          "ae.safetensors",
+          "qwen_3_4b.safetensors",
+          "z_image_turbo_bf16.safetensors"
+        ],
+        "execution_seconds": 52.175,
+        "execution_start_ms": 1796347507940,
+        "execution_end_ms": 1796347560115,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-b1419cdd-c0ba-53fa-a29a-d2d8ae8c94db/raw.png",
+              "sha256": "ee910fffd444fff51cb2b579735d1463643be2cbf1949cb965787baa8d62f767"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "42662b43ced7f194a97ceddc0f049187ac5077ae0fa29e896952bbff9922d97d",
+        "memory": {
+          "samples": 52,
+          "process_independent_vram_peak_sample_mib": 29146.98828125,
+          "period_seconds": 1
+        },
+        "graph_sha256": "2d5e67def4244549644b875658f5a1487782bfe8c56f7044dbee3bdd105a16c6"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "b1419cdd-c0ba-53fa-a29a-d2d8ae8c94db",
+        "workflow_id": "structure_control",
+        "prompt": "A flat graphic of exactly two isolated white solid geometric objects, one circle and one square, on a uniform pure black background. Both objects face the viewer directly, with crisp silhouettes. No text.",
+        "control": {
+          "kind": "contour",
+          "path": "fixtures/structure_control/contour-a.png",
+          "sha256": "f31a2d6ac96f10120f35b9d4460a3d55ec3dc663e7b8d0e42a47f5d0f363c765",
+          "strength": 1.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 54.47847179300152,
+      "inputs": [
+        {
+          "path": "fixtures/structure_control/contour-a.png",
+          "sha256": "f31a2d6ac96f10120f35b9d4460a3d55ec3dc663e7b8d0e42a47f5d0f363c765"
+        }
+      ]
+    },
+    "contour-b": {
+      "mcp_status": "completed",
+      "receipt_sha256": "fe76a2c1e0a2dd989edbf7d2dcad9b476dff8b3760959ee2e799427166d89a78",
+      "backend": {
+        "prompt_id": "85af0200-5dd5-4fba-90c3-2941ea24b16e",
+        "graph_matches": true,
+        "graph_models": [
+          "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+          "ae.safetensors",
+          "qwen_3_4b.safetensors",
+          "z_image_turbo_bf16.safetensors"
+        ],
+        "execution_seconds": 1.958,
+        "execution_start_ms": 1796347562411,
+        "execution_end_ms": 1796347564369,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-7db180b2-411a-5869-a2bd-a6f9b7ea02f9/raw.png",
+              "sha256": "e8165d2bda0ce7ab5579b9466e7d0ab2ae8483d310d07f219d0b45d473249633"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "442d451cf5792a94038ab58cfda3b6ece469195b2b50bd7895a362d1cbdf8d26",
+        "memory": {
+          "samples": 2,
+          "process_independent_vram_peak_sample_mib": 26355.8984375,
+          "period_seconds": 1
+        },
+        "graph_sha256": "4b54537a8f23bd540bb52979c310a8671fa025705b492e77e02f65ed43218150"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "7db180b2-411a-5869-a2bd-a6f9b7ea02f9",
+        "workflow_id": "structure_control",
+        "prompt": "A flat graphic of exactly two isolated white solid geometric objects, one circle and one square, on a uniform pure black background. Both objects face the viewer directly, with crisp silhouettes. No text.",
+        "control": {
+          "kind": "contour",
+          "path": "fixtures/structure_control/contour-b.png",
+          "sha256": "5b24f156386e3b74a64c16d6843cfe44739b0e5b41571049078262922f5d8382",
+          "strength": 1.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 3.1099503909936175,
+      "inputs": [
+        {
+          "path": "fixtures/structure_control/contour-b.png",
+          "sha256": "5b24f156386e3b74a64c16d6843cfe44739b0e5b41571049078262922f5d8382"
+        }
+      ]
+    },
+    "contour-zero": {
+      "mcp_status": "tool_error",
+      "receipt_sha256": "be797509fdc54c42c3b7dc6c168170c2d679436f3f02ca45aaba6e90c7b39183",
+      "backend": null,
+      "arguments": {
+        "action": "submit",
+        "submission_key": "4015bc15-cb24-55b0-85d5-97c801833db0",
+        "workflow_id": "structure_control",
+        "prompt": "A flat graphic of exactly two isolated white solid geometric objects, one circle and one square, on a uniform pure black background. Both objects face the viewer directly, with crisp silhouettes. No text.",
+        "control": {
+          "kind": "contour",
+          "path": "fixtures/structure_control/contour-a.png",
+          "sha256": "f31a2d6ac96f10120f35b9d4460a3d55ec3dc663e7b8d0e42a47f5d0f363c765",
+          "strength": 0.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 0.013460979003866669,
+      "validation_error": [
+        "Error executing tool comfy_generate: 1 validation error for comfy_generateArguments\ncontrol.strength\n  Input should be greater than 0 [type=greater_than, input_value=0.0, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.14/v/greater_than"
+      ]
+    },
+    "depth-a": {
+      "mcp_status": "completed",
+      "receipt_sha256": "50dc8d1a050fe2532dd1833b1dd9e513e31780fede04fb708e87ad2e124aedeb",
+      "backend": {
+        "prompt_id": "4a8df195-7a33-404a-9e23-eeb00f12191a",
+        "graph_matches": true,
+        "graph_models": [
+          "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+          "ae.safetensors",
+          "qwen_3_4b.safetensors",
+          "z_image_turbo_bf16.safetensors"
+        ],
+        "execution_seconds": 2.094,
+        "execution_start_ms": 1796347571804,
+        "execution_end_ms": 1796347573898,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-728eb906-54ef-53bc-bf7f-2b0586f0b1da/raw.png",
+              "sha256": "9c9bf2660a76d439e4d96e2f6371db77f911dd0800b4cd040dbe33ded7e83300"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "2b87f1bda05155cdc59c73e2fe932bb4962345425b7cac007e0e9a0b650c33c5",
+        "memory": {
+          "samples": 2,
+          "process_independent_vram_peak_sample_mib": 26429.97265625,
+          "period_seconds": 1
+        },
+        "graph_sha256": "8bd6e3d1b93505175f284465bb266da7e2abe831d06835e6dbe18e0d239941b0"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "728eb906-54ef-53bc-bf7f-2b0586f0b1da",
+        "workflow_id": "structure_control",
+        "prompt": "An orthographic studio image of two overlapping matte geometric cutouts, a circle on the left and a square on the right, with clean contours on a black background. Visible parts of both cutouts, clearly showing which cutout occludes the other.",
+        "control": {
+          "kind": "depth",
+          "path": "fixtures/structure_control/depth-a.png",
+          "sha256": "95228ed318c987338b2eb37a412ebaad0993979f2f030c4496d4dc32a75b9b1d",
+          "strength": 1.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 3.1179262879959424,
+      "inputs": [
+        {
+          "path": "fixtures/structure_control/depth-a.png",
+          "sha256": "95228ed318c987338b2eb37a412ebaad0993979f2f030c4496d4dc32a75b9b1d"
+        }
+      ]
+    },
+    "depth-b": {
+      "mcp_status": "completed",
+      "receipt_sha256": "5d09139b6f08d6375ed55df874ad315e332ffd132bb9f43f2ae737e3d8bd28d2",
+      "backend": {
+        "prompt_id": "48603093-47ea-4fca-9f19-b51e57d6c0e6",
+        "graph_matches": true,
+        "graph_models": [
+          "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+          "ae.safetensors",
+          "qwen_3_4b.safetensors",
+          "z_image_turbo_bf16.safetensors"
+        ],
+        "execution_seconds": 1.96,
+        "execution_start_ms": 1796347574978,
+        "execution_end_ms": 1796347576938,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-08d49380-62b5-5979-b307-6b245149767b/raw.png",
+              "sha256": "568afe0dd9f0a01aaaa9c9489280c9f098c32493efe10b6da74fa8091f186d5a"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "064263847249b51268952589cfdb7a8319f2ee064d5cc47b3f33285807731c89",
+        "memory": {
+          "samples": 2,
+          "process_independent_vram_peak_sample_mib": 26818.04296875,
+          "period_seconds": 1
+        },
+        "graph_sha256": "550344a892406eb62d1626cf4f515d8002486f4a118b64d2b850109acac23a40"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "08d49380-62b5-5979-b307-6b245149767b",
+        "workflow_id": "structure_control",
+        "prompt": "An orthographic studio image of two overlapping matte geometric cutouts, a circle on the left and a square on the right, with clean contours on a black background. Visible parts of both cutouts, clearly showing which cutout occludes the other.",
+        "control": {
+          "kind": "depth",
+          "path": "fixtures/structure_control/depth-b.png",
+          "sha256": "b39d4c1a58b8eb00cbc3b7a684376aef0bb19866e21b41b7af6095747d5063db",
+          "strength": 1.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 3.159495762003644,
+      "inputs": [
+        {
+          "path": "fixtures/structure_control/depth-b.png",
+          "sha256": "b39d4c1a58b8eb00cbc3b7a684376aef0bb19866e21b41b7af6095747d5063db"
+        }
+      ]
+    },
+    "depth-zero": {
+      "mcp_status": "tool_error",
+      "receipt_sha256": "be797509fdc54c42c3b7dc6c168170c2d679436f3f02ca45aaba6e90c7b39183",
+      "backend": null,
+      "arguments": {
+        "action": "submit",
+        "submission_key": "953200f3-9ec2-50ae-8e75-427400881d7d",
+        "workflow_id": "structure_control",
+        "prompt": "An orthographic studio image of two overlapping matte geometric cutouts, a circle on the left and a square on the right, with clean contours on a black background. Visible parts of both cutouts, clearly showing which cutout occludes the other.",
+        "control": {
+          "kind": "depth",
+          "path": "fixtures/structure_control/depth-a.png",
+          "sha256": "95228ed318c987338b2eb37a412ebaad0993979f2f030c4496d4dc32a75b9b1d",
+          "strength": 0.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 0.016017573994759005,
+      "validation_error": [
+        "Error executing tool comfy_generate: 1 validation error for comfy_generateArguments\ncontrol.strength\n  Input should be greater than 0 [type=greater_than, input_value=0.0, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.14/v/greater_than"
+      ]
+    },
+    "image_to_image": {
+      "mcp_status": "completed",
+      "receipt_sha256": "91a02133d35e783eab79278f82a8a10281815f8e07408c8ac529d74c7560df82",
+      "backend": {
+        "prompt_id": "251b3cbf-c651-448d-bcd9-60bcafbac6b8",
+        "graph_matches": true,
+        "graph_models": [
+          "flux-2-klein-base-9b-fp8.safetensors",
+          "full_encoder_small_decoder.safetensors",
+          "qwen_3_8b_fp8mixed.safetensors"
+        ],
+        "execution_seconds": 2.446,
+        "execution_start_ms": 1796347431610,
+        "execution_end_ms": 1796347434056,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-0e82a35f-6c0c-5563-945b-84858477c45c/character-mcp-comfy-0e82a35f-6c0c-5563-945b-84858477c45c_00001_.png",
+              "sha256": "11ac0125693848a746ac3299755bd75ce24442c181b3043d1a0d0566a7d2a09e"
+            },
+            "size": [
+              256,
+              256
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "c697adf27dd6dcb78346a548a29b671725f67071de7ec1349e915283b9b6d572",
+        "memory": null,
+        "graph_sha256": "461e27257b86390a4159c265e201a4c71fb5d025ad1d55e9aa7beb49bb72f761"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "0e82a35f-6c0c-5563-945b-84858477c45c",
+        "workflow_id": "image_to_image",
+        "prompt": "A teal mechanical toy with a red tab on a dark background, studio image",
+        "seed": 42,
+        "steps": 4,
+        "width": 256,
+        "height": 256,
+        "source": {
+          "path": "fixtures/phase129/detail.png",
+          "sha256": "4e5448746839862a1d3277064a32b04520b92203400f048ea36e319ee766d1cc"
+        },
+        "denoise": 0.75
+      },
+      "observer_seconds": 3.143458329999703,
+      "inputs": [
+        {
+          "path": "fixtures/phase129/detail.png",
+          "sha256": "4e5448746839862a1d3277064a32b04520b92203400f048ea36e319ee766d1cc"
+        }
+      ]
+    },
+    "masked_inpaint": {
+      "mcp_status": "completed",
+      "receipt_sha256": "4279716019919953ab70eaa8f623dd8b2ddbfb797a7871a4247d9d63da468b16",
+      "backend": {
+        "prompt_id": "4e3e7d77-b197-4691-9f87-6d1f84be1f01",
+        "graph_matches": true,
+        "graph_models": [
+          "qwen3vl_8b_w4a8.safetensors",
+          "qwen_image_2.1_int8_convrot.safetensors",
+          "qwen_image_2.1_vae_bf16.safetensors"
+        ],
+        "execution_seconds": 7.313,
+        "execution_start_ms": 1796347489489,
+        "execution_end_ms": 1796347496802,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-97285ebd-5f49-5682-b9f7-84c6486852d6/raw.png",
+              "sha256": "6b47fe84ffad55a1d70c76808d3799b02367b2f4b186a8bb4bd50e10583b95e6"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGBA"
+          }
+        ],
+        "history_sha256": "9f9a686e0e325c8535ba99e4811ef32ccd0561423d2317e4191753cb34d9dabd",
+        "memory": {
+          "samples": 6,
+          "process_independent_vram_peak_sample_mib": 20328.203125,
+          "period_seconds": 1
+        },
+        "graph_sha256": "daaede313ac3bc3f2a578e36eff053536833e047d8d3789a33ac85f1d547429c"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "97285ebd-5f49-5682-b9f7-84c6486852d6",
+        "workflow_id": "masked_inpaint",
+        "target_path": "fixtures/phase129/target.png",
+        "generation_mask": {
+          "path": "fixtures/phase129/mask.png",
+          "sha256": "21292f0770df6f9ff765de474831dcdc68ab72c051db1b4ca9f44416d2c0a5fb"
+        },
+        "prompt": "A teal mechanical toy with a red tab on a dark background, studio image",
+        "seed": 42,
+        "steps": 4
+      },
+      "observer_seconds": 9.207521062999149,
+      "inputs": [
+        {
+          "path": "fixtures/phase129/target.png",
+          "sha256": "207c1ff094afdd99a9ca7836b8e676722a140296a2833a4419c06311503ef2fd"
+        },
+        {
+          "path": "fixtures/phase129/mask.png",
+          "sha256": "21292f0770df6f9ff765de474831dcdc68ab72c051db1b4ca9f44416d2c0a5fb"
+        }
+      ]
+    },
+    "multi_reference_generate": {
+      "mcp_status": "completed",
+      "receipt_sha256": "71baa22ce3998799012c21ab5165070307b2eeb1463aaaadff15004a6b7a0551",
+      "backend": {
+        "prompt_id": "7a93982f-7d80-45d5-ba2a-b84b4836f6b3",
+        "graph_matches": true,
+        "graph_models": [
+          "flux-2-klein-base-9b-fp8.safetensors",
+          "full_encoder_small_decoder.safetensors",
+          "qwen_3_8b_fp8mixed.safetensors"
+        ],
+        "execution_seconds": 8.202,
+        "execution_start_ms": 1796347434787,
+        "execution_end_ms": 1796347442989,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-493f2bc4-c7a6-5eaf-befe-851e3adbcdc1/character-mcp-comfy-493f2bc4-c7a6-5eaf-befe-851e3adbcdc1_00001_.png",
+              "sha256": "7581efab195be1b3a7a0737f3646f4e958c4db94b06669682d50341ec2fdbb0d"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "64b22a462b67e7761eed86f7973a5bfbf3f860cc15a1e2996501b57e1bc3bfaf",
+        "memory": null,
+        "graph_sha256": "8a7083eed919c55b1bf6c5cbb889e83babe2e89572c609bec322550abe837072"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "493f2bc4-c7a6-5eaf-befe-851e3adbcdc1",
+        "workflow_id": "multi_reference_generate",
+        "prompt": "A teal mechanical toy with a red tab on a dark background, studio image",
+        "seed": 42,
+        "steps": 4,
+        "references": [
+          {
+            "role": "target",
+            "path": "fixtures/phase129/target.png",
+            "sha256": "207c1ff094afdd99a9ca7836b8e676722a140296a2833a4419c06311503ef2fd"
+          },
+          {
+            "role": "appearance",
+            "path": "fixtures/phase129/appearance.png",
+            "sha256": "3cd6b13e99121bb157a049420d81f7ad5e10d575d227107be2e8075360ff8bc6"
+          }
+        ]
+      },
+      "observer_seconds": 9.241242873002193,
+      "inputs": [
+        {
+          "path": "fixtures/phase129/target.png",
+          "sha256": "207c1ff094afdd99a9ca7836b8e676722a140296a2833a4419c06311503ef2fd"
+        },
+        {
+          "path": "fixtures/phase129/appearance.png",
+          "sha256": "3cd6b13e99121bb157a049420d81f7ad5e10d575d227107be2e8075360ff8bc6"
+        }
+      ]
+    },
+    "pose-a": {
+      "mcp_status": "completed",
+      "receipt_sha256": "86e208134d17973e8d880e86852e23f4ebe680b9f96f8cf0d2c9c2bcac8b105c",
+      "backend": {
+        "prompt_id": "f74a70e3-2b4d-4364-9ecf-4210535d5e36",
+        "graph_matches": true,
+        "graph_models": [
+          "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+          "ae.safetensors",
+          "qwen_3_4b.safetensors",
+          "z_image_turbo_bf16.safetensors"
+        ],
+        "execution_seconds": 2.044,
+        "execution_start_ms": 1796347565542,
+        "execution_end_ms": 1796347567586,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-5bd9f9a9-26c4-5684-9daf-2a6b30607d6f/raw.png",
+              "sha256": "cac98ab3d71916304b7d2dfba64cac6b0621c5a9b2d00ca79bdf4a7f09d034e4"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "f22aebefbdb71730b43bb50ef38c843ef9d99824e104b644e22d0f63fffdcc83",
+        "memory": {
+          "samples": 2,
+          "process_independent_vram_peak_sample_mib": 26814.0,
+          "period_seconds": 1
+        },
+        "graph_sha256": "0efa8374d02320a02dc480d40435da24a0d86eaa585c71bfcfae6cfbcb650687"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "5bd9f9a9-26c4-5684-9daf-2a6b30607d6f",
+        "workflow_id": "structure_control",
+        "prompt": "A studio image of one full-body white articulated human mannequin facing the camera, with its entire body and both hands and feet visible, on a uniform black background.",
+        "control": {
+          "kind": "pose",
+          "path": "fixtures/structure_control/pose-a.png",
+          "sha256": "f590dde79c5cfb9e035193efd4e6409094555b67ba013d222a9f7a5721530321",
+          "strength": 1.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 3.1315602639951976,
+      "inputs": [
+        {
+          "path": "fixtures/structure_control/pose-a.png",
+          "sha256": "f590dde79c5cfb9e035193efd4e6409094555b67ba013d222a9f7a5721530321"
+        }
+      ]
+    },
+    "pose-b": {
+      "mcp_status": "completed",
+      "receipt_sha256": "00e4c80c527a7355355b1f867b52ca1e08f1449d2012e60a4c30f5abe3e6e41c",
+      "backend": {
+        "prompt_id": "4e118a0d-0f3d-4b6d-a7ab-9336945abf0b",
+        "graph_matches": true,
+        "graph_models": [
+          "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+          "ae.safetensors",
+          "qwen_3_4b.safetensors",
+          "z_image_turbo_bf16.safetensors"
+        ],
+        "execution_seconds": 1.976,
+        "execution_start_ms": 1796347568683,
+        "execution_end_ms": 1796347570659,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-731fe15f-395b-5a8a-8075-88a2a48c5b80/raw.png",
+              "sha256": "15651206182ac64c349ca353c4c184bb36a18437ffe252cff2ad27d21e5a313a"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "c3f2b3caa37f7f2349b053e5bfa6c5d25f0c08f2ac0dda61c388198cdbc24013",
+        "memory": {
+          "samples": 2,
+          "process_independent_vram_peak_sample_mib": 26813.96875,
+          "period_seconds": 1
+        },
+        "graph_sha256": "d4664679585da4e140fd634d570402df2ec3fc4f79c3cceeb0df7d31ffd82963"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "731fe15f-395b-5a8a-8075-88a2a48c5b80",
+        "workflow_id": "structure_control",
+        "prompt": "A studio image of one full-body white articulated human mannequin facing the camera, with its entire body and both hands and feet visible, on a uniform black background.",
+        "control": {
+          "kind": "pose",
+          "path": "fixtures/structure_control/pose-b.png",
+          "sha256": "6bcbad054d62336f8f614b001c664a94852cdc4582e725eb816cb4b3895ad263",
+          "strength": 1.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 3.1275866739961202,
+      "inputs": [
+        {
+          "path": "fixtures/structure_control/pose-b.png",
+          "sha256": "6bcbad054d62336f8f614b001c664a94852cdc4582e725eb816cb4b3895ad263"
+        }
+      ]
+    },
+    "pose-zero": {
+      "mcp_status": "tool_error",
+      "receipt_sha256": "be797509fdc54c42c3b7dc6c168170c2d679436f3f02ca45aaba6e90c7b39183",
+      "backend": null,
+      "arguments": {
+        "action": "submit",
+        "submission_key": "cbd99760-07db-591e-9f1b-a5930a96958c",
+        "workflow_id": "structure_control",
+        "prompt": "A studio image of one full-body white articulated human mannequin facing the camera, with its entire body and both hands and feet visible, on a uniform black background.",
+        "control": {
+          "kind": "pose",
+          "path": "fixtures/structure_control/pose-a.png",
+          "sha256": "f590dde79c5cfb9e035193efd4e6409094555b67ba013d222a9f7a5721530321",
+          "strength": 0.0
+        },
+        "seed": 42,
+        "steps": 9
+      },
+      "observer_seconds": 0.013077655996312387,
+      "validation_error": [
+        "Error executing tool comfy_generate: 1 validation error for comfy_generateArguments\ncontrol.strength\n  Input should be greater than 0 [type=greater_than, input_value=0.0, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.14/v/greater_than"
+      ]
+    },
+    "qwen_reference": {
+      "mcp_status": "completed",
+      "receipt_sha256": "cd024d6befd0229241f750f6f7560b94286548e00926b3506fa43d63818a037a",
+      "backend": {
+        "prompt_id": "b8da4690-a6a2-4b7d-ae14-8d51fff44d93",
+        "graph_matches": true,
+        "graph_models": [
+          "qwen3vl_8b_w4a8.safetensors",
+          "qwen_image_2.1_int8_convrot.safetensors",
+          "qwen_image_2.1_vae_bf16.safetensors"
+        ],
+        "execution_seconds": 42.927,
+        "execution_start_ms": 1796347444058,
+        "execution_end_ms": 1796347486985,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-c20d1559-0436-5f9a-8db1-974b704836a6/character-mcp-comfy-c20d1559-0436-5f9a-8db1-974b704836a6_00001_.png",
+              "sha256": "1fc860d366adc83029eb7bb822c8bfe5693282ee3abc67feb8a3b23aa30df894"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGBA"
+          }
+        ],
+        "history_sha256": "5f224f09c7b978cdb0a274375a4b388a3a465c6493c8cb2efe2b531e2a644324",
+        "memory": null,
+        "graph_sha256": "cf10ea7320d68a89e141446fd4bf94b938df736dbde891d6e9ae5de0cfd50e56"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "c20d1559-0436-5f9a-8db1-974b704836a6",
+        "workflow_id": "qwen_reference",
+        "target_path": "fixtures/phase129/target.png",
+        "reference_paths": [
+          "fixtures/phase129/appearance.png",
+          "fixtures/phase129/target.png"
+        ],
+        "prompt": "A teal mechanical toy with a red tab on a dark background, studio image",
+        "seed": 42,
+        "steps": 4
+      },
+      "observer_seconds": 45.4752342339998,
+      "inputs": [
+        {
+          "path": "fixtures/phase129/target.png",
+          "sha256": "207c1ff094afdd99a9ca7836b8e676722a140296a2833a4419c06311503ef2fd"
+        },
+        {
+          "path": "fixtures/phase129/appearance.png",
+          "sha256": "3cd6b13e99121bb157a049420d81f7ad5e10d575d227107be2e8075360ff8bc6"
+        },
+        {
+          "path": "fixtures/phase129/target.png",
+          "sha256": "207c1ff094afdd99a9ca7836b8e676722a140296a2833a4419c06311503ef2fd"
+        }
+      ]
+    },
+    "reference_inpaint": {
+      "mcp_status": "completed",
+      "receipt_sha256": "a21852b38060323fa7cd1a748f6f2b09240a9397258f81831e0ceb51651c8c11",
+      "backend": {
+        "prompt_id": "2d39fcb4-9e47-4a82-8195-81da22f4c4ca",
+        "graph_matches": true,
+        "graph_models": [
+          "qwen3vl_8b_w4a8.safetensors",
+          "qwen_image_2.1_int8_convrot.safetensors",
+          "qwen_image_2.1_vae_bf16.safetensors"
+        ],
+        "execution_seconds": 8.363,
+        "execution_start_ms": 1796347498710,
+        "execution_end_ms": 1796347507073,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-fb8d9e73-10fa-5952-b011-ea450b69fb30/raw.png",
+              "sha256": "40db5b6d5193043f59dd8f0b3f84c7706eeff1079b8255ed4373a9437acdcf34"
+            },
+            "size": [
+              512,
+              512
+            ],
+            "mode": "RGBA"
+          }
+        ],
+        "history_sha256": "beae2b95d7dbd2d190ff17b3a04dd75b56f3d82bbe1253b8b4e6c72317fc1280",
+        "memory": {
+          "samples": 8,
+          "process_independent_vram_peak_sample_mib": 18145.2109375,
+          "period_seconds": 1
+        },
+        "graph_sha256": "8f3674e14ef085523fab44e8587cd64f20fcf7a36c626521ce5c1d60afef6dfc"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "fb8d9e73-10fa-5952-b011-ea450b69fb30",
+        "workflow_id": "reference_inpaint",
+        "target_path": "fixtures/phase129/target.png",
+        "generation_mask": {
+          "path": "fixtures/phase129/mask.png",
+          "sha256": "21292f0770df6f9ff765de474831dcdc68ab72c051db1b4ca9f44416d2c0a5fb"
+        },
+        "prompt": "A teal mechanical toy with a red tab on a dark background, studio image",
+        "seed": 42,
+        "steps": 4,
+        "reference_paths": [
+          "fixtures/phase129/appearance.png"
+        ]
+      },
+      "observer_seconds": 9.268836725997971,
+      "inputs": [
+        {
+          "path": "fixtures/phase129/target.png",
+          "sha256": "207c1ff094afdd99a9ca7836b8e676722a140296a2833a4419c06311503ef2fd"
+        },
+        {
+          "path": "fixtures/phase129/mask.png",
+          "sha256": "21292f0770df6f9ff765de474831dcdc68ab72c051db1b4ca9f44416d2c0a5fb"
+        },
+        {
+          "path": "fixtures/phase129/appearance.png",
+          "sha256": "3cd6b13e99121bb157a049420d81f7ad5e10d575d227107be2e8075360ff8bc6"
+        }
+      ]
+    },
+    "solid_color": {
+      "mcp_status": "completed",
+      "receipt_sha256": "550fc9517d089e16a9dc8004c021c1b4642c454f03483b0653cd0f014db58771",
+      "backend": {
+        "prompt_id": "7a5486e0-17bc-43c4-9fe0-4c26598fe425",
+        "graph_matches": true,
+        "graph_models": [],
+        "execution_seconds": 0.041,
+        "execution_start_ms": 1796347379642,
+        "execution_end_ms": 1796347379683,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-8db76490-2704-5e6d-a1a3-3a8d062bcc61/character-mcp-comfy-8db76490-2704-5e6d-a1a3-3a8d062bcc61_00001_.png",
+              "sha256": "bae2d43d8058982813bbfac00ffeb6ad73f6b279d4030617eda926c9eea81c16"
+            },
+            "size": [
+              64,
+              64
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "03e97375c0b9d72d0c24d973abe0db2d35fa813a56745ff4879f64b640d1d460",
+        "memory": null,
+        "graph_sha256": "88aa5f57f0b6a8f42bf0aa8cde57171c6eb0e532796394847640ef87ccd5e1f9"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "8db76490-2704-5e6d-a1a3-3a8d062bcc61",
+        "workflow_id": "solid_color",
+        "color": "#336699"
+      },
+      "observer_seconds": 3.5683026689948747,
+      "inputs": []
+    },
+    "text_to_image": {
+      "mcp_status": "completed",
+      "receipt_sha256": "91034fc65166eac3563281020469ef5ae7525a094c51be644c257c965412e06f",
+      "backend": {
+        "prompt_id": "b7e36ce3-cfa6-4f96-85cf-26f4de513a7e",
+        "graph_matches": true,
+        "graph_models": [
+          "flux-2-klein-base-9b-fp8.safetensors",
+          "full_encoder_small_decoder.safetensors",
+          "qwen_3_8b_fp8mixed.safetensors"
+        ],
+        "execution_seconds": 44.079,
+        "execution_start_ms": 1796347386189,
+        "execution_end_ms": 1796347430268,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-cc56625f-948c-529c-ba2f-6e5a1869cab9/character-mcp-comfy-cc56625f-948c-529c-ba2f-6e5a1869cab9_00001_.png",
+              "sha256": "0f8d6198793fd426a963868782069757655ea80f7cae5e7529c3a099e3fb9272"
+            },
+            "size": [
+              256,
+              256
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "586ec76cd4bddb25cfb6e7a885145734fddd4795fd6c93287c2edcb9726f4b29",
+        "memory": null,
+        "graph_sha256": "79da6055dc4d3d6a5acf49abea4a7c741ef85789c2778ba2f4371d1eec63e17e"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "cc56625f-948c-529c-ba2f-6e5a1869cab9",
+        "workflow_id": "text_to_image",
+        "prompt": "A teal mechanical toy with a red tab on a dark background, studio image",
+        "seed": 42,
+        "steps": 4,
+        "width": 256,
+        "height": 256
+      },
+      "observer_seconds": 45.39272199499828,
+      "inputs": []
+    },
+    "upscale_detail": {
+      "mcp_status": "completed",
+      "receipt_sha256": "7ce2aff8c5d5919e2f2fe698083c9d036fcefb9ba5ea767a4bba53e397d4b6f2",
+      "backend": {
+        "prompt_id": "b363644e-56a9-41ed-ad67-445b3aacd1ee",
+        "graph_matches": true,
+        "graph_models": [
+          "RealESRGAN_x4plus.safetensors"
+        ],
+        "execution_seconds": 1.1,
+        "execution_start_ms": 1796347383075,
+        "execution_end_ms": 1796347384175,
+        "backend_state": "success",
+        "outputs": [
+          {
+            "pin": {
+              "path": "character-mcp-comfy-19df2abd-8bb1-5ef9-b62a-29b0c9451338/raw.png",
+              "sha256": "b7c791e96e44a1e2c5902e518d66bc9445585e578d920b93e0815ca0f856f1aa"
+            },
+            "size": [
+              256,
+              256
+            ],
+            "mode": "RGB"
+          }
+        ],
+        "history_sha256": "ea7c829ad1aa8dd55ae0ae1fea10488a361d5c5e2a125e12ecfa1010bfe15fd1",
+        "memory": null,
+        "graph_sha256": "071de5673f74a4edc1f36db481dca871723d2f21171912cbd133ff59ceb039c2"
+      },
+      "arguments": {
+        "action": "submit",
+        "submission_key": "19df2abd-8bb1-5ef9-b62a-29b0c9451338",
+        "workflow_id": "upscale_detail",
+        "source": {
+          "path": "fixtures/phase129/detail.png",
+          "sha256": "4e5448746839862a1d3277064a32b04520b92203400f048ea36e319ee766d1cc"
+        }
+      },
+      "observer_seconds": 3.392218077002326,
+      "inputs": [
+        {
+          "path": "fixtures/phase129/detail.png",
+          "sha256": "4e5448746839862a1d3277064a32b04520b92203400f048ea36e319ee766d1cc"
+        }
+      ]
+    }
+  },
+  "gateway_trials": {
+    "angle-0": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "50460ec8c6d769287d9619065be9076ce95ff220149c873e1aefa94217170a92"
+        }
+      ],
+      "observer_seconds": 102.11916750300588,
+      "prompt_id": "ffca4774-226a-5e69-95c7-340ad75469ed",
+      "model_selectors": [
+        "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        "qwen_image_edit_2511_fp8mixed.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "input_pins": {
+        "phase129-angle-reference-ccb62d021bc1c119.png": "ccb62d021bc1c11939e2287d92cd6804fad91010b9ccf74f00b5d92d1a0ecf01"
+      },
+      "execution_seconds": 99.525,
+      "memory": {
+        "samples": 99,
+        "process_independent_vram_peak_sample_mib": 31798.90625,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "46ea8b3d5c3f3886c850c89f66273d711c327e35aa2d7754bf945cda9a8d2b20",
+      "graph_sha256": "aa5aa1eee52bbb9907112060d1acc247ed1031cc7922d9515aa7bad5ba67ae81"
+    },
+    "angle-1": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "abfc6eb7a4af6263ce138338d9c9f39e49ee898bca3489a553134fec577e758b"
+        }
+      ],
+      "observer_seconds": 9.038363731000572,
+      "prompt_id": "a60c8f69-e885-5e2d-943a-81ff4c974d68",
+      "model_selectors": [
+        "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        "qwen_image_edit_2511_fp8mixed.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "input_pins": {
+        "phase129-angle-reference-ccb62d021bc1c119.png": "ccb62d021bc1c11939e2287d92cd6804fad91010b9ccf74f00b5d92d1a0ecf01"
+      },
+      "execution_seconds": 7.334,
+      "memory": {
+        "samples": 7,
+        "process_independent_vram_peak_sample_mib": 31682.08984375,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "fca6e279223d9cde80355cbe738f3c55680c21a8f3edc85646a121581688584b",
+      "graph_sha256": "d8e42b979a1285051b898e61a4938a4e1c51533d8e53e45c0d0c4541fe8a5ee8"
+    },
+    "angle-2": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "8f086c9dc8b3e3602718517d69a843c8c5d7525eae814cf2a070a7f75d5ba4fb"
+        }
+      ],
+      "observer_seconds": 9.118072787998244,
+      "prompt_id": "c7034321-e60f-5c14-85e9-15e5ab5b692b",
+      "model_selectors": [
+        "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        "qwen_image_edit_2511_fp8mixed.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "input_pins": {
+        "phase129-angle-reference-ccb62d021bc1c119.png": "ccb62d021bc1c11939e2287d92cd6804fad91010b9ccf74f00b5d92d1a0ecf01"
+      },
+      "execution_seconds": 7.336,
+      "memory": {
+        "samples": 7,
+        "process_independent_vram_peak_sample_mib": 31680.11328125,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "bda06b2bc0311f9d5a612a41494db728c9bb288b8f02adbb8d9f267a1e003d15",
+      "graph_sha256": "2b392021132e2d262afed5896cb8f6fbd6e17baa41a39c4b10f0399413b0f5cd"
+    },
+    "angle-3": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "a945b71f43fe271de9a4b99e7b1275447f3d57fabc412bda4f8e2e0fc4c6031a"
+        }
+      ],
+      "observer_seconds": 9.05243054600578,
+      "prompt_id": "106bd05e-ba52-51a6-9200-c1e70d881f97",
+      "model_selectors": [
+        "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        "qwen_image_edit_2511_fp8mixed.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "input_pins": {
+        "phase129-angle-reference-ccb62d021bc1c119.png": "ccb62d021bc1c11939e2287d92cd6804fad91010b9ccf74f00b5d92d1a0ecf01"
+      },
+      "execution_seconds": 7.337,
+      "memory": {
+        "samples": 8,
+        "process_independent_vram_peak_sample_mib": 31484.2734375,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "98227c1b1b0ae9ebea795dd91b9901eb86ef2ca5fd5558c0a39df60e54101abe",
+      "graph_sha256": "9b35ac464d80207400836f0dd0c094e3cd3bd5e884c4805adb649226b8bb29d7"
+    },
+    "angle-4": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "52d304b4a02e853cc8ae1c2b56863cff3ae013755ea09f2d60ebaae9a904f435"
+        }
+      ],
+      "observer_seconds": 9.024660135000886,
+      "prompt_id": "49b4f423-074e-5452-870c-33759e7a822b",
+      "model_selectors": [
+        "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        "qwen_image_edit_2511_fp8mixed.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "input_pins": {
+        "phase129-angle-reference-ccb62d021bc1c119.png": "ccb62d021bc1c11939e2287d92cd6804fad91010b9ccf74f00b5d92d1a0ecf01"
+      },
+      "execution_seconds": 7.329,
+      "memory": {
+        "samples": 8,
+        "process_independent_vram_peak_sample_mib": 31484.26953125,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "10c36a0865dcd9c5f1a7d1b495001f0684588aa7c3db2404aca46be6ab525d20",
+      "graph_sha256": "7bfbde7122f982237b228cbea4ae86c4944c004433c9b0442086939b5de2cea8"
+    },
+    "angle-5": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "7e3e6eefc8a157299b15e0985a1a844088eac62af091c586b42569ae9e9f6e1f"
+        }
+      ],
+      "observer_seconds": 9.052232395995816,
+      "prompt_id": "913f3e5b-271b-52af-894a-93de47595e9d",
+      "model_selectors": [
+        "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        "qwen_image_edit_2511_fp8mixed.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "input_pins": {
+        "phase129-angle-reference-ccb62d021bc1c119.png": "ccb62d021bc1c11939e2287d92cd6804fad91010b9ccf74f00b5d92d1a0ecf01"
+      },
+      "execution_seconds": 7.333,
+      "memory": {
+        "samples": 8,
+        "process_independent_vram_peak_sample_mib": 31484.2734375,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "b9ece18e6a94f84e21855aab632146f095007f7bd1380f3deaa112c6e491f827",
+      "graph_sha256": "302d64bc6d7b693b4052a351abe197887a20d908fc1d5b6980c12d9a6e461d15"
+    },
+    "angle-6": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "b38c8f7d29bea9307b0a7412d09f339ebad02c2cc8755688794663e0670b35ac"
+        }
+      ],
+      "observer_seconds": 9.024251082999399,
+      "prompt_id": "03ffb3eb-b087-5769-b7fe-ea36e7ce30c0",
+      "model_selectors": [
+        "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        "qwen_image_edit_2511_fp8mixed.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "input_pins": {
+        "phase129-angle-reference-ccb62d021bc1c119.png": "ccb62d021bc1c11939e2287d92cd6804fad91010b9ccf74f00b5d92d1a0ecf01"
+      },
+      "execution_seconds": 7.348,
+      "memory": {
+        "samples": 8,
+        "process_independent_vram_peak_sample_mib": 31484.58203125,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "9075780d7f129ef1dd742cfea971f8b204feb80c44205a120aedcf660f3574e0",
+      "graph_sha256": "f96b93ff762d89fc4cd54e425d749c0d6c6868f5eba246730bf438a31c7c36e3"
+    },
+    "angle-7": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "77cd13011bc3feba0425a0e78f374a88ef8d0d850b42e8d89f2465a38731e939"
+        }
+      ],
+      "observer_seconds": 9.032209604003583,
+      "prompt_id": "f3b4a983-d247-5b52-9804-e976a99047e7",
+      "model_selectors": [
+        "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        "qwen_image_edit_2511_fp8mixed.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "input_pins": {
+        "phase129-angle-reference-ccb62d021bc1c119.png": "ccb62d021bc1c11939e2287d92cd6804fad91010b9ccf74f00b5d92d1a0ecf01"
+      },
+      "execution_seconds": 7.372,
+      "memory": {
+        "samples": 8,
+        "process_independent_vram_peak_sample_mib": 31484.5859375,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "284d486915016aded14793e8d34a354f84cd1a01cc62cea32e9ef636aa496a99",
+      "graph_sha256": "263fd05ee11085e967ea58d95f47769f810ddc5a59e1edc2c5be22c9b82c54df"
+    },
+    "birefnet": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "71240ab9a552ad1ffbc727945e38360d94fab90830c1c95cee42f17d23eb2742"
+        }
+      ],
+      "observer_seconds": 6.02632025800267,
+      "prompt_id": "194b00bd-11d4-5d45-a01b-97fc42ac70f5",
+      "model_selectors": [
+        "birefnet.safetensors"
+      ],
+      "input_pins": {
+        "phase129-segmentation-3c85544aab8081a8.png": "3c85544aab8081a843c0f16fe38c442b07af58e7564baffbbe76418dac758c7c"
+      },
+      "execution_seconds": 4.805,
+      "memory": {
+        "samples": 5,
+        "process_independent_vram_peak_sample_mib": 8594.41796875,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "f9e6a52469b74d5b2f739c3f79d6ae78b65e8563daf624dc47dc78f733715e69",
+      "graph_sha256": "3bb23ab083246b3d257654c345c81a292f9c8207be2fecf01f3db9b771860eb7"
+    },
+    "contour-invert": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "84b311b0dc6e9cf269708fa66b7b8425a55baf47579e0c57a8398337580a29b0"
+        }
+      ],
+      "observer_seconds": 3.016873812994163,
+      "prompt_id": "e17361d1-d16a-540c-b78e-c383c0db5a37",
+      "model_selectors": [
+        "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-contour-invert-ff06b487231f95a1.png": "ff06b487231f95a1180e5e9fd9f7b01d68b8b606e79bbf8dec19a1018d866ded"
+      },
+      "execution_seconds": 1.969,
+      "memory": {
+        "samples": 2,
+        "process_independent_vram_peak_sample_mib": 28422.5703125,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "155ae06d093abc5670aafd3b93bd3d237a2c34ce239379edafc53dc75da6b530",
+      "graph_sha256": "7625dec739fb4b300682a8afe583af2a023fe2de64ed972ad7f2e2a119d87a36"
+    },
+    "contour-none": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "bca6ad08c4909173b27343d81afe3e3af8f4187c004be1d53112c331521149ef"
+        }
+      ],
+      "observer_seconds": 3.0260507029961445,
+      "prompt_id": "71d92911-dd40-5eef-baab-a2bc0b39a304",
+      "model_selectors": [
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {},
+      "execution_seconds": 1.733,
+      "memory": {
+        "samples": 2,
+        "process_independent_vram_peak_sample_mib": 26596.4921875,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "3ec9cfd87575943ea946999f779431d469233d6b5c0981847cca51842307ce9d",
+      "graph_sha256": "978b79984d20639ff5a85952cb9f4a5038fcd32029a6716da5c7a395ab13eab2"
+    },
+    "contour-shift": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "b4c9d37fa02b098dcb8f1cfee8c13fe793955530c7b493009324bf3f02300691"
+        }
+      ],
+      "observer_seconds": 3.016143110995472,
+      "prompt_id": "d7faf5e8-a5b6-5a53-8809-e051c128f4a0",
+      "model_selectors": [
+        "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-contour-shift-4ad1f6d92a43c613.png": "4ad1f6d92a43c613fe90572eb0dd046fbeb98bec05200e89898e4d013165da31"
+      },
+      "execution_seconds": 2.991,
+      "memory": {
+        "samples": 3,
+        "process_independent_vram_peak_sample_mib": 27966.56640625,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "6778028c0475c40f73093170df83f689378fbd61cd0e539b001f949e0712eb9a",
+      "graph_sha256": "1bb4df660834c92060b029b8556b0d860cca8d8599f520d878afd571f4f2a3ae"
+    },
+    "contour-zero": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "389dd731a0a90d0825aa547955b4db36a4af0662d9e370a74ade9351ca78faf9"
+        }
+      ],
+      "observer_seconds": 30.051630200003274,
+      "prompt_id": "da4cd5ee-0c97-5210-854d-87a4647b72c8",
+      "model_selectors": [
+        "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-contour-zero-f31a2d6ac96f1012.png": "f31a2d6ac96f10120f35b9d4460a3d55ec3dc663e7b8d0e42a47f5d0f363c765"
+      },
+      "execution_seconds": 29.148,
+      "memory": {
+        "samples": 29,
+        "process_independent_vram_peak_sample_mib": 30964.578125,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "834f6ef55974ecb7403a61d0e148bdff94aa9cc47b257a59f683b32ceb62f471",
+      "graph_sha256": "978bf60052f445655f65b91f1d8390e005f7ffcd17bd75cd7619b625956b96ac"
+    },
+    "depth-invert": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "4d28802dc58864fe370e83531817e0b0496aa58f049516ded33b35c424ee2181"
+        }
+      ],
+      "observer_seconds": 3.0277263989992207,
+      "prompt_id": "0167c4dd-75ad-5b10-8e15-e09b7209d976",
+      "model_selectors": [
+        "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-depth-invert-2e4fc46bfdf40110.png": "2e4fc46bfdf4011097ce838ea210d5de6776d819226850b63d9aeaef7d48f094"
+      },
+      "execution_seconds": 1.984,
+      "memory": {
+        "samples": 2,
+        "process_independent_vram_peak_sample_mib": 27964.5,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "9977f9375e3d3bc3990dede10d36fcab1fc8ea361f1cd212b3e51f0f6b8b11e7",
+      "graph_sha256": "e39fa6f926a08cbea4122a6384e85b1ef260c0c8ce1b0890643004f5da9a370f"
+    },
+    "depth-none": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "aa3f2e0c21d305dac938ae31ce03d0382e557a218676f60479c43a3ce0182e63"
+        }
+      ],
+      "observer_seconds": 3.024605603000964,
+      "prompt_id": "9aaa456c-62d2-544a-94c9-5212955c64dd",
+      "model_selectors": [
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {},
+      "execution_seconds": 1.536,
+      "memory": {
+        "samples": 1,
+        "process_independent_vram_peak_sample_mib": 26596.4921875,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "83ec72dd01acae4ae8053e6705081653da15273324a8e1cdd6e03dbe33d307fc",
+      "graph_sha256": "180d4b66ae658750e49a7dcceed9fa6a740bab5fd9253669f06da66437049d99"
+    },
+    "depth-shift": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "e5773ac04137998563e27f56518688c752ffbfe35c865e4aa1b65e6794c573ba"
+        }
+      ],
+      "observer_seconds": 6.029950093994557,
+      "prompt_id": "54b6c5f4-63c5-5da1-a51a-78f425fe9f72",
+      "model_selectors": [
+        "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-depth-shift-4511b664b4c03041.png": "4511b664b4c0304191f203022c9df75d25a709fbf7c4448a08432935cd1837df"
+      },
+      "execution_seconds": 3.017,
+      "memory": {
+        "samples": 3,
+        "process_independent_vram_peak_sample_mib": 27966.6015625,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "f09d66fdb531e6a628439ce905d58708077165ef8a23cf451e578c2f92b5409c",
+      "graph_sha256": "b08969e79ec5f081f0dd5d51304b936786795b0f82bb64a5d4f092d8967e99ec"
+    },
+    "depth-zero": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "f8eb4c4074e907167edcac600314758b09c2c3f798581d06dd525cbed1eff0ff"
+        }
+      ],
+      "observer_seconds": 3.038979406002909,
+      "prompt_id": "62220e0a-12de-5a35-ae9c-0ff126dc13c0",
+      "model_selectors": [
+        "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-depth-zero-95228ed318c98733.png": "95228ed318c987338b2eb37a412ebaad0993979f2f030c4496d4dc32a75b9b1d"
+      },
+      "execution_seconds": 1.709,
+      "memory": {
+        "samples": 1,
+        "process_independent_vram_peak_sample_mib": 28062.57421875,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "4c2563561bc772c2a88486fa0849591dc59501b77b0eb76f25bfa39921810646",
+      "graph_sha256": "12e482a53e218b50a7e31c54b87ac4792fdb5ae2627421499242750b76dd3906"
+    },
+    "pose-none": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "f936194b3b124d02873409f868266efddd7fe7cec4ca68a0387cb458a8df3758"
+        }
+      ],
+      "observer_seconds": 3.018528590997448,
+      "prompt_id": "7254c442-6537-579e-b084-3a258d7e54e5",
+      "model_selectors": [
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {},
+      "execution_seconds": 1.559,
+      "memory": {
+        "samples": 2,
+        "process_independent_vram_peak_sample_mib": 26598.5625,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "a7ad71e825f3b3854e3b99ebc04821ecf901d8a9b56a14acc29bc11ac8109c11",
+      "graph_sha256": "6cec06ee090475c32474d4fb95d57e40c1062b1667339861ea1bc045c427a19c"
+    },
+    "pose-shift": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "9f53c821a004a19367397505207e3be1cb8c5e7230a6cac7ded965914afba0c9"
+        }
+      ],
+      "observer_seconds": 6.29609280799923,
+      "prompt_id": "12eba76f-f14a-51f7-a136-f19ed6a5f630",
+      "model_selectors": [
+        "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-pose-shift-0c86549fd95409d5.png": "0c86549fd95409d5aef2e986892df98fcea42b080c70cce50dcc9a3a0d238333"
+      },
+      "execution_seconds": 3.009,
+      "memory": {
+        "samples": 3,
+        "process_independent_vram_peak_sample_mib": 27964.50390625,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "b152b7a2e126527394928e6af3b908ceb61664f70f1fe1807d2f7e856465d741",
+      "graph_sha256": "1aad75c0fe30b576d21a9d03140bd43f7c131ecca3ec84aa18be165c514ad3dd"
+    },
+    "pose-zero": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "007bde07799a01eecacb700a5e70f8b877054ecf78e3e960cc126002a804e484"
+        }
+      ],
+      "observer_seconds": 3.0289195829973323,
+      "prompt_id": "9be54eaa-e8fc-5fdf-b618-ff6a9794f11a",
+      "model_selectors": [
+        "Z-Image-Turbo-Fun-Controlnet-Union.safetensors",
+        "ae.safetensors",
+        "qwen_3_4b.safetensors",
+        "z_image_turbo_bf16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-pose-zero-f590dde79c5cfb9e.png": "f590dde79c5cfb9e035193efd4e6409094555b67ba013d222a9f7a5721530321"
+      },
+      "execution_seconds": 1.687,
+      "memory": {
+        "samples": 2,
+        "process_independent_vram_peak_sample_mib": 28420.5,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "1ba97a97c350e2cf46bf8f2e1f90d4afd03ef9283a2a0a536eee7f2accbd1920",
+      "graph_sha256": "b24aa33856f33aae177173d49b2da65e8b25f840616d0cf6c223e25df2429ddc"
+    },
+    "sam": {
+      "status": "success",
+      "outputs": [
+        {
+          "path": "output-1.png",
+          "sha256": "01b6d3589fd39fa3402ad60507ac6f65122b308b29d6edc41b163453946779b1"
+        }
+      ],
+      "observer_seconds": 12.035451363997709,
+      "prompt_id": "6fe59644-76a7-595b-91b8-40e99605abef",
+      "model_selectors": [
+        "sam3.1_multiplex_fp16.safetensors"
+      ],
+      "input_pins": {
+        "phase129-segmentation-3c85544aab8081a8.png": "3c85544aab8081a843c0f16fe38c442b07af58e7564baffbbe76418dac758c7c"
+      },
+      "execution_seconds": 9.268,
+      "memory": {
+        "samples": 9,
+        "process_independent_vram_peak_sample_mib": 26818.04296875,
+        "period_seconds": 1
+      },
+      "graph_matches": true,
+      "history_sha256": "7362d58a76222144358936370414d48656d3317ccb1f00a7970a0a5402b1ac90",
+      "graph_sha256": "bf0345a1526fb9ca013ff1aa8b2c3d48892945c9d41dbc848c67e5dfff01b608"
+    }
+  },
+  "structure_measures": {
+    "contour-a": {
+      "native_fixture_frame": {
+        "foreground_bbox": [
+          74,
+          177,
+          438,
+          336
+        ],
+        "order_iou": {
+          "circle_left": 0.9471692400847714,
+          "circle_right": 0.7771133084650759
+        }
+      },
+      "rgb_mae_vs_a_255": 0,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 114.27509053548177
+    },
+    "contour-b": {
+      "native_fixture_frame": {
+        "foreground_bbox": [
+          75,
+          178,
+          439,
+          336
+        ],
+        "order_iou": {
+          "circle_left": 0.7818548865930413,
+          "circle_right": 0.9469313611002984
+        }
+      },
+      "rgb_mae_vs_a_255": 10.102589925130209,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 115.33934020996094
+    },
+    "contour-zero": {
+      "native_fixture_frame": {
+        "foreground_bbox": [
+          41,
+          46,
+          467,
+          469
+        ],
+        "order_iou": {
+          "circle_left": 0.24517453531960787,
+          "circle_right": 0.2396176259434847
+        }
+      },
+      "rgb_mae_vs_a_255": 114.27509053548177,
+      "rgb_bbox_vs_no_control": null,
+      "rgb_mae_vs_no_control_255": 0
+    },
+    "contour-none": {
+      "native_fixture_frame": {
+        "foreground_bbox": [
+          41,
+          46,
+          467,
+          469
+        ],
+        "order_iou": {
+          "circle_left": 0.24517453531960787,
+          "circle_right": 0.2396176259434847
+        }
+      },
+      "rgb_mae_vs_a_255": 114.27509053548177,
+      "rgb_bbox_vs_no_control": null,
+      "rgb_mae_vs_no_control_255": 0
+    },
+    "contour-shift": {
+      "native_fixture_frame": {
+        "foreground_bbox": [
+          122,
+          177,
+          487,
+          336
+        ],
+        "order_iou": {
+          "circle_left": 0.4918929607171105,
+          "circle_right": 0.483313946820885
+        }
+      },
+      "shifted_fixture_frame": {
+        "foreground_bbox": [
+          122,
+          177,
+          487,
+          336
+        ],
+        "order_iou": {
+          "circle_left": 0.9579602958349552,
+          "circle_right": 0.7789916296616497
+        }
+      },
+      "rgb_mae_vs_a_255": 29.383928934733074,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 125.73556009928386
+    },
+    "contour-invert": {
+      "native_fixture_frame": {
+        "foreground_bbox": [
+          68,
+          171,
+          444,
+          342
+        ],
+        "order_iou": {
+          "circle_left": 0.8867428773113198,
+          "circle_right": 0.7616946483824311
+        }
+      },
+      "rgb_mae_vs_a_255": 8.15209706624349,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 110.61872100830078
+    },
+    "pose-a": {
+      "native_fixture_frame": {
+        "high_left": 562,
+        "high_right": 0,
+        "low_left": 0,
+        "low_right": 589
+      },
+      "rgb_mae_vs_a_255": 0,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 32.89071400960287
+    },
+    "pose-b": {
+      "native_fixture_frame": {
+        "high_left": 0,
+        "high_right": 1354,
+        "low_left": 1487,
+        "low_right": 0
+      },
+      "rgb_mae_vs_a_255": 15.930319468180338,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 36.624932607014976
+    },
+    "pose-zero": {
+      "native_fixture_frame": {
+        "high_left": 0,
+        "high_right": 0,
+        "low_left": 0,
+        "low_right": 0
+      },
+      "rgb_mae_vs_a_255": 32.89071400960287,
+      "rgb_bbox_vs_no_control": null,
+      "rgb_mae_vs_no_control_255": 0
+    },
+    "pose-none": {
+      "native_fixture_frame": {
+        "high_left": 0,
+        "high_right": 0,
+        "low_left": 0,
+        "low_right": 0
+      },
+      "rgb_mae_vs_a_255": 32.89071400960287,
+      "rgb_bbox_vs_no_control": null,
+      "rgb_mae_vs_no_control_255": 0
+    },
+    "pose-shift": {
+      "native_fixture_frame": {
+        "high_left": 426,
+        "high_right": 0,
+        "low_left": 0,
+        "low_right": 413
+      },
+      "shifted_fixture_frame": {
+        "high_left": 1032,
+        "high_right": 0,
+        "low_left": 0,
+        "low_right": 996
+      },
+      "rgb_mae_vs_a_255": 39.61142603556315,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 41.75535202026367
+    },
+    "depth-a": {
+      "native_fixture_frame": {
+        "left_square_seam": 1.8,
+        "right_circle_arc": 50.58571428571429,
+        "luma_255": {
+          "circle_only": 154.19950213371266,
+          "overlap": 188.93808049535605,
+          "square_only": 71.84637268847796
+        }
+      },
+      "rgb_mae_vs_a_255": 0,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 84.95261128743489
+    },
+    "depth-b": {
+      "native_fixture_frame": {
+        "left_square_seam": 242.6,
+        "right_circle_arc": 244.36428571428573,
+        "luma_255": {
+          "circle_only": 191.17603129445234,
+          "overlap": 191.5816563467492,
+          "square_only": 188.30867709815078
+        }
+      },
+      "rgb_mae_vs_a_255": 13.177903493245443,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 73.36496353149414
+    },
+    "depth-zero": {
+      "native_fixture_frame": {
+        "left_square_seam": 0.05714285714285714,
+        "right_circle_arc": 0.5714285714285714,
+        "luma_255": {
+          "circle_only": 253.01102418207682,
+          "overlap": 254.02554179566565,
+          "square_only": 254.0647226173542
+        }
+      },
+      "rgb_mae_vs_a_255": 84.95261128743489,
+      "rgb_bbox_vs_no_control": null,
+      "rgb_mae_vs_no_control_255": 0
+    },
+    "depth-none": {
+      "native_fixture_frame": {
+        "left_square_seam": 0.05714285714285714,
+        "right_circle_arc": 0.5714285714285714,
+        "luma_255": {
+          "circle_only": 253.01102418207682,
+          "overlap": 254.02554179566565,
+          "square_only": 254.0647226173542
+        }
+      },
+      "rgb_mae_vs_a_255": 84.95261128743489,
+      "rgb_bbox_vs_no_control": null,
+      "rgb_mae_vs_no_control_255": 0
+    },
+    "depth-shift": {
+      "native_fixture_frame": {
+        "left_square_seam": 1.957142857142857,
+        "right_circle_arc": 2.9,
+        "luma_255": {
+          "circle_only": 210.2660028449502,
+          "overlap": 215.58010835913313,
+          "square_only": 156.87055476529162
+        }
+      },
+      "shifted_fixture_frame": {
+        "left_square_seam": 2.4571428571428573,
+        "right_circle_arc": 17.014285714285716,
+        "luma_255": {
+          "circle_only": 215.1927453769559,
+          "overlap": 215.44659442724458,
+          "square_only": 87.78591749644382
+        }
+      },
+      "rgb_mae_vs_a_255": 20.71392059326172,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 77.72683461507161
+    },
+    "depth-invert": {
+      "native_fixture_frame": {
+        "left_square_seam": 1.7642857142857142,
+        "right_circle_arc": 135.89285714285714,
+        "luma_255": {
+          "circle_only": 165.699146514936,
+          "overlap": 208.11377708978327,
+          "square_only": 166.28805120910383
+        }
+      },
+      "rgb_mae_vs_a_255": 14.77630360921224,
+      "rgb_bbox_vs_no_control": [
+        0,
+        0,
+        512,
+        512
+      ],
+      "rgb_mae_vs_no_control_255": 70.47680409749348
+    }
+  },
+  "mask_measures": {
+    "sam": {
+      "iou_at_128": 0.9832155477031802,
+      "alpha_mae_255": 1.1064682006835938,
+      "partial_edge_mae_255": 43.0207413097753,
+      "roi_mean_of_predicted_and_oracle": {
+        "handle_hole": [
+          11.9771176234444,
+          12.893617021276595
+        ],
+        "thin_tube": [
+          188.83783783783784,
+          253.8
+        ],
+        "distractor": [
+          0,
+          0
+        ]
+      }
+    },
+    "birefnet": {
+      "iou_at_128": 0.9963354074428623,
+      "alpha_mae_255": 0.4174613952636719,
+      "partial_edge_mae_255": 9.55694257729979,
+      "roi_mean_of_predicted_and_oracle": {
+        "handle_hole": [
+          13.046366920915295,
+          12.893617021276595
+        ],
+        "thin_tube": [
+          254,
+          253.8
+        ],
+        "distractor": [
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "angle_rgb_comparisons": {
+    "views": [
+      "angle-0",
+      "angle-1",
+      "angle-2",
+      "angle-3",
+      "angle-4",
+      "angle-5",
+      "angle-6",
+      "angle-7"
+    ],
+    "mae_255": [
+      [
+        0,
+        24.604278564453125,
+        25.600491841634113,
+        25.39419937133789,
+        36.39418919881185,
+        29.66817347208659,
+        32.67498652140299,
+        17.165665944417317
+      ],
+      [
+        24.604278564453125,
+        0,
+        19.914703369140625,
+        22.63216781616211,
+        30.561255137125652,
+        29.188426971435547,
+        33.2466189066569,
+        30.438892364501953
+      ],
+      [
+        25.600491841634113,
+        19.914703369140625,
+        0,
+        22.906574249267578,
+        31.487267812093098,
+        32.27655156453451,
+        33.503353118896484,
+        29.71537144978841
+      ],
+      [
+        25.39419937133789,
+        22.63216781616211,
+        22.906574249267578,
+        0,
+        26.013399759928387,
+        28.251973470052082,
+        35.07374572753906,
+        28.628629048665363
+      ],
+      [
+        36.39418919881185,
+        30.561255137125652,
+        31.487267812093098,
+        26.013399759928387,
+        0,
+        34.409830729166664,
+        46.14445241292318,
+        35.621411641438804
+      ],
+      [
+        29.66817347208659,
+        29.188426971435547,
+        32.27655156453451,
+        28.251973470052082,
+        34.409830729166664,
+        0,
+        28.975908915201824,
+        28.832430521647137
+      ],
+      [
+        32.67498652140299,
+        33.2466189066569,
+        33.503353118896484,
+        35.07374572753906,
+        46.14445241292318,
+        28.975908915201824,
+        0,
+        32.03912862141927
+      ],
+      [
+        17.165665944417317,
+        30.438892364501953,
+        29.71537144978841,
+        28.628629048665363,
+        35.621411641438804,
+        28.832430521647137,
+        32.03912862141927,
+        0
+      ]
+    ],
+    "horizontal_reflection_mae_255": [
+      [
+        10.193122863769531,
+        26.421066284179688,
+        24.616060892740887,
+        22.698296864827473,
+        34.50598017374674,
+        28.68727747599284,
+        33.81306584676107,
+        15.90749740600586
+      ],
+      [
+        26.421066284179688,
+        12.928413391113281,
+        19.84339650472005,
+        19.055655161539715,
+        27.937361399332683,
+        30.065636952718098,
+        33.61458206176758,
+        28.93044916788737
+      ],
+      [
+        24.616060892740887,
+        19.84339650472005,
+        10.655911763509115,
+        24.69889195760091,
+        31.845678965250652,
+        33.26896286010742,
+        34.2353146870931,
+        29.48676935831706
+      ],
+      [
+        22.698296864827473,
+        19.055655161539715,
+        24.69889195760091,
+        25.208541870117188,
+        28.366719563802082,
+        31.50964609781901,
+        33.50215403238932,
+        28.448130289713543
+      ],
+      [
+        34.50598017374674,
+        27.937361399332683,
+        31.845678965250652,
+        28.366719563802082,
+        14.315312703450521,
+        34.40782674153646,
+        45.38031514485677,
+        36.77367909749349
+      ],
+      [
+        28.68727747599284,
+        30.065636952718098,
+        33.26896286010742,
+        31.50964609781901,
+        34.40782674153646,
+        20.127395629882812,
+        34.92680104573568,
+        27.04071299235026
+      ],
+      [
+        33.81306584676107,
+        33.61458206176758,
+        34.2353146870931,
+        33.50215403238932,
+        45.38031514485677,
+        34.92680104573568,
+        28.785812377929688,
+        32.36395772298177
+      ],
+      [
+        15.90749740600586,
+        28.93044916788737,
+        29.48676935831706,
+        28.448130289713543,
+        36.77367909749349,
+        27.04071299235026,
+        32.36395772298177,
+        16.48480224609375
+      ]
+    ],
+    "reference_mae_255": [
+      6.1750742594401045,
+      24.355323791503906,
+      25.11680857340495,
+      27.592222849527996,
+      37.994485219319664,
+      31.717472076416016,
+      33.698134104410805,
+      18.95442835489909
+    ]
+  },
+  "samples": {
+    "angle-contact.png": "99b27e4adec4ac335190b418c551b7054497eee8a261fea4ed610e909badfc7c",
+    "mask-contact.png": "d37ac836ca60f872c5c7ab85607f31fcd8d382f5d50e35062074dbe504f7b813",
+    "structure-contact.png": "c4118b3f2a6c8bcd27b971aaaa42552367c5eb4702bdb953b788279be2e88270"
+  }
+}

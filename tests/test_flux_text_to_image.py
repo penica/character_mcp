@@ -49,6 +49,8 @@ class FluxComfyHandler(FakeComfyHandler):
             self.send({name: backend.nodes[name]} if name in backend.nodes else {})
         elif self.path.startswith("/history/"):
             prompt_id = self.path.rsplit("/", 1)[-1]
+            if hasattr(backend, "history_reads"):
+                backend.history_reads.append(prompt_id)
             self.send({prompt_id: backend.history[prompt_id]} if prompt_id in backend.history else {})
         else:
             super().do_GET()
@@ -87,7 +89,7 @@ def simulated_backend():
         backend.queue, backend.queue_status = {"queue_running": [], "queue_pending": []}, 200
         backend.redirect_queue = backend.reject_prompt = backend.lose_prompt_response = False
         backend.lose_upload_response = False
-        backend.history = {}
+        backend.history, backend.history_reads = {}, []
         backend.png = b""
         backend.stats = {"system": {"comfyui_version": "0.47.0"}, "devices": [{"name": "Simulated Arc Pro B70"}]}
         backend.nodes = {name: {"input": {"required": {}}} for name in CLASSES}

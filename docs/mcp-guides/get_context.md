@@ -26,6 +26,35 @@ Send `first_call` on the same connection. It opens the lifecycle runbook on a li
 
 In both response modes, send `guide_calls[selector]` on this connection. The `character-protected-edit` entry opens the workflow. The `character-protected-edit/references/protected-edit.md` entry opens its protected-edit reference. Disposable endpoints also advertise guides for their configured validation mode.
 
+## Pinned generation readiness
+
+When an operator pins a disposable generation report, compact and full discovery include
+`guide_calls.generation_readiness`. Send its call on the same connection:
+
+```json
+{"name":"get_tool_guide","arguments":{"tool_name":"generation_readiness"}}
+```
+
+The guide shows which recipes are enabled here, which were configured in the disposable
+run, and which recorded a verified execution. Missing or invalid evidence yields
+unknown test states. The guide includes an exact `inspect_file` call for the full pinned
+report. Active backend installation and testing remain unknown, and production
+qualification remains unassessed. The server reads only the pinned job file.
+
+To inspect the retained Phase 1A report locally, set `JOB_ROOT` and `PROJECT_CONFIG`
+to the disposable run's existing job root and binding file. Run the server on loopback:
+
+```bash
+.venv/bin/python server.py --port 8876 --edit-root "$JOB_ROOT" --project-config "$PROJECT_CONFIG" \
+  --generation-readiness fixtures/phase129/generation-readiness-d32a8bd66f41bcfb.json \
+  d32a8bd66f41bcfb88b08067c5fc79f6fe00c76f7e26c9d436b2b00b7d9351a0
+```
+
+Initialize a fresh client at `http://127.0.0.1:8876/mcp`, call `get_context({})`,
+then follow the guide call above. With this invocation all nine recipes show
+`Enabled here: no` and `Disposable test: verified`. Run the generated
+`inspect_file` call and compare its returned SHA-256 with the operator pin.
+
 ## Scoped tool summary
 
 After identifying a callable tool, request its summary by exact registered name.

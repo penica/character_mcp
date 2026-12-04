@@ -1,6 +1,7 @@
 """Verify context and packaged guides without production inputs."""
 
 import asyncio
+from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -160,6 +161,77 @@ class DiscoveryTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result.structured_content["status"], "unavailable")
                     self.assertIsNone(result.structured_content["markdown"])
                     guide.unlink()
+
+    async def test_opt_in_generation_readiness(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            job = root / "job"
+            job.mkdir()
+            project = root / "project"
+            project.mkdir()
+            binding = root / "binding.json"
+            binding.write_text(json.dumps({
+                "project_id": "project", "job_id": "job", "project_root": str(project),
+                "candidate_dirs": [], "qc_dirs": [], "revision_roots": [],
+            }), encoding="utf-8")
+            report = job / "readiness.json"
+            receipt = "c" * 64
+            report.write_text(json.dumps({
+                "scope": "disposable_synthetic_only",
+                "server_version": "a" * 40,
+                "workflows": {
+                    "solid_color": {
+                        "configured": True, "test_state": "verified", "production_qualified": True,
+                        "evidence": {
+                            "mcp_status": "completed", "receipt_sha256": receipt,
+                            "backend": {"graph_matches": True, "backend_state": "success", "path": str(root)},
+                        },
+                    },
+                    "qwen_reference": {"configured": True, "test_state": "verified"},
+                },
+            }), encoding="utf-8")
+            pin = (report.name, sha256(report.read_bytes()).hexdigest())
+            options = {"project_config": binding, "comfy_url": "http://127.0.0.1:10101"}
+            default = create_server(job, **options)
+            opted_in = create_server(job, generation_readiness=pin, **options)
+            self.assertEqual(await default.list_tools(), await opted_in.list_tools())
+
+            selector = "generation_readiness"
+            disabled = await default.call_tool("get_tool_guide", {"tool_name": selector})
+            self.assertEqual(disabled.structured_content["status"], "unavailable")
+            for detail in ("compact", "full"):
+                before = (await default.call_tool("get_context", {"detail": detail})).structured_content
+                after = (await opted_in.call_tool("get_context", {"detail": detail})).structured_content
+                call = after["guide_calls"].pop(selector)
+                if detail == "full":
+                    self.assertEqual(after["guides"].pop(selector)["call"], call)
+                self.assertEqual(before, after)
+            guide = await opted_in.call_tool(call["name"], call["arguments"])
+            markdown = guide.structured_content["markdown"]
+            self.assertIn(f"| `solid_color` | yes | yes | verified | `{receipt}` |", markdown)
+            self.assertIn("| `qwen_reference` | no | yes | unknown |", markdown)
+            self.assertIn("different build", markdown)
+            self.assertIn("Production qualification is unassessed", markdown)
+            self.assertNotIn(str(root), markdown)
+            readback = json.loads(markdown.split("MCP call:\n\n", 1)[1])
+            inspected = await opted_in.call_tool(readback["name"], readback["arguments"])
+            self.assertEqual(inspected.structured_content["sha256"], pin[1])
+
+            for bad_pin in ((str(report), pin[1]), ("../readiness.json", pin[1]), (report.name, "bad")):
+                with self.subTest(bad_pin=bad_pin), self.assertRaisesRegex(ValueError, "safe job-relative"):
+                    create_server(job, generation_readiness=bad_pin, **options)
+
+            report.write_text("{}", encoding="utf-8")
+            changed = await opted_in.call_tool(call["name"], call["arguments"])
+            self.assertIn("hash_mismatch", changed.structured_content["markdown"])
+            self.assertNotIn(receipt, changed.structured_content["markdown"])
+            report.unlink()
+            outside = root / "outside.json"
+            outside.write_text("{}", encoding="utf-8")
+            report.symlink_to(outside)
+            linked = await opted_in.call_tool(call["name"], call["arguments"])
+            self.assertIn("Pinned evidence unavailable", linked.structured_content["markdown"])
+            self.assertNotIn(str(root), linked.structured_content["markdown"])
 
     async def test_bound_context_and_mismatch_recovery(self):
         with TemporaryDirectory() as directory:

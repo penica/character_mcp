@@ -1,8 +1,10 @@
 """Standalone Character MCP server over Streamable HTTP."""
 
 import argparse
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import anyio
 from mcp.server.mcpserver import MCPServer
 
 from approval_set import register_prepare_approval_set
@@ -21,6 +23,8 @@ from edit_mask import register_mask_builder
 from edit_record import register_record_edit
 from feature_selection import register_feature_selection
 from file_inspection import register_inspect_file
+from generation_readiness import validate_readiness_pin
+from geometry_review import register_geometry_review
 from normalize_image_color import register_normalize_image_color
 from image_region_analysis import register_region_analysis
 from prepare_candidates import register_prepare_candidates
@@ -37,17 +41,20 @@ from publish_approved_set import register_publish_approved_set
 from reference_alignment import register_alignment
 from regional_generation import register_regional_generation
 from review_images import register_review
+from structural_exchange import register_structural_exchange
 from workflow_resume import register_resume_workflow
 
 
 def create_server(
     edit_root=None, *, project_config=None, comfy_url=None, enable_qwen_reference=False, enable_text_to_image=False,
-    enable_native_inpaint=False, enable_structure_control=False,
-    enable_image_to_image=False, enable_multi_reference_generate=False,
+    enable_native_inpaint=False, enable_structure_control=False, enable_generation_batches=False,
+    enable_image_to_image=False, enable_multi_reference_generate=False, enable_geometry_review=False,
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
     enable_upscale_detail=False, upscale_model_path=None,
+    enable_structural_exchange=False,
     serve_skills=False, r02_validation=False, r03_validation=False, lifecycle_validation=False,
+    generation_readiness: tuple[str, str] | None = None,
 ):
     if environment not in {"production", "validation"}:
         raise ValueError("environment must be production or validation")
@@ -63,12 +70,22 @@ def create_server(
     server_version = server_version or DEFAULT_SERVER_VERSION
     if lifecycle_project_root and (environment != "validation" or project_config is None):
         raise ValueError("lifecycle_project_root requires validation and a project binding")
+    if enable_geometry_review and edit_root is None:
+        raise ValueError("--enable-geometry-review requires --edit-root")
+    if enable_structural_exchange and (edit_root is None or project_config is not None):
+        raise ValueError("--enable-structural-exchange requires a standalone --edit-root")
     if project_config is not None and edit_root is None:
         raise ValueError("--project-config requires --edit-root")
+    if generation_readiness is not None:
+        if project_config is None:
+            raise ValueError("--generation-readiness requires --project-config and --edit-root")
+        validate_readiness_pin(*generation_readiness)
     if enable_qwen_reference and (edit_root is None or comfy_url is None):
         raise ValueError("--enable-qwen-reference requires --edit-root and --comfy-url")
     if enable_text_to_image and (edit_root is None or comfy_url is None):
         raise ValueError("--enable-text-to-image requires --edit-root and --comfy-url")
+    if enable_generation_batches and (edit_root is None or comfy_url is None):
+        raise ValueError("--enable-generation-batches requires --edit-root and --comfy-url")
     if enable_structure_control and (edit_root is None or comfy_url is None):
         raise ValueError("--enable-structure-control requires --edit-root and --comfy-url")
     if enable_native_inpaint and (edit_root is None or comfy_url is None):
@@ -87,17 +104,32 @@ def create_server(
         raise ValueError("--upscale-model-path requires --enable-upscale-detail")
     if comfy_url is not None and edit_root is None:
         raise ValueError("--comfy-url requires --edit-root")
+    batch_scheduler = None
+
+    @asynccontextmanager
+    async def lifespan(_mcp):
+        async with anyio.create_task_group() as workers:
+            workers.start_soon(batch_scheduler)
+            try:
+                yield {}
+            finally:
+                workers.cancel_scope.cancel()
+
+    server_options = {"lifespan": lifespan} if enable_generation_batches else {}
     if serve_skills:
         from skill_catalog import create_skills_server
 
         try:
             mcp = create_skills_server(
                 Path(__file__).resolve().parent, version=server_version, instructions=INITIALIZE_INSTRUCTIONS,
+                **server_options,
             )
         except (OSError, ValueError) as exc:
             raise ValueError(f"--serve-skills: {exc}") from exc
     else:
-        mcp = MCPServer("Character MCP", version=server_version, instructions=INITIALIZE_INSTRUCTIONS)
+        mcp = MCPServer(
+            "Character MCP", version=server_version, instructions=INITIALIZE_INSTRUCTIONS, **server_options,
+        )
     config = None
     if project_config is not None:
         try:
@@ -139,7 +171,7 @@ def create_server(
         mcp, config=config, has_job_root=edit_root is not None, workflows=workflows,
         server_version=server_version, environment=environment, validation_url=entry_url,
         lifecycle_project_root=lifecycle_project_root, r02_validation=r02_validation, r03_validation=r03_validation,
-        lifecycle_validation=lifecycle_validation,
+        lifecycle_validation=lifecycle_validation, generation_readiness=generation_readiness,
     )
     if edit_root is None:
         return mcp
@@ -154,6 +186,8 @@ def create_server(
     register_normalize_image_color(mcp, config.job_root if config else root)
     register_alignment(mcp, root)
     register_review(mcp, root)
+    if enable_geometry_review:
+        register_geometry_review(mcp, root)
     register_mask_builder(mcp, root)
     if comfy_url is not None:
         try:
@@ -165,11 +199,13 @@ def create_server(
             options.update({f"enable_{workflow}": True for workflow, enabled in image_workflows.items() if enabled})
             if enable_upscale_detail:
                 options.update(enable_upscale_detail=True, upscale_model_path=upscale_model_path)
+            if enable_generation_batches:
+                options["enable_generation_batches"] = True
             if enable_structure_control:
                 options["enable_structure_control"] = True
             if r03_validation:
                 options["enable_r03_fixture"] = True
-            register_comfy(mcp, root, comfy_url, **options)
+            batch_scheduler = register_comfy(mcp, root, comfy_url, **options)
             if enable_qwen_reference or enable_native_inpaint:
                 register_regional_generation(
                     mcp, root, enable_qwen_reference=enable_qwen_reference, enable_native_inpaint=enable_native_inpaint,
@@ -178,6 +214,8 @@ def create_server(
             raise ValueError(f"--comfy-url: {exc}") from exc
     register_source_packet(mcp, root)
     register_stage_packet(mcp, root)
+    if enable_structural_exchange:
+        register_structural_exchange(mcp, root)
     register_verify_replay(mcp, root, comfy_url=comfy_url)
     register_prepare_candidates(mcp, root, config=config)
     lifecycle_root = config.project_root.path if lifecycle_project_root else root
@@ -223,6 +261,18 @@ if __name__ == "__main__":
         "--enable-structure-control", action="store_true",
         help="Enable Z-Image Turbo Union prepared-map control (requires --edit-root and --comfy-url)",
     )
+    parser.add_argument(
+        "--enable-geometry-review", action="store_true",
+        help="Enable native comparisons and deterministic review cards (requires --edit-root)",
+    )
+    parser.add_argument("--enable-structural-exchange", action="store_true",
+                        help="Enable structural exchange validation and staging on a standalone --edit-root")
+    parser.add_argument("--enable-generation-batches", action="store_true",
+                        help="Enable durable orchestration for enabled versioned generation recipes")
+    parser.add_argument(
+        "--generation-readiness", nargs=2, metavar=("JOB_JSON", "SHA256"),
+        help="Expose an operator-pinned disposable generation readiness report from the bound job",
+    )
     parser.add_argument("--serve-skills", action="store_true", help="Serve the bundled skill via SEP-2640")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
@@ -232,13 +282,17 @@ if __name__ == "__main__":
             args.edit_root, project_config=args.project_config,
             comfy_url=args.comfy_url, enable_qwen_reference=args.enable_qwen_reference,
             enable_native_inpaint=args.enable_native_inpaint,
+            enable_structural_exchange=args.enable_structural_exchange,
             enable_text_to_image=args.enable_text_to_image,
             enable_image_to_image=args.enable_image_to_image,
             enable_multi_reference_generate=args.enable_multi_reference_generate,
             enable_structure_control=args.enable_structure_control,
+            enable_geometry_review=args.enable_geometry_review,
+            enable_generation_batches=args.enable_generation_batches,
             server_version=args.server_version, validation_url=args.validation_url,
             serve_skills=args.serve_skills, enable_upscale_detail=args.enable_upscale_detail,
             upscale_model_path=args.upscale_model_path,
+            generation_readiness=tuple(args.generation_readiness) if args.generation_readiness else None,
         )
     except ValueError as exc:
         parser.error(str(exc))

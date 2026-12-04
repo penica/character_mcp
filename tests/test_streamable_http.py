@@ -137,6 +137,46 @@ class StreamableHTTPTest(unittest.IsolatedAsyncioTestCase):
                         self.assertIn("call get_context first", info.instructions)
                         yield session
 
+    async def test_opt_in_geometry_review_tools_and_guides(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "synthetic.png"
+            image = Image.new("RGBA", (16, 16))
+            image.putpixel((3, 5), (255, 0, 0, 255))
+            image.save(path)
+            pin = {"path": path.name, "sha256": sha256(path.read_bytes()).hexdigest()}
+            views = [{"label": label, "reference": pin, "candidate": pin} for label in ("left", "front")]
+            async with self.session("--edit-root", directory, "--enable-geometry-review") as session:
+                tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                names = {"compare_native_views", "build_review_card"}
+                self.assertEqual(set(tools), ROOT_TOOLS | names)
+                context = (await session.call_tool("get_context", {"detail": "full"})).structured_content
+                self.assertTrue(context["capabilities"]["review_card"]["available"])
+                self.assertEqual(context["capabilities"]["native_view_comparison"]["limits"]["views"], 8)
+                for name in names:
+                    self.assertEqual(context["path_bases"][name], "job_root")
+                    Draft202012Validator.check_schema(tools[name].input_schema)
+                    guide = context["guide_calls"][name]
+                    reply = await session.call_tool(guide["name"], guide["arguments"])
+                    self.assertFalse(reply.is_error, reply)
+                    self.assertIn(name, reply.structured_content["markdown"])
+                comparison = await session.call_tool(
+                    "compare_native_views", {"views": views, "overlays": True, "save_maps": True},
+                )
+                self.assertFalse(comparison.is_error, comparison)
+                report = comparison.structured_content
+                self.assertEqual([view["inputs"]["label"] for view in report["views"]], ["left", "front"])
+                self.assertEqual(report["views"][0]["boundary"]["hd95_px"], 0)
+                self.assertIn("02-candidate-contour.png", report["artifacts"])
+                card = await session.call_tool("build_review_card", {"views": views})
+                self.assertFalse(card.is_error, card)
+                artifact = card.structured_content["artifacts"]["card.png"]
+                self.assertEqual(sha256((root / artifact["path"]).read_bytes()).hexdigest(), artifact["sha256"])
+                views[0]["candidate"] = {**pin, "sha256": "0" * 64}
+                invalid = await session.call_tool("build_review_card", {"views": views})
+                self.assertTrue(invalid.is_error)
+                self.assertEqual(invalid.structured_content["code"], "review_card_blocked")
+
     async def test_regional_generation_public_round_trip(self):
         with TemporaryDirectory() as directory, regional_fixture_backend() as backend:
             job = Path(directory)
