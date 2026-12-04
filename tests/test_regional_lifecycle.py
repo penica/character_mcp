@@ -105,6 +105,9 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
                     for filename in fixture["filenames"]
                 },
             }}
+            work_doc = _write(fixture["project"], f"{REGION}/DEVELOPMENT_PLAN.md",
+                              b"# Development\r\n\r\nState: waiting for first publication.\r\n")
+            config["governance"]["markdown_workstreams"] = [{"roots": [REGION], "basenames": ["DEVELOPMENT_PLAN.md"]}]
             config_file = _json(root, "regional.json", config)
             runner = transport.StreamableHTTPTest()
             async with runner.server_url("--edit-root", str(fixture["job"]),
@@ -115,6 +118,20 @@ class RegionalLifecycleTest(unittest.IsolatedAsyncioTestCase):
                     manifest, applied, governance, retry, record = await self.exercise(session, fixture, backend)
                 async with streamable_http_client(url) as (read, write), ClientSession(read, write) as session:
                     await session.initialize()
+                    operation = {"kind": "replace_markdown_text", "target": work_doc["path"],
+                                 "anchor": "waiting for first publication", "replacement": "first publication verified"}
+                    doc_plan = await self.call(session, "govern_project", {
+                        **fixture["selector"], "operation": operation, "expected_before_sha256": work_doc["sha256"],
+                    })
+                    self.assertEqual(doc_plan["status"], "planned", doc_plan)
+                    write_doc = {**doc_plan["write_arguments"], "operation": operation}
+                    doc_result = await self.call(session, "govern_project", write_doc)
+                    self.assertEqual(doc_result["status"], "verified", doc_result)
+                    readback = await self.call(session, "inspect_file", {
+                        "root": "project", "path": work_doc["path"],
+                        "expected_sha256": doc_result["readback"]["sha256"],
+                    })
+                    self.assertEqual(readback["markdown"], "# Development\r\n\r\nState: first publication verified.\r\n")
                     await self.verify(session, fixture, manifest, applied, governance, record)
                     self.assertEqual(await self.call(session, "publish_approved_set", retry[0]), retry[1])
             body_job = root / "body-job"

@@ -12,9 +12,12 @@ from png_snapshot import MAX_HEADER_BYTES, png_header
 from project_governance import (
     MAX_ARTIFACT,
     MAX_DOCUMENT,
+    MAX_SCOPED_DOCUMENT_BYTES,
+    AppendMarkdownText,
     ChecksumUpdate,
     CompletedPublication,
     CreateMarkdown,
+    CreateScopedMarkdown,
     HistoricalMapping,
     PublicationApproval,
     PublicationStatus,
@@ -97,6 +100,87 @@ def _section(before, operation):
     replacement = prefix + newline + body + newline + (newline if following else "")
     return (document[:start] + replacement + document[end:]).encode(), {
         "heading": operation.heading, "before": document[start:end], "after": replacement,
+    }
+
+
+# Reserve the structured append markers and recognizable legacy records even
+# inside code or comments. Protect the tail because the last entry has no end marker.
+IMMUTABLE_RECORD = re.compile(
+    rb"<!--\s*(?:governance[-_](?:entry|registration)|publication[-_](?:approval|status))\s*:"
+    rb"|^[ \t]*(?:D-[0-9]+[ \t]*:|#{1,6}[ \t]+(?:development decision|published release "
+    rb"(?:approval|status)|owner (?:decision|approval)|approval history|historical decisions)\b)",
+    re.I | re.M,
+)
+
+
+def _immutable_tail(document):
+    match = IMMUTABLE_RECORD.search(document)
+    if match is None:
+        return None
+    start = document.rfind(b"\n", 0, match.start()) + 1
+    # Include the separating blank lines so a patch cannot join a marker or
+    # heading to the preceding paragraph.
+    while document.endswith((b"\n\n", b"\n\r\n"), 0, start):
+        start -= 2 if document.endswith(b"\r\n", 0, start) else 1
+    if start:
+        start -= 2 if document.endswith(b"\r\n", 0, start) else 1
+    return document[start:]
+
+
+def _working_prefix(document, tail):
+    if tail is None:
+        return
+    prefix = document[:-len(tail)]
+    if b"<" in prefix:
+        raise ValueError("Keep the prefix before immutable records free of raw HTML.")
+    fence = None
+    for line in prefix.decode().split("\n"):
+        marker = FENCE.fullmatch(line.rstrip("\r"))
+        if marker and fence is None:
+            fence = marker[1]
+        elif marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+            fence = None
+    if fence:
+        raise ValueError("Keep immutable governance entries outside fenced code.")
+
+
+def scoped_markdown_change(before, operation):
+    original = b"" if before is None else before
+    if len(original) > MAX_SCOPED_DOCUMENT_BYTES:
+        raise ValueError("The Markdown document exceeds the scoped byte limit.")
+    original.decode("utf-8")
+    if isinstance(operation, CreateScopedMarkdown):
+        if before is not None:
+            raise ValueError("Use scoped creation only for an absent document.")
+        start = end = 0
+        inserted = operation.content.encode()
+        if sha256(inserted).hexdigest() != operation.content_sha256:
+            raise ValueError("The supplied content SHA-256 differs from the exact UTF-8 bytes.")
+    else:
+        anchor = operation.anchor.encode()
+        start = original.find(anchor)
+        if start < 0 or original.find(anchor, start + 1) >= 0:
+            raise ValueError("Use an exact anchor that occurs once in the document (including overlapping matches).")
+        end = start + len(anchor)
+        if isinstance(operation, AppendMarkdownText):
+            start = end
+            inserted = operation.content.encode()
+        else:
+            inserted = operation.replacement.encode()
+    after = original[:start] + inserted + original[end:]
+    if len(after) > MAX_SCOPED_DOCUMENT_BYTES:
+        raise ValueError("The proposed Markdown document exceeds the scoped byte limit.")
+    if any(re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\r(?!\n)", data) for data in (original, after)):
+        raise ValueError("Use UTF-8 Markdown with LF or CRLF line endings and no control bytes.")
+    tail = _immutable_tail(original)
+    if (tail != _immutable_tail(after)
+            or (tail is not None and (end > len(original) - len(tail) or start >= len(original) - len(tail)))):
+        raise ValueError("Preserve immutable governance records. Use the existing typed decision or publication append.")
+    _working_prefix(after, tail)
+    return after, {
+        "start_byte": start, "end_byte": end, "inserted_bytes": len(inserted),
+        "removed_sha256": sha256(original[start:end]).hexdigest(),
+        "inserted_sha256": sha256(inserted).hexdigest(),
     }
 
 
@@ -201,7 +285,7 @@ def _history(root, before, operation):
     return _append_row(document, spans, row).encode(), {"append_record": row}
 
 
-def _checksum(root, before, operation, *, retire=False):
+def _checksum(root, before, operation, *, retire=False, verify=False):
     document = before.decode("utf-8")
     path = operation.artifact.path
     matches = []
@@ -216,7 +300,7 @@ def _checksum(root, before, operation, *, retire=False):
             if unparsed and _name_key(unparsed[1].decode()) == _name_key(path):
                 raise ValueError("Repair the malformed checksum entry for the exact artifact path.")
         offset += len(line)
-    previous = operation.artifact.sha256 if retire else operation.previous_sha256
+    previous = operation.artifact.sha256 if retire or verify else operation.previous_sha256
     proposed = None if retire else operation.artifact.sha256
     if len(matches) > 1 or (matches and matches[0][2] != path):
         raise ValueError("Resolve duplicate or case-aliased checksum entries for the exact path.")
@@ -226,6 +310,8 @@ def _checksum(root, before, operation, *, retire=False):
         start, _, _, length = matches[0]
         return before[:start] + before[start + length:], {"path": path, "before": previous, "after": None}
     _evidence(root, path, proposed)
+    if verify:
+        return before, {"path": path, "sha256": proposed}
     if matches:
         start = matches[0][0]
         after = before[:start] + proposed.encode() + before[start + 64:]
@@ -234,6 +320,10 @@ def _checksum(root, before, operation, *, retire=False):
         separator = newline if before and not before.endswith(b"\n") else ""
         after = before + f"{separator}{proposed}  {path}{newline}".encode()
     return after, {"path": path, "before": previous, "after": proposed}
+
+
+def verify_checksum(root, before, operation):
+    return _checksum(root, before, operation, verify=True)[1]
 
 
 def _member_at(manifest, filename, digest):
