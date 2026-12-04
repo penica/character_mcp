@@ -1,6 +1,6 @@
 # govern_project
 
-Use this tool to register working evidence or maintain one exact project document. Inspect `capabilities.governance.allowlists` from `get_context({"detail":"full"})` for the bound grants. Approval records, release manifests and archived artifacts remain read-only through this tool. A release registry transition records facts verified against a completed publication. An atomic governance write covers one document.
+Use this tool to register working evidence or maintain one exact project document. Inspect `capabilities.governance.allowlists` from `get_context({"detail":"full"})` for the bound grants. Publication-backed operations record verified release facts under their exact grants. Release manifests and archived artifacts supply pinned evidence. An atomic governance write covers one document.
 
 
 ## Operations
@@ -25,8 +25,8 @@ Each file pin has `path` and lowercase `sha256`. Candidate pins are PNGs and QC 
 
 ## Plan, review, write, and resume
 
-1. Call with the bound `project_id`, `job_id`, and the typed `operation`. Pass `expected_before_sha256` for the controlled operations and for a pinned decision append. Use null to assert absence when creating Markdown. Legacy calls may omit the field. Planning returns the exact `change`, `before_sha256`, `after_sha256`, `plan_sha256` and `write_arguments`.
-2. Review the exact change, then send the returned `write_arguments` to `govern_project`. The plan digest binds the operation, both target hashes, and the bound directories. The project directory lock serializes cooperating export, lifecycle and governance writers. A write revalidates the target and source pins, durably records its intent in the job root, installs the file atomically and reopens it to verify the result.
+1. Call with the bound `project_id`, `job_id`, and the typed `operation`. Pass `expected_before_sha256` for the controlled operations and for a pinned decision append. Use null to assert absence when creating Markdown. Legacy calls may omit the field. Planning returns `change`, `before_sha256`, `after_sha256`, `plan_sha256` and `write_arguments`.
+2. Review the exact change, then send the returned `write_arguments` to `govern_project`. For scoped Markdown, add the original operation as described below. The plan digest binds the operation, both target hashes, and the bound directories. The project directory lock serializes cooperating export, lifecycle and governance writers. A write revalidates the target and source pins, durably records its intent in the job root, installs the file atomically and reopens it to verify the result.
 3. Save the returned `receipt` job pin and the controlled operation's `readback` project pin. For checksums, `inspect_file` supports UTF-8 text at the exact granted inventory target. The returned readback attests the write's committed bytes. Use `inspect_file` with `root: "job"`, the receipt path, and its SHA-256 as `expected_sha256`. Replay the identical write arguments after a disconnect or transient storage error. A durable completed receipt reports the original verified write even after later updates. Inspect the target separately for its current state.
 4. An interrupted intent blocks other writes to that target in this binding until the reviewed write is recovered. If the file contains the pinned original bytes, recovery verifies evidence and retries installation. If it contains the exact proposed bytes and the intent matches, recovery verifies them and finishes the receipt. For other bytes, restore the pinned file under operator control before retrying. Stale plans with no pending intent can be replaced by a newly reviewed plan.
 
@@ -42,6 +42,93 @@ top level. The acknowledgment applies to that exact operation and plan.
 Use a fresh blocker after expiry or restart to resume an unfinished write.
 An authorized exact retry of a completed write returns its saved receipt.
 See [operator configuration and recovery](publish_approved_set.md#acknowledge-the-guide-on-guarded-writes).
+## Scoped working Markdown
+
+Configure `markdown_workstreams` as a list of classes. Each class grants the
+cross product of its exact `roots` and `basenames`, as direct children only.
+Use `markdown_exact` for independent paths such as templates. Grant an existing
+`AGENTS.md` only through `markdown_instructions`, with the operator's approved
+SHA-256 of the entire prior file and the exact result. Refresh this pair through
+operator configuration for every new instruction revision.
+
+```json
+{
+  "markdown_workstreams": [
+    {
+      "roots": ["Workstreams/Turnaround", "Workstreams/Wardrobe"],
+      "basenames": ["DEVELOPMENT_PLAN.md", "REVIEW.md", "WORKING_NOTES.md"]
+    }
+  ],
+  "markdown_exact": ["Project Management/DEVELOPMENT_PLAN_TEMPLATE.md"]
+}
+```
+
+For example, to authorize changing a fixture instruction file containing the
+single line `Review the seam.` plus LF to `Review the seam and lighting.` plus LF,
+grant this exact pair and use `replace_markdown_text` with anchor `seam` and
+replacement `seam and lighting`.
+
+```json
+{
+  "markdown_instructions": {
+    "Workstreams/Turnaround/AGENTS.md": {
+      "before_sha256": "e0bb0c0ba4a92267f9485f04a6e77a6cf554bc301107f1e0be5ebd1edca74208",
+      "after_sha256": "f5948fbb5ae9d858dec3703bef7119a5b0d0c66667fe6ada7dc9ba750c70a0bf"
+    }
+  }
+}
+```
+
+Open the full UTF-8 document with `inspect_file` and take its returned SHA-256.
+For a replacement, select an exact string unique across the full document,
+including line endings. Include surrounding text if the relevant line repeats.
+This example replaces a parent heading, a nested heading and their content.
+An empty replacement deletes the matched text.
+
+```json
+{"project_id":"example","job_id":"back-r03","expected_before_sha256":"<inspect_file.sha256>","operation":{"kind":"replace_markdown_text","target":"Workstreams/Turnaround/DEVELOPMENT_PLAN.md","anchor":"## Review\r\n### QC\r\n- [ ] Review [source](notes.md)\r\n","replacement":"## Review\r\n### QC\r\n- [x] Review [source](notes.md)\r\n"}}
+```
+
+Use a unique anchor before the insertion point for an append. Include any
+desired separator or line ending explicitly.
+
+```json
+{"project_id":"example","job_id":"back-r03","expected_before_sha256":"<inspect_file.sha256>","operation":{"kind":"append_markdown_text","target":"Workstreams/Turnaround/DEVELOPMENT_PLAN.md","anchor":"Resume point: compare lighting.\r\n","content":"Blocker: waiting for reference.\r\n"}}
+```
+
+Create in an existing directory with a null prior hash and the SHA-256 of the
+exact UTF-8 content.
+
+```json
+{"project_id":"example","job_id":"back-r03","expected_before_sha256":null,"operation":{"kind":"create_scoped_markdown","target":"Project Management/DEVELOPMENT_PLAN_TEMPLATE.md","content":"# Plan\n","content_sha256":"c3964bb3b70a957ec9b233c7dd3653f6ba17701ab00facf88ae1393dc6155577"}}
+```
+
+Scoped plans return the changed byte range, inserted byte count, removed and
+inserted byte digests, and the full before and after hashes. With
+`resubmit_operation: true`, add the original, exact `operation` to the returned
+`write_arguments`. Save this combined request for interruption recovery.
+The response and receipt store an operation digest and omit the Markdown.
+`readback` pins the installed bytes for a full inspection. Each text field
+accepts up to 65,536 Unicode characters. The complete document can be at most
+1 MiB, the existing full Markdown inspection limit.
+
+Keep owner decisions and publication facts in their existing typed workflows.
+Scoped edits preserve the tail beginning at the first recognizable immutable
+record, including preceding separators. Place working notes before these
+records. The prefix of a document with immutable entries supports plain
+Markdown and balanced fences, with raw HTML blocked. Exact grants still exclude
+approval logs, historical areas, sealed evidence, and artwork companions.
+Use a distinct working companion name such as `WORKING_NOTES.md`.
+
+To verify a checksum, call `verify_checksum` with the exact configured inventory,
+the current inventory hash as `expected_before_sha256`, and the exact authorized
+`artifact` pin. The tool verifies both the existing inventory entry and the
+evidence bytes. It returns verification without a write plan. Use
+`update_checksum` to review an authorized change to an inventory entry.
+
+```json
+{"project_id":"example","job_id":"back-r03","expected_before_sha256":"<inventory SHA-256>","operation":{"kind":"verify_checksum","target":"SHA256SUMS.txt","artifact":{"path":"Workstreams/Turnaround/DEVELOPMENT_PLAN.md","sha256":"<document SHA-256>"}}}
+```
 
 ## Controlled release records
 

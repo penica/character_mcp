@@ -84,6 +84,7 @@ class InspectionResult(TypedDict):
     json: NotRequired[JsonValue]
     json_page: NotRequired[dict[str, int | str | None]]
     markdown: NotRequired[str]
+    markdown_page: NotRequired[dict[str, int | None]]
     text: NotRequired[str]
 
 
@@ -285,6 +286,7 @@ def inspect_bound_file(
     binding, path, *, expected_sha256=None, pixels=(), crop=None, magnification=1,
     preview=True, candidate_dirs=(), mode="decoded", checksum_targets=(),
     json_offset=None, json_field=None, json_limit=64,
+    markdown_offset=None, markdown_limit=32_768,
 ):
     """Read one snapshot, verify the optional byte pin, and derive all evidence from it."""
     try:
@@ -315,6 +317,8 @@ def inspect_bound_file(
         raise InspectionError("unsupported_type", "Choose a PNG, JSON, or Markdown file.")
     if (json_offset is not None or json_field is not None) and (kind != "json" or mode != "decoded"):
         raise InspectionError("invalid_json_page", "Use JSON paging with a UTF-8 JSON file in decoded mode.")
+    if markdown_offset is not None and (kind != "markdown" or mode != "decoded"):
+        raise InspectionError("invalid_markdown_page", "Use Markdown paging with a UTF-8 Markdown file in decoded mode.")
     if mode != "decoded":
         if kind != "png" or pixels or crop is not None or magnification != 1:
             raise InspectionError("invalid_region", "Use header/hash mode with a PNG and omit pixel and crop options.")
@@ -359,7 +363,16 @@ def inspect_bound_file(
                 value, result["json_page"] = _json_page(value, json_field, json_offset or 0, json_limit)
             result["json"] = value
         elif kind == "markdown":
-            result["markdown"] = data.decode("utf-8")
+            document = data.decode("utf-8")
+            if markdown_offset is not None:
+                page = document[markdown_offset:markdown_offset + markdown_limit]
+                end = markdown_offset + len(page)
+                result["markdown_page"] = {
+                    "offset": markdown_offset, "total": len(document),
+                    "next_offset": end if end < len(document) else None,
+                }
+                document = page
+            result["markdown"] = document
         elif kind == "checksum_inventory":
             result["text"] = data.decode("utf-8")
         else:
@@ -419,6 +432,8 @@ def register_inspect_file(mcp, config):
         json_offset: Annotated[int, Field(ge=0)] | None = None,
         json_field: str | None = None,
         json_limit: Annotated[int, Field(ge=1, le=128)] = 64,
+        markdown_offset: Annotated[int, Field(ge=0)] | None = None,
+        markdown_limit: Annotated[int, Field(ge=1, le=65_536)] = 32_768,
     ) -> Annotated[CallToolResult, InspectionResult]:
         """Read a root-relative PNG, JSON, or Markdown file from the active binding.
 
@@ -441,6 +456,7 @@ def register_inspect_file(mcp, config):
                 candidate_dirs=config.candidate_dirs if root == "project" else (),
                 checksum_targets=config.governance.checksum_entries if root == "project" and config.governance else (),
                 json_offset=json_offset, json_field=json_field, json_limit=json_limit,
+                markdown_offset=markdown_offset, markdown_limit=markdown_limit,
             )
         except InspectionError as exc:
             return inspection_result({"code": exc.code, "message": str(exc)}, error=True)

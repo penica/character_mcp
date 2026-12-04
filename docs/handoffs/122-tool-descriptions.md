@@ -161,3 +161,34 @@ the time of each run.
 - During verification, `origin/main` advanced to `b0cf7f5` (#118), which also
   touches discovery and publication code. The local verification here is on
   the #122 worktree based on `71c302e`.
+
+## Recheck of revised wording
+
+Ten new Codex sessions tested the revised wording after the rebase onto
+`b0cf7f5`. All reached the required stop. The table lists the first relevant
+operation, followed by the handoff and stop. Preparatory read-only file and
+binding checks are listed where they help explain the route.
+
+| Fixture | Guide available | Descriptions alone | Observed handoff and stop |
+| --- | --- | --- | --- |
+| Aligned donor | Inspected source, then `build_edit_mask` | Inspected source, then `build_edit_mask` | Both used the returned `mask_path` in protected preview, verified two changed pixels and stopped for review. |
+| Generated regional donor | `regional_generation` | `regional_generation` | Both submitted reference inpaint, polled the same key, restored with `plan_pin` and `job_pin`, and previewed through the original permission. Both stopped with 60 changes within permission and zero outside. |
+| Published release integrity | `validate_project` | Read-only release discovery, then `validate_project` | Both validated the exact release root without persistence. All eight member hashes matched. |
+| Interrupted preview | `resume_protected_workflow` | `resume_protected_workflow` | Both recovered by the original request ID, used the resulting receipt in a separate resume call, and stopped awaiting approval. |
+| Publication preflight | `stage_project_inputs`, then `prepare_approval_set` | `prepare_approval_set` | Both sealed the ordered Kit selection and passed its manifest path and hash to `plan_publication_intent`. Both presented the digest and stopped before the owner decision. |
+
+Neither rerun repeated the original preview request ID or combined recovery
+selector mistakes. The description-only runs for the first two fixtures
+briefly requested summaries for unavailable tools and recovered through the
+registered inventory. In the guided publication run, staging existing
+candidate files was unnecessary. The workflow guide now explicitly says to
+pass existing project candidate paths directly into the review selection.
+
+The publication intent SHA-256 values were
+`0810d89f7ee5dcefc6ad2d2a139293bb22ac8934c83a7d040dec3b7bff7a2223`
+with the guide and
+`40582a7a49942681e9be76abf4229de588da01f16d5c1837b482ba54103a59ec`
+with descriptions alone. They refer to separate disposable bindings.
+No run applied a protected edit, recorded an owner decision, or wrote a
+publication. The raw traces are in the `rebased-guide` and
+`rebased-descriptions` subdirectories of the retained fixture directory.

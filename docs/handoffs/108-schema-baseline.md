@@ -132,3 +132,8 @@ paging, and `govern_project` accepts the new receipt pin for manifest-backed
 registry transitions. The combined totals are 199,653 bytes on MCP SDK 2.3.0
 and 166,279 bytes on the SEP-2640 build. The fresh Codex probes ran on both
 profiles with the same guide acknowledgment and summary checks.
+
+Scoped documentation adds reviewed Markdown operations to `govern_project`
+and pinned Markdown paging to `inspect_file`. Both profile baselines include
+these expected schema changes. The new totals are 202,274 bytes on
+SDK 2.3.0 and 168,551 on SEP-2640. The Codex probes passed on both.
