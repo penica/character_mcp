@@ -1,6 +1,45 @@
 # Issue #122 tool description acceptance
 
-## Production discovery
+## Production rollout closeout
+
+Engineering is complete for [#122](https://github.com/penica/character_mcp/issues/122).
+[PR #125](https://github.com/penica/character_mcp/pull/125) merged as
+`b92cfb87be075121ae825033287b515da80aefe3`. The existing Daisy endpoint
+`https://mcp.hp-z4.penic.net/character/mcp` reported that exact build over HTTPS.
+Compared with the pre-rollout capture, exactly 15 tool descriptions changed.
+The callable schemas, `daisy / master-body` binding, authorized destinations
+and workflow configuration matched. The first HTTPS initialization returned
+an error. A subsequent read-only check completed successfully.
+
+The rollout also repeated both #121 owner-file governance calls in plan mode.
+The regional development plan and its template both returned `planned`, and
+readback verified both original SHA-256 hashes. The separate deployed #121
+handoff is in [PR #126](https://github.com/penica/character_mcp/pull/126).
+Independent coordinator acceptance for #121 remains pending.
+
+The five cases passed in each fresh Codex CLI fixture run, with and without
+guides. The donor and recovery cases stopped at review, release validation
+ran without persistence, and publication stopped at sealed intent preflight.
+Regional generation used synthetic ComfyUI output. External verification
+covered read-only HTTPS discovery and the two owner-file plan and hash
+checks. GPU runtime, generation quality, external ChatGPT client acceptance,
+owner decisions and actual art publication are outside the verified scope.
+
+Local rollout evidence is in `production-description-rollout.log` under the
+directory named by `/tmp/character-tool-descriptions-dir`.
+
+### Open task audit
+
+- #121 has deployed, read-only engineering evidence. Independent coordinator
+  acceptance remains pending.
+- #115 has deployed scoped access and disposable first-release engineering
+  evidence. Independent coordinator acceptance and the actual regional first
+  publication remain pending. Face validation still needs its historical ZIP pin.
+- The broader client-contract review remains in progress in `TASKS.md`.
+  The #107–#110 engineering checks are recorded there, and external ChatGPT
+  rendering remains separate.
+
+## Pre-rollout production discovery
 
 The canonical endpoint `https://mcp.hp-z4.penic.net/character/mcp` reported build
 `4017daaa4bcd66b8538536146f1b1af6ba25752a`, contract `1.0`, binding
