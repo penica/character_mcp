@@ -469,6 +469,8 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
   - Finishing notes: Independent HTTP sessions exercised concurrent publication and governance, conflicting writes, lost responses and restart recovery with scoped acknowledgment enabled. [Merged PR #118](https://github.com/penica/character_mcp/pull/118).
 - `[x]` P2 · Add compact schema-derived tool summaries. [Issue #110](https://github.com/penica/character_mcp/issues/110)
   - Measure fresh-client discovery and response size without changing the existing default catalogue.
+  - Local regression fix for build `b92cfb87`: return every registered `comfy_generate.workflow_id` choice in the summary while preserving its optional string type, action choices and guide call. Verify against the production SDK with a disposable registration.
+  - Verified that the nine registered workflow IDs total 138 characters. Raised the existing aggregate limit to 160. The production SDK regression failed before the fix and passed afterward, with all 24 focused discovery and generation tests passing. Fix committed locally for review.
   - Finishing notes: Verified the opt-in schema-derived summary and preserved compact and full context. [Measurements](docs/handoffs/tool-summary-measurement.md) [Merged PR #118](https://github.com/penica/character_mcp/pull/118).
 - `[x]` P2 · Baseline MCP schema size and verify rendered client contracts. [Issue #108](https://github.com/penica/character_mcp/issues/108)
   - Pin existing contracts first, then verify the additive acknowledgment field and integrated discovery.

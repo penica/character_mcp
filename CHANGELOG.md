@@ -76,6 +76,7 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Fixed
 
+- Include all registered `comfy_generate` workflow IDs in the compact tool summary.
 - Resume sealed strand previews with apply arguments that match the advertised protected edit schema.
 - Report read-only color diagnostics for PNGs with a valid RGB ICC profile and gAMA or cHRM fallback. Comparisons include the differing declarations and omit write arguments.
 - Restore discovery tool schema generation on Python 3.11.

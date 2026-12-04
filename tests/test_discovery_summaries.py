@@ -82,6 +82,32 @@ class SummaryProjectionTest(unittest.TestCase):
 
 
 class RegisteredSummaryTest(unittest.IsolatedAsyncioTestCase):
+    async def test_comfy_generate_summary_matches_registered_selectors(self):
+        with TemporaryDirectory() as directory:
+            server = create_server(
+                directory, comfy_url="http://127.0.0.1:8188",
+                enable_qwen_reference=True, enable_text_to_image=True,
+                enable_image_to_image=True, enable_multi_reference_generate=True,
+                enable_native_inpaint=True, enable_upscale_detail=True, enable_structure_control=True,
+            )
+            tool = next(tool for tool in await server.list_tools() if tool.name == "comfy_generate")
+            summary = (await server.call_tool("get_context", {
+                "detail": "summary", "tool_name": tool.name,
+            })).structured_content
+            arguments = {item["name"]: item for item in summary["arguments"]}
+            for name in ("workflow_id", "action"):
+                with self.subTest(argument=name):
+                    schema = tool.input_schema["properties"][name]
+                    self.assertEqual(arguments[name], {
+                        "name": name,
+                        "required": name in tool.input_schema["required"],
+                        "type": schema["type"],
+                        "schema_choices": schema["enum"],
+                    })
+            self.assertEqual(summary["guide_call"], {
+                "name": "get_tool_guide", "arguments": {"tool_name": tool.name},
+            })
+
     async def test_exact_lookup_rejects_unregistered_selectors(self):
         server = create_server()
         for args in (
