@@ -1,4 +1,4 @@
-"""Versioned Z-Image Turbo Union graph for one prepared control map."""
+"""Versioned Z-Image Turbo graph with optional prepared-map control."""
 
 from copy import deepcopy
 import json
@@ -26,7 +26,9 @@ class PreparedControl(BaseModel):
     kind: ControlKind
     path: Annotated[StrictStr, Field(min_length=1)]
     sha256: Annotated[StrictStr, Field(pattern=r"^[a-f0-9]{64}$")]
-    strength: Annotated[float, Field(strict=True, gt=0, le=2)] = 1.0
+    strength: Annotated[float, Field(
+        strict=True, ge=0, le=2, description="Zero keeps the control patch for same-model comparisons.",
+    )] = 1.0
 
 
 class ControlSettings(TypedDict):
@@ -36,12 +38,20 @@ class ControlSettings(TypedDict):
     strength: float
 
 
-class StructureSettings(TypedDict):
+class StructureSampling(TypedDict):
     workflow_id: Literal["structure_control"]
-    control: ControlSettings
     prompt: str
     seed: int
     steps: int
+
+
+class ControlledSettings(StructureSampling):
+    control: ControlSettings
+
+
+class BaselineSettings(StructureSampling):
+    width: int
+    height: int
 
 
 TEMPLATE = json.loads(
@@ -51,8 +61,13 @@ TEMPLATE = json.loads(
 
 def render_graph(settings, upload_name, working_size):
     graph = deepcopy(TEMPLATE)
-    graph["map"]["inputs"]["image"] = upload_name
-    graph["control"]["inputs"]["strength"] = settings["control"]["strength"]
+    if "control" in settings:
+        graph["map"]["inputs"]["image"] = upload_name
+        graph["control"]["inputs"]["strength"] = settings["control"]["strength"]
+    else:
+        for node in ("map", "patch", "control"):
+            del graph[node]
+        graph["shift"]["inputs"]["model"] = ["unet", 0]
     graph["positive"]["inputs"]["text"] = settings["prompt"]
     width, height = working_size
     graph["latent"]["inputs"].update(width=width, height=height)
@@ -64,11 +79,21 @@ def describe_recipe():
     return {
         "enabled": True, "runtime_state": "unchecked", "recipe_version": RECIPE_VERSION,
         "template_sha256": plan_sha256(TEMPLATE),
-        "required_inputs": ["action", "submission_key", "workflow_id", "prompt", "control"],
+        "required_inputs": ["action", "submission_key", "workflow_id", "prompt"],
         "optional_inputs": ["seed", "steps"],
+        "input_modes": {
+            "controlled": {
+                "required_inputs": ["control"], "omit": ["width", "height"],
+                "description": "Use the pinned map dimensions. Strength zero keeps the control patch.",
+            },
+            "baseline": {
+                "required_inputs": ["width", "height"], "omit": ["control"],
+                "description": "Use explicit dimensions and bypass the control patch and image upload.",
+            },
+        },
         "defaults": {"seed": 0, "steps": DEFAULT_STEPS, "control_strength": 1},
         "limits": {
-            "control_count": 1,
+            "control_count": 1, "min_control_strength": 0,
             "min_edge": MIN_EDGE, "max_edge": MAX_EDGE, "edge_multiple": EDGE_MULTIPLE,
             "min_steps": 1, "max_steps": MAX_STEPS, "seed_bits": SEED_BITS,
             "prompt_utf8_bytes": MAX_PROMPT_BYTES, "max_control_strength": 2,

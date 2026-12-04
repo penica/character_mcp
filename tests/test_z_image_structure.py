@@ -1,5 +1,6 @@
-"""Synthetic graph and public Streamable HTTP checks for prepared structure controls."""
+"""Synthetic graph and public Streamable HTTP checks for same-model structure comparisons."""
 
+import asyncio
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ from jsonschema import Draft202012Validator
 from PIL import Image, ImageDraw
 
 from test_flux_text_to_image import graph_hash
-from test_native_inpaint import finish, save, synthetic_backend
+from test_native_inpaint import finish, png_bytes, save, synthetic_backend
 import test_streamable_http as http
 from z_image_structure import TEMPLATE, render_graph
 
@@ -82,7 +83,19 @@ class StructureGraphTests(unittest.TestCase):
                 })
                 self.assertEqual(by_class["EmptySD3LatentImage"], {"width": 320, "height": 256, "batch_size": 1})
                 self.assertEqual(by_class["PreviewImage"], {"images": ["decode", 0]})
+                if kind == "pose":
+                    self.assertEqual(graph_hash(graph), "da5d1d853cecf684311b944f329ea2ffaf987153185c25cafe7707af538267c2")
         self.assertEqual(graph_hash(TEMPLATE), TEMPLATE_PIN)
+
+    def test_baseline_changes_only_control_wiring(self):
+        sampling = {"prompt": "Synthetic blocks", "seed": 42, "steps": 9}
+        zero = render_graph({**sampling, "control": {"strength": 0.0}}, "pose.png", [320, 256])
+        baseline = render_graph({**sampling, "width": 320, "height": 256}, None, [320, 256])
+        self.assertEqual(zero["control"]["inputs"]["strength"], 0.0)
+        self.assertEqual(set(zero) - set(baseline), {"map", "patch", "control"})
+        self.assertEqual(baseline["shift"]["inputs"], {"model": ["unet", 0], "shift": 3.0})
+        self.assertEqual({name: node for name, node in baseline.items() if name != "shift"},
+                         {name: zero[name] for name in baseline if name != "shift"})
 
 
 class StructureMCPTests(unittest.IsolatedAsyncioTestCase):
@@ -124,7 +137,7 @@ class StructureMCPTests(unittest.IsolatedAsyncioTestCase):
                     {"steps": 13}, {"seed": -1}, {"width": 320}, {"target_path": "pose.png"}, {"prompt": " "},
                     {"control": None}, {"control": {**maps["pose"], "sha256": "0" * 64}},
                     {"control": {**maps["pose"], "path": "../pose.png"}},
-                    {"control": {**maps["pose"], "strength": 0}},
+                    {"control": {**maps["pose"], "strength": -0.01}},
                     {"control": {**maps["pose"], "strength": True}},
                     {"control": {**maps["pose"], "kind": "normal"}},
                     {"control": {**maps["pose"], "kind": "depth"}},
@@ -154,7 +167,8 @@ class StructureMCPTests(unittest.IsolatedAsyncioTestCase):
 
                 for kind, control in maps.items():
                     with self.subTest(kind=kind):
-                        request = {**submit, "submission_key": str(uuid4()), "control": control}
+                        strength = 0.0 if kind == "pose" else 1.0
+                        request = {**submit, "submission_key": str(uuid4()), "control": {**control, "strength": strength}}
                         backend.lose_prompt_response = kind == "contour"
                         started = await self.call(client, request)
                         self.assertEqual(started["status"], "ambiguous" if kind == "contour" else "submitted")
@@ -162,8 +176,9 @@ class StructureMCPTests(unittest.IsolatedAsyncioTestCase):
                         name, _, raw = backend.uploads[-1]
                         self.assertEqual(raw, (root / control["path"]).read_bytes())
                         self.assertEqual(graph["map"]["inputs"]["image"], name)
+                        self.assertEqual(graph["control"]["inputs"]["strength"], strength)
                         self.assertEqual(started["graph_sha256"], graph_hash(graph))
-                        self.assertEqual(started["settings"]["control"], {**control, "strength": 1.0})
+                        self.assertEqual(started["settings"]["control"], {**control, "strength": strength})
                         output = (root / maps["pose"]["path"]).read_bytes()
                         history, _ = finish(backend, output)
                         poll = {"action": "status", "submission_key": request["submission_key"]}
@@ -186,3 +201,69 @@ class StructureMCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(done, await self.call(client, request))
                 self.assertEqual(len(backend.prompts), 3)
                 self.assertEqual(len(backend.uploads), 3)
+
+    async def test_baseline_submit_replay_and_batch_without_control_dependencies(self):
+        with TemporaryDirectory() as directory, synthetic_backend() as (backend, binding):
+            register_synthetic_schemas(backend)
+            for name in ("LoadImage", "ModelPatchLoader", "ZImageFunControlnet"):
+                del backend.nodes[name]
+            args = ("--edit-root", directory, *binding, "--enable-structure-control", "--enable-generation-batches")
+            recipe = {"workflow_id": "structure_control", "prompt": "Synthetic cube", "width": 320, "height": 256}
+            submit = {"action": "submit", "submission_key": str(uuid4()), **recipe}
+            async with self.session(*args) as client:
+                context = (await client.call_tool("get_context", {"detail": "full"})).structured_content
+                modes = context["workflows"]["structure_control"]["input_modes"]
+                self.assertEqual(modes["controlled"]["required_inputs"], ["control"])
+                self.assertEqual(modes["baseline"]["required_inputs"], ["width", "height"])
+                for overrides in (
+                    {"height": None}, {"width": 240}, {"height": 1040}, {"width": 321},
+                    {"width": "320"}, {"height": 256.0}, {"width": True},
+                    {"control": {"kind": "pose", "path": "pose.png", "sha256": "0" * 64}},
+                ):
+                    with self.subTest(overrides=overrides):
+                        result = await client.call_tool("comfy_generate", {**submit, **overrides})
+                        self.assertTrue(result.is_error, result.structured_content)
+                self.assertEqual(backend.requests, [])
+                started = await self.call(client, submit)
+                self.assertEqual(started["status"], "submitted")
+                self.assertEqual(started["inputs"], [])
+                self.assertEqual(started["working_size"], [320, 256])
+                self.assertEqual(started["template_sha256"], TEMPLATE_PIN)
+                poll = {"action": "status", "submission_key": submit["submission_key"]}
+                finish(backend, png_bytes(Image.new("RGB", (256, 320))))
+                self.assertEqual((await self.call(client, poll))["status"], "output_error")
+                png = png_bytes(Image.new("RGB", (320, 256)))
+                finish(backend, png)
+                done = await self.call(client, poll)
+                self.assertEqual(done["status"], "completed")
+                self.assertEqual(done, await self.call(client, submit))
+                replay = await client.call_tool("artifact_verify_replay", {
+                    "task_id": "structure-baseline", "check_kind": "live_receipt",
+                    "receipt_ref": done["record_ref"], "expected_prompt_id": done["prompt_id"],
+                })
+                self.assertFalse(replay.is_error, replay.content)
+                metrics = replay.structured_content["metrics"]
+                self.assertEqual(metrics["local_check"], "verified")
+                self.assertEqual(metrics["receipt_files"]["inputs"], [])
+
+                batch_key = str(uuid4())
+
+                async def batch(action, **options):
+                    result = await client.call_tool("generation_batch", {
+                        "request": {"action": action, "batch_key": batch_key, **options},
+                    })
+                    self.assertFalse(result.is_error, result.content)
+                    return result.structured_content
+
+                plan = await batch("plan", members=[recipe])
+                self.assertEqual(plan["members"][0]["inputs"], [])
+                self.assertEqual(plan["members"][0]["recipe"]["template_sha256"], TEMPLATE_PIN)
+                launched = await batch("submit", plan_sha256=plan["plan_sha256"])
+                self.assertEqual(launched["members"][0]["status"], "submitted")
+                self.assertEqual(backend.prompts[1]["prompt"], backend.prompts[0]["prompt"])
+                finish(backend, png)
+                async with asyncio.timeout(8):
+                    while (await batch("inspect"))["members"][0]["status"] != "completed":
+                        await asyncio.sleep(0.1)
+                self.assertEqual(len(backend.prompts), 2)
+                self.assertEqual(backend.uploads, [])

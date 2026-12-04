@@ -90,11 +90,18 @@ class PathConvention(TypedDict):
     consumers: list[str]
 
 
+class WorkflowInputMode(TypedDict):
+    required_inputs: list[str]
+    omit: list[str]
+    description: str
+
+
 class Workflow(TypedDict):
     enabled: bool
     runtime_state: Literal["unchecked", "not_applicable"]
     required_inputs: list[str]
     optional_inputs: list[str]
+    input_modes: NotRequired[dict[str, WorkflowInputMode]]
     defaults: dict[str, int | float | str]
     limits: dict[str, int]
     recipe_version: NotRequired[str]
