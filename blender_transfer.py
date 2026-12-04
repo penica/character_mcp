@@ -16,7 +16,7 @@ from exchange_transport import MAX_MANIFEST_BYTES, MAX_PACKET_BYTES, SCHEMA, can
 from png_snapshot import decode_png
 from project_config import _bind_directory, _control_path, _load_fields, validate_asset_id
 from protected_edit import ActionableToolError
-from publication_identity import APPROVED_REGISTRY_STATES, registry_member, registry_rows
+from publication_identity import APPROVED_REGISTRY_STATES, registry_member, registry_rows, require_asset_id
 from skill_catalog import read_packaged_file
 from structural_exchange import SCHEMA_URI, exchange_schema_bytes, structural_exchange
 
@@ -146,10 +146,23 @@ def _verify_payloads(manifest, files):
         structural_exchange(None, pin, read_manifest=read_packet_member, read_member=read_packet_member)
 
 
+def _validate_transfer_asset_id(identity, asset_id, path, *, source_digest=None):
+    try:
+        validate_asset_id(asset_id)
+    except ValueError:
+        if identity is None or not asset_id.startswith(identity.prefix):
+            raise
+        # At startup only the ID is available. Export binds it to the pinned source.
+        digest = asset_id[len(identity.prefix):] if source_digest is None else source_digest
+        require_asset_id(identity, asset_id, digest, path)
+
+
 def _registry_authority(job, project_fd, policy, source, registries):
     registry = policy.approved_assets.get(source.asset_id)
     if source.root != "project" or registry is None:
         raise ValueError("Use an explicitly granted registry asset ID with a project source.")
+    _validate_transfer_asset_id(job.publication_asset_id_policy, source.asset_id, source.path,
+                                source_digest=source.sha256)
     if registry not in registries:
         registries[registry] = _read_registry(project_fd, registry)
     rows, registry_pin = registries[registry]
@@ -199,7 +212,7 @@ def _load_policy(job, config_path):
         raise ValueError("Configure disjoint mailboxes and receipt storage.")
 
     for asset_id, registry in policy.approved_assets.items():
-        validate_asset_id(asset_id)
+        _validate_transfer_asset_id(job.publication_asset_id_policy, asset_id, registry)
         if registry not in job.registry_paths or not registry.endswith(".json"):
             raise ValueError("Use an exact JSON registry_paths entry for each approved asset grant.")
     for grants in (policy.development_job_inputs, policy.development_project_inputs):

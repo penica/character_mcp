@@ -4,6 +4,10 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ## Unreleased
 
+### Fixed
+
+- Accept configured content-addressed asset IDs in Blender transfer grants and verify them against the exported source hash. [Issue #135](https://github.com/penica/character_mcp/issues/135)
+
 ### Changed
 
 - Install the Blender exchange peer from the independent Blender MCP repository. Character retains its exchange tools and v1 packet protocol. [Migration and acceptance](docs/handoffs/blender-character-exchange.md)
