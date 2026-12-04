@@ -6,6 +6,10 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Add opt-in Blender exchange for a bound Character project job, including receipt-authorized structural staging and pinned reverse exports that preserve registry approval scope. [Issue #135](https://github.com/penica/character_mcp/issues/135)
+
+- Add a standard-library mailbox transport for pinned, bounded artifact packets with atomic publication and verified retries. [Issue #135](https://github.com/penica/character_mcp/issues/135)
+
 - Add opt-in pinned native image comparisons and deterministic regional and eight-view review cards with mirror and duplicate evidence. [Issue #129 E/F](https://github.com/penica/character_mcp/issues/129)
 
 - Add opt-in validation and sealed staging for renderer-neutral structural exchanges, with byte-exact sources and explicit conditioning PNG recipes. [Issue #129](https://github.com/penica/character_mcp/issues/129)

@@ -263,6 +263,10 @@ def register_discovery(
             **({"regional_generation": job_base} if "regional_generation" in tools else {}),
             "normalize_image_color": job_base,
             **({"stage_structural_exchange": job_base} if "stage_structural_exchange" in tools else {}),
+            **{name: job_base for name in ("import_blender_transfer", "stage_transferred_structure", "link_blender_transfers")
+               if name in tools},
+            **({"export_character_transfer.job": job_base, "export_character_transfer.project": project_base}
+               if "export_character_transfer" in tools else {}),
             "prepare_candidates.with_project_id": project_base,
             "prepare_approval_set": lifecycle_base,
             "publish_approved_set": lifecycle_base,
@@ -278,7 +282,8 @@ def register_discovery(
                     "export_job_results", "prepare_approval_set", "prepare_candidates", "prepare_donor",
                     "normalize_image_color", "protected_edit", "publish_approved_set", "review_images", "select_native_feature",
                     *(name for name in ("compare_native_views", "build_review_card") if name in tools),
-                    *(["stage_structural_exchange"] if "stage_structural_exchange" in tools else []),
+                    *(name for name in ("stage_structural_exchange", "stage_transferred_structure",
+                                        "export_character_transfer") if name in tools),
                     *(name for name in ("generate_variations", "generation_batch") if name in tools),
                     *(["regional_generation"] if "regional_generation" in tools else []),
                 ],
@@ -289,7 +294,7 @@ def register_discovery(
                 "consumers": [
                     "stage_project_inputs", "export_job_results", "prepare_candidates",
                     "prepare_approval_set", "publish_approved_set",
-                    *(name for name in PROJECT_OWNER_TOOLS if name in tools),
+                    *(name for name in (*PROJECT_OWNER_TOOLS, "export_character_transfer") if name in tools),
                 ],
             },
             "release_relative": {

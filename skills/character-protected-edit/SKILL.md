@@ -94,3 +94,11 @@ pixel evidence. For an isolated synthetic r02 run, load the advertised
 `r02_validation` guide from that run's context.
 
 For HTTP 401, check the endpoint and refresh the bearer credential or complete the client's OAuth sign-in. For HTTP 403, ask the operator to confirm your access and scope. For HTTP 429, respect `Retry-After` when provided and back off before another request.
+
+## Blender references
+
+When the bound context advertises Blender transfer, use the exchange guide to
+import pinned job references and stage structural derivatives. Transferred
+masks are proposals and remain subject to the protected-edit preview and
+approval workflow. Request the `import_blender_transfer` guide from
+`get_tool_guide` using the exact callable selector returned by context.

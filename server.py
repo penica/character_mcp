@@ -52,7 +52,7 @@ def create_server(
     server_version=DEFAULT_SERVER_VERSION, environment: Environment = "production",
     validation_url=None, bootstrap_url=None, lifecycle_project_root=False,
     enable_upscale_detail=False, upscale_model_path=None,
-    enable_structural_exchange=False,
+    enable_structural_exchange=False, blender_transfer_config=None,
     serve_skills=False, r02_validation=False, r03_validation=False, lifecycle_validation=False,
     generation_readiness: tuple[str, str] | None = None,
 ):
@@ -74,6 +74,8 @@ def create_server(
         raise ValueError("--enable-geometry-review requires --edit-root")
     if enable_structural_exchange and (edit_root is None or project_config is not None):
         raise ValueError("--enable-structural-exchange requires a standalone --edit-root")
+    if blender_transfer_config is not None and project_config is None:
+        raise ValueError("--blender-transfer-config requires --project-config and --edit-root")
     if project_config is not None and edit_root is None:
         raise ValueError("--project-config requires --edit-root")
     if generation_readiness is not None:
@@ -145,6 +147,13 @@ def create_server(
         register_record_edit(mcp, config)
         register_project_governance(mcp, config)
         register_resume_workflow(mcp, config)
+        if blender_transfer_config is not None:
+            from blender_transfer import register_blender_transfer
+
+            try:
+                register_blender_transfer(mcp, config, blender_transfer_config, server_version)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"--blender-transfer-config: {exc}") from exc
     elif edit_root is not None:
         try:
             root = Path(edit_root).resolve(strict=True)
@@ -267,6 +276,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("--enable-structural-exchange", action="store_true",
                         help="Enable structural exchange validation and staging on a standalone --edit-root")
+    parser.add_argument("--blender-transfer-config", type=Path,
+                        help="Enable scoped Blender exchange using a separate operator authority file")
     parser.add_argument("--enable-generation-batches", action="store_true",
                         help="Enable durable orchestration for enabled versioned generation recipes")
     parser.add_argument(
@@ -283,6 +294,7 @@ if __name__ == "__main__":
             comfy_url=args.comfy_url, enable_qwen_reference=args.enable_qwen_reference,
             enable_native_inpaint=args.enable_native_inpaint,
             enable_structural_exchange=args.enable_structural_exchange,
+            blender_transfer_config=args.blender_transfer_config,
             enable_text_to_image=args.enable_text_to_image,
             enable_image_to_image=args.enable_image_to_image,
             enable_multi_reference_generate=args.enable_multi_reference_generate,
