@@ -21,7 +21,9 @@ Expected idle warm single generation is seconds to tens of seconds, depending on
 The completed ordered 640 × 960 contour batch is `8c09bab4-63d8-5661-b661-e52f8a7a6bd2`. Its sealed export index hash is `dd71a3569a347dc96074e62a60b2249e9550b3b68f11cda3ba0fe7dc9c7ee532`. Read the review card using:
 
 ```json
-{"root":"job","path":"artifact-packets/geometry-review-card/76a4634718588fa53206c09fcac25c17d85aeae4ceef35aff508f7db06eea4ae/card.png","expected_sha256":"e1ce7397e85eb46da6841b314cc755ef081241d691b03267366773a37ba08c33","preview":false}
+{"root":"job","path":"artifact-packets/geometry-review-card/76a4634718588fa53206c09fcac25c17d85aeae4ceef35aff508f7db06eea4ae/card.png","expected_sha256":"e1ce7397e85eb46da6841b314cc755ef081241d691b03267366773a37ba08c33","mode":"hash","preview":false}
 ```
 
 Ask the operator to restart only the disposable Character instance when ready to test restart recovery. Leave both services and current evidence in place until the independent technical decision. [Qualification report](comfyui-phase1b-qualification.md)
+
+For a decoded review below the inspection limit, use `inspect_file` with `{"root":"job","path":"artifact-packets/geometry-review-card/9f44d4fa5cbb0b80b2f0cc19e38d5841254fa2b0fe82d153695a211bbfc7b45b/card.png","expected_sha256":"060346fae4261c01adfa6f92ed5992591f9fa87380a91b098eaac51bf4765cd7","mode":"decoded","preview":true}`. The compact evidence card has the same eight source/output pairs.
