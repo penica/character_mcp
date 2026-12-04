@@ -454,14 +454,18 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 - `[o]` P1 · Review the existing Character MCP against the `mcp-builder` guidance before the client-contract changes.
   - Audit tool annotations and schemas, discovery and response size, actionable errors, and existing approval and retry flows. Record confirmed gaps and what already works.
   - Reuse the live P1–P3 checks as baseline evidence. Validate tester-rendered schemas through [#108](https://github.com/penica/character_mcp/issues/108) and a fresh disposable protected-edit and publication recovery run through [#109](https://github.com/penica/character_mcp/issues/109). Keep the findings linked to the guide acknowledgment pilot in [#107](https://github.com/penica/character_mcp/issues/107).
-- `[o]` P1 · Require a guide acknowledgment for scoped lifecycle writes. [Issue #107](https://github.com/penica/character_mcp/issues/107)
+- `[x]` P1 · Require a guide acknowledgment for scoped lifecycle writes. [Issue #107](https://github.com/penica/character_mcp/issues/107)
   - Pilot on publication and governance. Verify the guide round trip, exact-write binding, approval separation, retry, and default-disabled compatibility.
-- `[o]` P1 · Verify concurrent approved writes and receipt recovery. [Issue #109](https://github.com/penica/character_mcp/issues/109)
+  - Finishing notes: The opt-in scoped gate passed disposable MCP approval-separation, retry and default-disabled tests. [Merged PR #118](https://github.com/penica/character_mcp/pull/118).
+- `[x]` P1 · Verify concurrent approved writes and receipt recovery. [Issue #109](https://github.com/penica/character_mcp/issues/109)
   - Baseline independently, then rerun the same race and recovery checks on the strict-mode candidate.
-- `[o]` P2 · Add compact schema-derived tool summaries. [Issue #110](https://github.com/penica/character_mcp/issues/110)
+  - Finishing notes: Independent HTTP sessions exercised concurrent publication and governance, conflicting writes, lost responses and restart recovery with scoped acknowledgment enabled. [Merged PR #118](https://github.com/penica/character_mcp/pull/118).
+- `[x]` P2 · Add compact schema-derived tool summaries. [Issue #110](https://github.com/penica/character_mcp/issues/110)
   - Measure fresh-client discovery and response size without changing the existing default catalogue.
-- `[o]` P2 · Baseline MCP schema size and verify rendered client contracts. [Issue #108](https://github.com/penica/character_mcp/issues/108)
+  - Finishing notes: Verified the opt-in schema-derived summary and preserved compact and full context. [Measurements](docs/handoffs/tool-summary-measurement.md) [Merged PR #118](https://github.com/penica/character_mcp/pull/118).
+- `[x]` P2 · Baseline MCP schema size and verify rendered client contracts. [Issue #108](https://github.com/penica/character_mcp/issues/108)
   - Pin existing contracts first, then verify the additive acknowledgment field and integrated discovery.
+  - Finishing notes: Pinned both SDK profiles and ran fresh Codex probes against the integrated schemas. External ChatGPT rendering remains separate. [Schema baseline](docs/handoffs/108-schema-baseline.md) [Merged PR #118](https://github.com/penica/character_mcp/pull/118).
 
 ## Task Log
 
