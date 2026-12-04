@@ -4,6 +4,10 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ## Unreleased
 
+### Changed
+
+- Install the Blender exchange peer from the independent Blender MCP repository. Character retains its exchange tools and v1 packet protocol. [Migration and acceptance](docs/handoffs/blender-character-exchange.md)
+
 ### Added
 
 - Add opt-in Blender exchange for a bound Character project job, including receipt-authorized structural staging and pinned reverse exports that preserve registry approval scope. [Issue #135](https://github.com/penica/character_mcp/issues/135)

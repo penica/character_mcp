@@ -60,7 +60,7 @@ Add `--enable-geometry-review` with `--edit-root` to enable [native view compari
 
 Enable `--enable-structural-exchange` on a standalone `--edit-root` to validate and stage pinned beauty, structural maps, and scene metadata. [Structural exchange guide and synthetic example](docs/mcp-guides/stage_structural_exchange.md)
 
-Use `--blender-transfer-config` with an exact project and job binding to import pinned Blender renders, stage transferred structural maps and export authorized inputs back to Blender. [Scoped Blender exchange setup and examples](docs/mcp-guides/import_blender_transfer.md)
+Use `--blender-transfer-config` with an exact project and job binding to import pinned Blender renders, stage transferred structural maps and export authorized inputs back to Blender. Install the peer service independently from [Blender MCP](https://github.com/penica/blender-mcp). See the [Character opt-in setup](docs/mcp-guides/import_blender_transfer.md) and [two-endpoint acceptance procedure](docs/handoffs/blender-character-exchange.md#independent-coordinator-procedure).
 
 Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default `solid_color` workflow is a connectivity probe that generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow. Add `--enable-native-inpaint` with the same bindings to enable `masked_inpaint` and `reference_inpaint`. [Native inpaint and receipts](docs/mcp-guides/comfy_generate.md#native-qwen-inpainting)
 

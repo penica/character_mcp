@@ -10,10 +10,14 @@ its import authority record, and all later candidate or publication decisions.
 
 ## Deployment boundary
 
-Install the Blender overlay and the exact compatible shared transport release
-together. Install the Character release with an explicit exchange policy
-configured outside the project, working job and outboxes. The transfer feature
-is opt-in. Production deployment requires separate owner authorization.
+Install [Blender MCP](https://github.com/penica/blender-mcp) and Character MCP
+as independent releases. Blender owns its runtime, packaging, exchange adapter,
+and producer fixture setup. Character owns its project-bound exchange tools
+and the canonical [v1 transfer protocol](../artifact-transfer-v1.md) and
+[envelope schema](../schemas/artifact_transfer.v1.schema.json). Install each
+service with its own code and dependencies. Configure the explicit Character
+exchange policy outside the project, working job and outboxes. The feature is
+opt-in. Production deployment requires separate owner authorization.
 
 Place the outboxes on a local filesystem supporting Linux no-replace atomic
 rename and group permissions. Use root-owned parent directories, service-owned
@@ -81,15 +85,34 @@ the same transfers. The render broker and GPU scheduler require no changes.
 
 ## Independent coordinator procedure
 
-The operator starts two disposable MCP endpoints and pre-seeds the Blender
-workspace with completed fixture renders and a producer catalog for each view.
-The coordinator only needs those endpoint connections. Keep project ID, job
-ID and workspace exactly as discovered. All write examples operate within the
-disposable job. Replace placeholder pins with exact values from the preceding
-call.
+1. Follow the [Blender MCP install and fixture instructions](https://github.com/penica/blender-mcp)
+   to start a disposable Blender endpoint and generate and catalogue the eight
+   fixture views in its own workspace. Use workspace ID `exchange-blender`
+   and bind the destination to project `exchange-test`, job `media`.
+2. Start a separate Character endpoint using the [opt-in configuration](../mcp-guides/import_blender_transfer.md#disposable-operator-example)
+   with those same IDs and both mailbox paths. Enable geometry review. For
+   reverse acceptance, put a synthetic RGB PNG named `synthetic-approved.png`
+   in the disposable project root. Add the following row to a `registry.json`
+   array, configure `"registry_paths":["registry.json"]` in the project
+   binding, and add `"approved_assets":{"SYNTHETIC-REFERENCE":"registry.json"}`
+   to the exchange policy. Use the exact PNG SHA-256.
+
+```json
+{"asset_id":"SYNTHETIC-REFERENCE","relative_path":"synthetic-approved.png","sha256":"<exact PNG SHA-256>","approval_status":"APPROVED_REGIONAL_ONLY","approved_scope":"synthetic prop outline only","approval_evidence":"test fixture","superseded_by":null}
+```
+
+Connect an MCP client to both disposable endpoints using their advertised
+transport. Keep the discovered project, job, and workspace IDs. Replace
+placeholder pins with exact values from the preceding call. The steps below
+require only MCP access after the operator starts the services and seeds the
+fixtures. Save the two reported builds, endpoint URLs, tool inventories and
+returned pins with the acceptance record.
 
 1. Call Blender `blender_artifact_exchange` with `{"action":"discover"}`.
-   Follow the guide resource returned by discovery. Call Character
+   Follow the guide resource returned by discovery. List tools on both peers.
+   Expect 39 on the full Character profile and 28 on the full Blender
+   profile with exchange enabled. A minimal Character binding should list
+   all four exchange tools. Call Character
    `get_context` with `{"detail":"full"}` and check its configured
    Blender transfer capability and advertised guides.
 2. On Blender call `blender_artifact_exchange` with
@@ -104,7 +127,8 @@ call.
 {"action":"plan","transfer_id":"13500000-0000-4000-8000-000000000001","source":"catalog","workspace_source_id":"view-000","source_manifest_sha256":"<catalog_sha256>"}
 ```
 
-4. Review the manifest and commit using the same options.
+4. Review the manifest and commit using the same options. Check that the
+   committed manifest retains the planned artifact order and SHA-256 pins.
 
 ```json
 {"action":"commit","transfer_id":"13500000-0000-4000-8000-000000000001","source":"catalog","workspace_source_id":"view-000","source_manifest_sha256":"<catalog_sha256>","manifest_sha256":"<planned manifest_sha256>"}
@@ -113,14 +137,17 @@ call.
 5. On Character call `import_blender_transfer`. The first call is read-only.
    Repeat with `"execution":"commit"` and
    `"expected_plan_sha256":"<plan_sha256>"` to import. Inspect the returned
-   exact job-root references.
+   exact job-root references. Match each imported SHA-256 to its Blender
+   manifest entry.
 
 ```json
 {"project_id":"exchange-test","job_id":"media","transfer_id":"13500000-0000-4000-8000-000000000001","manifest_sha256":"<committed Blender manifest_sha256>","execution":"plan"}
 ```
 
-6. Call Character `stage_transferred_structure`. Repeat with
-   `"operation":"stage"` and `"expected_plan_sha256":"<plan_sha256>"`.
+6. For structural views, call Character `stage_transferred_structure`. Repeat
+   with `"operation":"stage"` and `"expected_plan_sha256":"<plan_sha256>"`.
+   Check for a verified receipt, the expected camera metadata, and the
+   conditioning ref for float depth.
 
 ```json
 {"project_id":"exchange-test","job_id":"media","transfer_id":"13500000-0000-4000-8000-000000000001","manifest_sha256":"<committed Blender manifest_sha256>","structural_manifest":"manifest.json","operation":"validate"}
@@ -151,11 +178,22 @@ call.
 {"views":[{"label":"0 deg","reference":{"path":"<beauty job path>","sha256":"<beauty pin>"},"candidate":{"path":"<clay job path>","sha256":"<clay pin>"}}],"presentation":{"layout":"regional","sheet_size":[1024,1024]}}
 ```
 
+   Call `compare_native_views` for one view using the staged beauty
+   `source_ref` as `reference` and the imported beauty ref as `candidate`.
+   Use the staged alpha `conditioning_ref` for both masks and confirm the
+   comparison accepts both job-relative refs. If the Blender fixture
+   includes a separate native RGB source, use the same plan, commit, import,
+   and inspection sequence to verify its exact pin and native dimensions.
+
 9. For recovery, use Blender `blender_artifact_exchange` with
    `{"action":"status","transfer_id":"<UUID>","manifest_sha256":"<pin>"}`
    and Character `import_blender_transfer` with the original project, job,
    transfer and manifest pins plus `"execution":"status"`. Retry the exact
    commit arguments if a response was lost before the receipt became visible.
+   Verify that an incorrect job ID and stale import plan pin fail, and that
+   grouping with a missing required view fails. Restart disposable Character
+   with the same roots and config, reconnect, and confirm the same committed
+   import receipt and pins through status.
 10. To reverse-transfer the fixture, call Character `inspect_file` with
     `{"root":"project","path":"synthetic-approved.png","preview":false}`
     and use the exact resulting pin and granted registry identity in
@@ -169,7 +207,8 @@ call.
     Call Blender `blender_artifact_exchange` with
     `{"action":"import","transfer_id":"13500000-0000-4000-8000-000000000030","manifest_sha256":"<committed Character pin>"}`.
     Verify the returned workspace-relative ref and the preserved registry scope
-    in the manifest. Scene placement is a separate Blender action.
+    in the manifest. Repeat the import with the same UUID and pin and confirm
+    the same result. Scene placement is a separate Blender action.
 
 ### Consumer compatibility
 
@@ -195,19 +234,12 @@ call.
 
 ## Release-candidate evidence
 
-Generate the disposable producer artifacts with the installed Blender binary
-and no production scene, then run the loopback integration harness from the
-same source revision.
+The [historical release-candidate evidence](blender-character-exchange-evidence.json)
+comes from the mixed harness recorded at Character RC `5154a23`. Its Blender
+overlay, producer script and mixed harness remain available in that Git
+revision. Use the two-endpoint procedure above for the independent releases.
 
-```bash
-fixture=$(mktemp -d)
-output="$fixture/acceptance"
-/opt/blender-lab-mcp/blender/blender --background --factory-startup --threads 2 \
-  --python-exit-code 1 --python scripts/make-blender-exchange-fixture.py -- "$fixture/views"
-PYTHONPATH=. python scripts/run-blender-exchange-acceptance.py "$fixture/views" "$output"
-```
-
-The [recorded evidence](blender-character-exchange-evidence.json) includes
+The record includes
 eight ordered Blender CPU views, structural receipts, an import group,
 a native 1024 × 1536 RGB readback, and the approved regional-scope reverse
 import. The harness rejected wrong job IDs, a stale commit plan and a
@@ -219,8 +251,7 @@ completed records and a fresh Unix socket. It submitted no GPU workload.
 Deployment would expose four additional Character tools (35 to 39 on the
 recorded Daisy baseline) and one additional Blender tool (27 to 28 on the
 previously observed Blender baseline). The public Blender route requires
-its existing authentication. The overlay generator verifies its input
-runtime hash before preparing an updated runtime file.
+its existing authentication.
 
 Qualification covered project-bound consumption through native inspection and
 review cards. A native comparison consumed the staged beauty and alpha derivative

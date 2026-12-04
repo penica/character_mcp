@@ -16,6 +16,7 @@ from artifact_io import plan_sha256, publish_packet, read_pinned
 from blender_transfer import TRANSPORT_SCHEMA_URI
 from exchange_transport import canonical, digest, read_packet, seal_packet
 from examples.structural_exchange_fixture import write_fixture
+from lifecycle_validation_fixture import provision_lifecycle_fixture
 from server import create_server
 from structural_exchange import SCHEMA_URI, TOOL as STANDALONE
 
@@ -118,6 +119,37 @@ class CharacterTransferTest(unittest.IsolatedAsyncioTestCase):
         schemas = {str(resource.uri) for resource in await self.server.list_resources()}
         self.assertTrue({SCHEMA_URI, TRANSPORT_SCHEMA_URI} <= schemas)
         self.assertIn("blender_transfer", context["capabilities"])
+
+    async def test_full_project_inventory_adds_exactly_four_exchange_tools(self):
+        root = self.fixture_root / "full-project"
+        root.mkdir()
+        provision_lifecycle_fixture(root, root, "exchange")
+        binding = root / "project.json"
+        project = json.loads(binding.read_text())
+        self.policy_fields.update(project_id=project["project_id"], job_id=project["job_id"])
+        self.policy_fields.pop("approved_assets")
+        self.write_policy()
+        options = {
+            "project_config": binding,
+            "comfy_url": "http://127.0.0.1:8188",
+            "enable_qwen_reference": True,
+            "enable_text_to_image": True,
+            "enable_native_inpaint": True,
+            "enable_image_to_image": True,
+            "enable_multi_reference_generate": True,
+            "enable_upscale_detail": True,
+            "enable_structure_control": True,
+            "enable_geometry_review": True,
+            "enable_generation_batches": True,
+        }
+        baseline = await create_server(root / "job", **options).list_tools()
+        exchange = await create_server(root / "job", blender_transfer_config=self.policy, **options).list_tools()
+        self.assertEqual(len(baseline), 35)
+        self.assertEqual(len(exchange), 39)
+        self.assertEqual({tool.name for tool in exchange}, {tool.name for tool in baseline} | {
+            "import_blender_transfer", "stage_transferred_structure",
+            "link_blender_transfers", "export_character_transfer",
+        })
 
     async def test_single_and_eight_view_import_to_normal_job_tools(self):
         for views in (1, 8):

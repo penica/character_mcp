@@ -47,3 +47,19 @@ setup error.
 To run the same fixture locally, activate the development environment and run
 `bash scripts/run-disposable-lifecycle-acceptance.sh` from the repository root.
 Extend that entry point with the fresh-client fixture once it is accepted.
+
+## Character exchange regression
+
+Character's normal CI exercises exchange with synthetic packets and its local
+transport. Run the same suite from the Character checkout with no Blender
+installation, broker or sibling checkout.
+
+```bash
+.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
+.venv/bin/ruff check .
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+For focused checks, run the same unittest command with `-p 'test_blender_transfer.py'`,
+`-p 'test_exchange_transport.py'`, or `-p 'test_structural_exchange.py'`.
+For peer interoperability, use the [two-endpoint MCP acceptance procedure](docs/handoffs/blender-character-exchange.md#independent-coordinator-procedure).

@@ -37,9 +37,19 @@ relationships in the packet metadata.
 
 Create an isolated workspace with an existing project root, job root and
 operator-controlled directory for the two configuration files. For the project
-configuration, use the regular project binding with
-`project_id: "sample-project"`, `job_id: "rear-check"` and the desired
-`registry_paths`. Leave `registry_paths` empty for forward-only evaluation.
+configuration, save the following as `project.json` for forward-only evaluation.
+
+```json
+{
+  "project_id": "sample-project",
+  "job_id": "rear-check",
+  "project_root": "/tmp/exchange-disposable/project",
+  "candidate_dirs": [],
+  "qc_dirs": [],
+  "revision_roots": [],
+  "registry_paths": []
+}
+```
 
 Example `exchange.json` for pre-created sibling directories under a disposable
 test root. Substitute your actual absolute paths.
@@ -56,11 +66,16 @@ test root. Substitute your actual absolute paths.
 ```
 
 ```bash
-.venv/bin/python server.py --port 8876 \
+.venv/bin/python server.py --port 8876 --enable-geometry-review \
   --edit-root /tmp/exchange-disposable/job \
   --project-config /tmp/exchange-disposable/config/project.json \
   --blender-transfer-config /tmp/exchange-disposable/config/exchange.json
 ```
+
+Point the MCP client to `http://127.0.0.1:8876/mcp`. On the independently
+installed [Blender peer](https://github.com/penica/blender-mcp), configure the
+same mailbox paths, workspace ID, and destination project and job IDs.
+Character uses the two local mailboxes and its private receipt storage.
 
 Use separate OS identities for the peers. Each peer can write its own outbox
 and read the other's complete packets, including payload files, through
@@ -70,4 +85,22 @@ disjoint. Keep configuration and receipt storage inaccessible to tools that
 write job and project files. Call `get_context` to confirm availability and
 the project/job IDs. Restart without `--blender-transfer-config` to remove
 the binding tools. Retain the job packets, private receipts, and mailboxes
-through any retries or rollback evaluation.
+through any retries or rollback evaluation. The exchange opt-in adds
+`import_blender_transfer`, `stage_transferred_structure`,
+`link_blender_transfers`, and `export_character_transfer`. The full reference
+project profile has 39 tools with exchange enabled (35 disabled). The minimal
+binding above has fewer tools because its lifecycle and generation features
+are disabled. Verify the four added tools with `tools/list` and read the
+canonical envelope with `resources/read` at
+`character://schemas/artifact_transfer/v1`.
+
+The standalone [inventory regression](../../tests/test_blender_transfer.py)
+constructs the full profile using the disposable lifecycle project fixture, a
+loopback ComfyUI URL, and the geometry and generation switches. It asserts the
+35-to-39 change without sending generation requests or connecting to Blender.
+
+For a reverse registry export, list the disposable registry file in the
+project binding's `registry_paths` and map the exact Asset ID to that path in
+the exchange policy's `approved_assets`. Use the source pin and scope stored
+in the registry. The [paired acceptance procedure](../handoffs/blender-character-exchange.md#independent-coordinator-procedure)
+uses a synthetic regional approval.
