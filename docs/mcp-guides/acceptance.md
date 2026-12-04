@@ -1,6 +1,10 @@
 # Fresh-client Character MCP acceptance
 
-Use a fresh Streamable HTTP client session and the operator's production MCP URL. Keep the validation run URL and receipts in your private run log. All writes below are on the disposable run. Production gets two read-only discovery calls and, after disposable acceptance, a staging plan.
+Use a fresh Streamable HTTP client session and the operator's production MCP URL. Keep the validation run URL and receipts in your private run log. All writes below are on the disposable run. Use production for read-only discovery and, after disposable acceptance, a staging plan.
+
+Record hosted acceptance against the exact served endpoint and reported build. Record
+[disposable recipe qualification and live backend readiness](comfy_generate.md#qualification-acceptance-and-readiness)
+as separate outcomes. Keep recipe execution receipts tied to their disposable run.
 
 ## 1. Discover and open a disposable run
 

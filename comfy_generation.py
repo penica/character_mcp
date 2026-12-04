@@ -821,7 +821,10 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
             raise ActionableToolError("Choose submit or status.")
         elif workflow_id == "solid_color":
             if qwen_options:
-                raise ActionableToolError("Use only width, height and color options for solid_color.")
+                raise ActionableToolError(
+                    "Use only width, height and color options for solid_color. "
+                    "Choose an explicit workflow_id for recipe inputs."
+                )
             width = 64 if width is None else width
             height = 64 if height is None else height
             color = "#000000" if color is None else color
@@ -952,7 +955,11 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
     ) -> Annotated[CallToolResult, GenerationResult]:
         """Submit an enabled bundled ComfyUI workflow or poll by submission key.
 
-        Use solid_color for a connectivity probe. Use text_to_image to start from a
+        For submit, omitting workflow_id selects only solid_color, a connectivity probe.
+        Choose an explicit workflow_id for every image recipe.
+        For status, omit workflow_id and pass the original submission_key to recover
+        the stored job and its workflow.
+        Use text_to_image to start from a
         prompt without a source image, or image_to_image to transform one pinned RGB
         PNG with optional denoise. Both accept optional width, height, steps and seed.
         Use qwen_reference for an edit guided by a target canvas and two ordered

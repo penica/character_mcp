@@ -26,6 +26,19 @@ Send `first_call` on the same connection. It opens the lifecycle runbook on a li
 
 In both response modes, send `guide_calls[selector]` on this connection. The `character-protected-edit` entry opens the workflow. The `character-protected-edit/references/protected-edit.md` entry opens its protected-edit reference. Disposable endpoints also advertise guides for their configured validation mode.
 
+For example, send `guide_calls.acceptance` for the fresh-client runbook or
+`guide_calls.export_job_results` on a project binding to open the export and
+approval handoff guide. Each entry supplies both the tool name and its arguments.
+
+```json
+{"name":"get_tool_guide","arguments":{"tool_name":"export_job_results"}}
+```
+
+In full context, `workflows[workflow_id].runtime_state` reports current
+backend readiness and stays `unchecked` until a runtime check supplies
+independent evidence. Historical synthetic XPU qualification and live
+acceptance of the public endpoint are listed separately where recorded.
+
 ## Pinned generation readiness
 
 When an operator pins a disposable generation report, compact and full discovery include

@@ -86,6 +86,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Fixed
 
+- Route verified project export pins directly into project-scoped approval review and document the standalone route. Clarify generation submit and status defaults, and distinguish disposable qualification, hosted acceptance and live backend readiness. [Issue #137](https://github.com/penica/character_mcp/issues/137)
+
 - Include all registered `comfy_generate` workflow IDs in the compact tool summary.
 - Resume sealed strand previews with apply arguments that match the advertised protected edit schema.
 - Report read-only color diagnostics for PNGs with a valid RGB ICC profile and gAMA or cHRM fallback. Comparisons include the differing declarations and omit write arguments.

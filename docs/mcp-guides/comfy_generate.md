@@ -1,6 +1,6 @@
 # comfy_generate
 
-Use this tool only on an endpoint where generation is configured. `solid_color` is the default bundled connectivity probe. `qwen_reference` requires explicit operator enablement and the matching ComfyUI nodes and models. Check the discovered `workflow_id` choices. The bundled workflows construct their own graphs. Callers cannot supply graphs, job IDs, output paths or node overrides.
+Use this tool only on an endpoint where generation is configured. On submit, omitting `workflow_id` selects only the bundled `solid_color` connectivity probe. For any image recipe, send its explicit `workflow_id`. Submitting recipe inputs without the selector can fail validation. `qwen_reference` requires explicit operator enablement and the matching ComfyUI nodes and models. Check the discovered `workflow_id` choices. The bundled workflows construct their own graphs. Callers cannot supply graphs, job IDs, output paths or node overrides.
 
 For submit, generate a fresh UUID as `submission_key` for each new request. For `solid_color`, optional `width` and `height` range from 1 through 512 and default to 64. `color` defaults to black and must be `#RRGGBB`. Omit the Qwen fields. The UUID below is for a disposable fixture.
 
@@ -16,6 +16,15 @@ For submit, generate a fresh UUID as `submission_key` for each new request. For 
 }
 ```
 
+For status, send the original key on the same job binding. Omit
+`workflow_id` and all submit settings. The stored job determines the reported
+workflow, including when polling after reconnecting. An unknown key returns
+`status: "unknown"`.
+
+```json
+{"action":"status","submission_key":"aaecb9db-197f-468a-8fe3-5592d83cc64b"}
+```
+
 For `qwen_reference`, supply `target_path`, exactly two ordered `reference_paths` (primary then secondary), and a nonblank `prompt`. Paths are relative to the edit root and point to single-frame PNGs. The tool captures and uploads source bytes in target, primary, secondary order. Seed is an unsigned 64-bit integer, default 0. Steps is an integer from 1 through 50, default 25. Omit width, height and color. The UUID below is for a separate disposable job.
 
 <!-- example: qwen comfy_generate -->
@@ -29,6 +38,12 @@ For `qwen_reference`, supply `target_path`, exactly two ordered `reference_paths
   "prompt": "Make the object green."
 }
 ```
+
+## Qualification, acceptance and readiness
+
+- **Disposable recipe qualification** records execution using synthetic inputs on a specific build and backend. Match the recipe, receipt, graph and output pins when using that evidence. If advertised, fetch the operator-pinned report with `guide_calls.generation_readiness`.
+- **Hosted acceptance** exercises the served MCP connection from a fresh client. Record the endpoint, reported build, discovery and guide results, and any receipts from the separately allocated disposable run. Follow the [fresh-client acceptance runbook](acceptance.md).
+- **Live backend readiness** depends on the active ComfyUI service and the nodes and models required by the selected recipe. Discovery lists configuration and leaves runtime state unchecked. Where implemented, submission preflight checks current dependencies and a verified completion establishes execution for that job.
 
 ## Disposable generation validation
 
@@ -124,7 +139,7 @@ Generate a fresh UUID for each new request. Width and height must each be intege
 
 On `dependency_error`, ask the operator to resolve the named `node_missing`, `model_missing` or `incompatible_runtime` blocker, then retry with the same UUID and settings. A busy queue or a preflight connectivity error can also be retried with that UUID. Character MCP writes the graph and backend prompt UUID to `character-mcp-comfy-<uuid>/job.json` before calling ComfyUI. If the prompt response is lost, poll by submission key. The server can recover matching history by the saved prompt UUID even after an MCP restart. An identical submit also checks that history and never issues a second POST. If history stays absent, inspect the backend queue and history for the recorded prompt UUID before authorizing a fresh request. A terminal `failed_validation` requires operator inspection of the backend. An `output_error` can be polled again after the reported history or output problem is resolved.
 
-On `completed`, keep the job record and the original bytes at `outputs[0].path`. Verify the PNG with `outputs[0].sha256` and use the receipt verification call below to check its graph and raw file pin. The record includes `recipe_version`, `template_sha256`, `graph_sha256`, backend evidence, normalized settings and the graph sent to ComfyUI. Retain the job root when changing server flags so status still works. A completed result is a raw candidate. For placement on an existing approved image, use the [protected edit workflow](protected_edit.md) and its owner-reviewed preview. Artistic and production approval are separate decisions. The supplied graph passed a simulated MCP run and one serialized disposable run on ComfyUI 0.47.0 with Intel Arc Pro B70. The local run used 256 × 256, six steps and seed 870. The saved RGB PNG hash and same-key retry were verified. This is recipe evidence for that runtime. Discovery continues to report each deployment as unchecked until it runs a job.
+On `completed`, keep the job record and the original bytes at `outputs[0].path`. Verify the PNG with `outputs[0].sha256` and use the receipt verification call below to check its graph and raw file pin. The record includes `recipe_version`, `template_sha256`, `graph_sha256`, backend evidence, normalized settings and the graph sent to ComfyUI. Retain the job root when changing server flags so status still works. A completed result is a raw candidate. For placement on an existing approved image, use the [protected edit workflow](protected_edit.md) and its owner-reviewed preview. Artistic and production approval are separate decisions. The supplied graph passed a simulated MCP run and one serialized disposable run on ComfyUI 0.47.0 with Intel Arc Pro B70. The local run used 256 × 256, six steps and seed 870. The saved RGB PNG hash and same-key retry were verified. This is recipe evidence for that runtime. Discovery reports runtime state as unchecked. Use the job receipt for verified execution evidence.
 
 The recipe comes from Daisy's preserved `08_ComfyUI/Workflows/Original_Templates/3d013ab8b5ea02fd/image_flux2_text_to_image_9b.api.json` (source SHA-256 `3d013ab8b5ea02fd1eb09cad1106b6c4b836db0908f06ee5951b120bc639a56e`). The bundled template removes editor metadata and sample prompt text. Submission binds the prompt, dimensions, steps, seed and job output prefix. It encodes CFG as a JSON float to match ComfyUI's validated history.
 
