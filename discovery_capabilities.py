@@ -56,9 +56,22 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
 
     governance = {}
     if config and config.governance and "govern_project" in tools:
+        from project_governance import MAX_SCOPED_DOCUMENT_BYTES, MAX_SCOPED_MARKDOWN_CHARS
+
+        policy = config.governance
+        operations = set(policy.targets)
+        if policy.markdown_workstreams or policy.markdown_exact:
+            operations.add("create_scoped_markdown")
+        if policy.markdown_workstreams or policy.markdown_exact or policy.markdown_instructions:
+            operations.update(("replace_markdown_text", "append_markdown_text"))
+        if policy.checksum_entries:
+            operations.add("verify_checksum")
         governance["governance"] = {
-            **describe("govern_project", bound, bases=("project_root", "job_root"), file_types=(".md", ".json", ".txt")),
-            "allowlists": config.governance.model_dump(mode="json"),
+            **describe("govern_project", bound, bases=("project_root", "job_root"), file_types=(".md", ".json", ".txt"),
+                       limits={"scoped_markdown_field_characters": MAX_SCOPED_MARKDOWN_CHARS,
+                               "scoped_markdown_document_bytes": MAX_SCOPED_DOCUMENT_BYTES}),
+            "operations": sorted(operations),
+            "allowlists": policy.model_dump(mode="json"),
         }
 
     validation = {}

@@ -11,6 +11,13 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[x]` | Work is complete. Keep progress bullets and append finishing notes with the result, verification, and lessons learned. |
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
+## Scoped project documentation
+
+- `[o]` P0 · Enable persistent, scoped project documentation maintenance on the existing Daisy connection. [Issue #121](https://github.com/penica/character_mcp/issues/121)
+  - Reproduced both missing-grant blockers on production build `4017daaa`. Implement reusable working-plan grants, independent template permissions, and exact owner-authorized instruction changes. Reuse reviewed writes and checksum controls.
+  - Verify disposable mutations, exact-byte preservation, 65,536-character Markdown, stale plans, protected history, and fresh-client discovery. Verify both owner-created files and plan authorization read-only on production. Preserve the canonical endpoint and existing publication controls.
+  - Implemented and exercised scoped Markdown and inventory grants on disposable data, including the eight-member regional first-release fixture. Read-only inspection verified both owner-created file pins on production build `4017daaa`. Production plan authorization is pending an approved rollout on the canonical connection. [Scoped configuration and recoverable calls](docs/mcp-guides/govern_project.md#scoped-working-markdown)
+
 ## Independent regional master development
 
 - `[o]` P0 · Enable an independent Daisy hips, pelvis and glutes workstream. [Issue #115](https://github.com/penica/character_mcp/issues/115)

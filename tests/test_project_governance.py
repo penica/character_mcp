@@ -282,7 +282,7 @@ class GovernanceHTTPTest(unittest.IsolatedAsyncioTestCase):
                 tools = {tool.name: tool for tool in (await session.list_tools()).tools}
                 self.assertEqual(set(tools) - baseline, {"govern_project"})
                 schema = tools["govern_project"].input_schema["properties"]["operation"]
-                self.assertEqual(set(schema["discriminator"]["mapping"]), set(calls) | governance.NEW_OPERATIONS)
+                self.assertEqual(set(schema["discriminator"]["mapping"]), set(calls) | governance.NEW_OPERATIONS | governance.SCOPED_MARKDOWN_KINDS | {"verify_checksum"})
                 context = (await session.call_tool("get_context", {"detail": "full"})).structured_content
                 self.assertTrue(context["capabilities"]["governance"]["available"])
                 guide = (await session.call_tool("get_tool_guide", {"tool_name": "govern_project"})).structured_content
@@ -327,6 +327,184 @@ class GovernanceHTTPTest(unittest.IsolatedAsyncioTestCase):
             async with self.session("--edit-root", job, "--project-config", binding) as session:
                 retry = (await session.call_tool("govern_project", plan["write_arguments"])).structured_content
                 self.assertEqual(retry, result)
+
+    async def test_scoped_markdown_over_fresh_http(self):
+        def digest(data):
+            return sha256(data).hexdigest()
+
+        with TemporaryDirectory() as temporary:
+            binding, job, project, _ = provision_controlled_fixture(Path(temporary) / "fixture")
+            config = json.loads(binding.read_bytes())
+            workstream = f"{RELEASE}/DEVELOPMENT_PLAN.md"
+            second = "10_Development/REVIEW.md"
+            template = "10_Development/PLAN_TEMPLATE.md"
+            instructions = "10_Development/AGENTS.md"
+            original = (
+                b"---\r\nstate: blocked\r\n---\r\n# Plan\r\n## Develop\n"
+                b"### Review\r\n| Stage | State |\r\n| --- | --- |\r\n| QC | waiting |\r\n"
+                b"- [ ] Review [source](../source.md)\r\nResume: fix seam\r\n"
+            )
+            instruction_bytes = b"# Instructions\nAlways review the seam.\n"
+            instruction_result = instruction_bytes.replace(b"seam", b"seam and lighting")
+            (project / workstream).write_bytes(original)
+            (project / instructions).write_bytes(instruction_bytes)
+            policy = config["governance"]
+            policy.update(
+                markdown_workstreams=[{"roots": [RELEASE, "10_Development"],
+                                        "basenames": ["DEVELOPMENT_PLAN.md", "REVIEW.md"]}],
+                markdown_exact=[template],
+                markdown_instructions={instructions: {"before_sha256": digest(instruction_bytes),
+                                                      "after_sha256": digest(instruction_result)}},
+            )
+            policy["checksum_entries"]["SHA256SUMS.txt"].append(workstream)
+            binding.write_text(json.dumps(config))
+            baseline = snapshot(project)
+            ids = {key: config[key] for key in ("project_id", "job_id")}
+
+            def request(kind, target, before, **fields):
+                return {**ids, "expected_before_sha256": before, "operation": {"kind": kind, "target": target, **fields}}
+
+            async def tool(name, args):
+                reply = await session.call_tool(name, args)
+                self.assertFalse(reply.is_error, reply.content)
+                return reply.structured_content
+
+            async def plan_write(args):
+                plan = await tool("govern_project", args)
+                self.assertEqual(plan["status"], "planned", plan)
+                write = dict(plan["write_arguments"])
+                if plan.get("resubmit_operation"):
+                    write["operation"] = args["operation"]
+                result = await tool("govern_project", write)
+                self.assertEqual(result["status"], "verified", result)
+                return plan, write, result
+
+            async with self.session("--edit-root", job, "--project-config", binding) as session:
+                tools = {item.name for item in (await session.list_tools()).tools}
+                self.assertIn("govern_project", tools)
+                context = await tool("get_context", {"detail": "full"})
+                capability = context["capabilities"]["governance"]
+                self.assertEqual(capability["limits"]["scoped_markdown_field_characters"], 65_536)
+                for key in ("markdown_workstreams", "markdown_exact", "markdown_instructions"):
+                    self.assertEqual(capability["allowlists"][key], policy[key])
+                guide = await tool("get_tool_guide", {"tool_name": "govern_project"})
+                self.assertIn('"kind":"replace_markdown_text"', json.dumps(guide).replace(r'\"', '"'))
+
+                patch_args = request(
+                    "replace_markdown_text", workstream, digest(original),
+                    anchor="state: blocked\r\n---\r\n# Plan\r\n## Develop\n### Review",
+                    replacement="state: in progress\r\n---\r\n# Plan\r\n## Develop\n### Review",
+                )
+                for target in (f"{RELEASE}/Undeclared/REVIEW.md", f"{RELEASE}/review.md",
+                               f"{RELEASE}/PLAN_TEMPLATE.md", APPROVALS, DECISION_LOG,
+                               f"{RELEASE}/Archive/REVIEW.md", "../REVIEW.md", f"{RELEASE}/SET_MANIFEST.json"):
+                    denied = {**patch_args, "operation": {**patch_args["operation"], "target": target}}
+                    self.assertEqual((await tool("govern_project", denied))["status"], "blocked", denied)
+                self.assertEqual(snapshot(project), baseline)
+                self.assertEqual(list(job.iterdir()), [])
+
+                before = await tool("inspect_file", {"root": "project", "path": workstream})
+                self.assertEqual(before["markdown"].encode(), original)
+                stale = await tool("govern_project", patch_args)
+                self.assertEqual(stale["status"], "planned", stale)
+                (project / workstream).write_bytes(original + b"\n")
+                self.assertEqual((await tool("govern_project", {
+                    **stale["write_arguments"], "operation": patch_args["operation"],
+                }))["status"], "blocked")
+                self.assertEqual((await tool("govern_project", patch_args))["status"], "blocked")
+                (project / workstream).write_bytes(original)
+                _, write, result = await plan_write(patch_args)
+                self.assertEqual(await tool("govern_project", write), result)
+                changed = original.replace(b"state: blocked", b"state: in progress")
+                anchor = "| QC | waiting |\r\n- [ ] Review [source](../source.md)\r\nResume: fix seam\r\n"
+                update = "| QC | reviewed |\r\n- [x] Review [source](../source.md)\r\nResume: compare lighting\r\n"
+                await plan_write(request("replace_markdown_text", workstream, digest(changed),
+                                         anchor=anchor, replacement=update))
+                changed = changed.replace(anchor.encode(), update.encode())
+                await plan_write(request("append_markdown_text", workstream, digest(changed),
+                                         anchor="Resume: compare lighting\r\n", content="Blocker: missing reference\r\n"))
+                changed += b"Blocker: missing reference\r\n"
+                self.assertEqual((project / workstream).read_bytes(), changed)
+                for anchor in ("missing anchor", "\r\n"):
+                    invalid = request("replace_markdown_text", workstream, digest(changed), anchor=anchor, replacement="x")
+                    self.assertEqual((await tool("govern_project", invalid))["status"], "blocked")
+
+                body = "# Template\r\n" + "🧪" * (65_536 - len("# Template\r\n"))
+                body_hash = digest(body.encode())
+                create = request("create_scoped_markdown", template, None, content=body, content_sha256=body_hash)
+                invalid = {**create, "operation": {**create["operation"], "content_sha256": "0" * 64}}
+                self.assertEqual((await tool("govern_project", invalid))["status"], "blocked")
+                plan, large_write, large_result = await plan_write(create)
+                for response in (plan, large_result):
+                    self.assertLess(len(json.dumps(response)), 4096)
+                inspect = await tool("inspect_file", {"root": "project", "path": template, "expected_sha256": body_hash})
+                page_args = {"root": "project", "path": template, "expected_sha256": body_hash}
+                page = await tool("inspect_file", {**page_args, "markdown_offset": 0})
+                self.assertEqual(page["markdown_page"], {"offset": 0, "total": 65_536, "next_offset": 32_768})
+                remainder = await tool("inspect_file", {**page_args, "markdown_offset": page["markdown_page"]["next_offset"]})
+                self.assertIsNone(remainder["markdown_page"]["next_offset"])
+                self.assertEqual(page["markdown"] + remainder["markdown"], body)
+                self.assertEqual(inspect["markdown"], body)
+                self.assertEqual((await tool("govern_project", create))["status"], "blocked")
+                for fields in ({"replacement": "no review"}, {"anchor": ""}, {"replacement": "bad\x00"},
+                               {"replacement": "☀" * 65_537}, {"unexpected": True}):
+                    invalid_edit = request("replace_markdown_text", instructions, digest(instruction_bytes),
+                                           anchor="seam", replacement="seam and lighting")
+                    invalid_edit["operation"].update(fields)
+                    reply = await session.call_tool("govern_project", invalid_edit)
+                    self.assertTrue(reply.is_error or reply.structured_content["status"] == "blocked")
+                await plan_write(request("replace_markdown_text", instructions, digest(instruction_bytes),
+                                         anchor="seam", replacement="seam and lighting"))
+                self.assertEqual((project / instructions).read_bytes(), instruction_result)
+
+                content = "# Review\n\nResume: inspect.\n\n<!-- governance-entry: " + "1" * 64 + " -->\n"
+                content += "## Development decision (D-01)\n\n- Rationale: Keep evidence.\n"
+                (project / second).write_bytes(content.encode())
+                for anchor, replacement in (
+                    ("Keep evidence.", "Discard evidence."), ("Resume: inspect.", "<!--"),
+                    ("Resume: inspect.", "~~~"), ("Resume: inspect.", "D-02: Fake decision"),
+                ):
+                    denied = request("replace_markdown_text", second, digest(content.encode()),
+                                     anchor=anchor, replacement=replacement)
+                    self.assertEqual((await tool("govern_project", denied))["status"], "blocked")
+                await plan_write(request("replace_markdown_text", second, digest(content.encode()),
+                                         anchor="Resume: inspect.", replacement="Resume: review."))
+                self.assertEqual((project / second).read_bytes(),
+                                 content.replace("Resume: inspect.", "Resume: review.").encode())
+                self.assertEqual((await tool("govern_project", request(
+                    "append_markdown_text", workstream, digest(changed), anchor="Blocker:",
+                    content="\n<!-- publication-status: " + "0" * 64 + " -->",
+                )))["status"], "blocked")
+
+                inventory = "SHA256SUMS.txt"
+                prior_inventory = baseline[inventory]
+                artifact = {"path": workstream, "sha256": digest(changed)}
+                await plan_write(request("update_checksum", inventory, digest(prior_inventory),
+                                         previous_sha256=None, artifact=artifact))
+                actual_inventory = (project / inventory).read_bytes()
+                verify = request("verify_checksum", inventory, digest(actual_inventory), artifact=artifact)
+                for args in ({**verify, "expected_before_sha256": digest(prior_inventory)},
+                             {**verify, "operation": {**verify["operation"], "target": "other.txt"}},
+                             {**verify, "operation": {**verify["operation"], "artifact": {**artifact, "path": second}}}):
+                    self.assertEqual((await tool("govern_project", args))["status"], "blocked")
+                self.assertEqual((await tool("govern_project", verify))["status"], "verified")
+                (project / workstream).write_bytes(changed + b"stale evidence")
+                self.assertEqual((await tool("govern_project", verify))["status"], "blocked")
+                (project / workstream).write_bytes(changed)
+                unauthorized_update = request("update_checksum", inventory, digest(actual_inventory),
+                                              previous_sha256=None, artifact={"path": template, "sha256": body_hash})
+                self.assertEqual((await tool("govern_project", unauthorized_update))["status"], "blocked")
+                self.assertTrue(actual_inventory.startswith(prior_inventory))
+                self.assertEqual(snapshot(project), {
+                    **baseline, workstream: changed, template: body.encode(), instructions: instruction_result,
+                    second: content.replace("Resume: inspect.", "Resume: review.").encode(), inventory: actual_inventory,
+                })
+            async with self.session("--edit-root", job, "--project-config", binding) as session:
+                self.assertEqual(await tool("govern_project", large_write), large_result)
+                receipt = large_result["receipt"]
+                stored = await tool("inspect_file", {"root": "job", "path": receipt["path"],
+                                                     "expected_sha256": receipt["sha256"]})
+                self.assertLess(stored["byte_count"], 4096)
 
     async def test_manifest_backed_first_release_registry_over_http(self):
         async def call(tool, args):
@@ -1013,6 +1191,99 @@ class ControlledGovernanceTest(unittest.TestCase):
         args["expected_before_sha256"] = sha256(content).hexdigest()
         self.call(self.call(args)["write_arguments"])
         self.assertTrue(target.read_bytes().endswith(marker))
+
+    def test_scoped_markdown_protected_grants_and_linked_targets(self):
+        self.provision()
+        binding, job, project = self.binding, self.job, self.project
+        original = json.loads(binding.read_bytes())
+        protected = (APPROVALS, DECISION_LOG, f"{RELEASE}/Approved/NOTES.md",
+                     f"{RELEASE}/Example_Back_v.1.1.md", f"{RELEASE}/SET_MANIFEST.md",
+                     "90_Archive/Historical_Documentation/NOTES.md", "AGENTS.md", "SECURITY.md")
+        for path in protected:
+            with self.subTest(path=path):
+                data = deepcopy(original)
+                data["governance"]["markdown_exact"] = [path]
+                binding.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    load_project_config(binding, job)
+        data = deepcopy(original)
+        data["governance"]["markdown_workstreams"] = [{"roots": [RELEASE], "basenames": ["PLAN_TEMPLATE.md"]}]
+        binding.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "independent exact path"):
+            load_project_config(binding, job)
+        target = f"{RELEASE}/WORKING_NOTES.md"
+        data = deepcopy(original)
+        data["governance"]["markdown_exact"] = [target]
+        binding.write_text(json.dumps(data))
+        config = load_project_config(binding, job)
+        path = project / target
+        payload = b"# Notes"
+        operation = governance.ReplaceMarkdownText(
+            kind="replace_markdown_text", target=target, anchor="Notes", replacement="Updated",
+        )
+
+        def plan():
+            return governance.run_governance(config, config.project_id, config.job_id, operation,
+                                             expected_before_sha256=sha256(payload).hexdigest())
+
+        elsewhere = project / "notes.md"
+        elsewhere.write_bytes(payload)
+        os.link(elsewhere, path)
+        with self.assertRaisesRegex(ValueError, "without links"):
+            plan()
+        path.unlink()
+        path.symlink_to(elsewhere)
+        with self.assertRaisesRegex(ValueError, "without links"):
+            plan()
+        path.unlink()
+        path.write_bytes(payload)
+        path.with_suffix(".PNG").touch()
+        with self.assertRaisesRegex(ValueError, "artwork companion"):
+            plan()
+
+    def test_scoped_receipt_retry_after_installation(self):
+        self.provision()
+        binding, job, project = self.binding, self.job, self.project
+        target = f"{RELEASE}/WORKING_NOTES.md"
+        data = json.loads(binding.read_bytes())
+        data["governance"]["markdown_exact"] = [target]
+        binding.write_text(json.dumps(data))
+        config = load_project_config(binding, job)
+        operation = governance.AppendMarkdownText(
+            kind="append_markdown_text", target=target, anchor="# Notes", content="\n" + "🧪" * 65_535,
+        )
+        original = b"# Notes"
+        path = project / target
+        path.write_bytes(original)
+        before = snapshot(project)
+        plan = governance.run_governance(config, config.project_id, config.job_id, operation,
+                                         expected_before_sha256=sha256(original).hexdigest())
+        review = governance.Review.model_validate(plan["write_arguments"]["review"])
+
+        def write(candidate=operation):
+            return governance.run_governance(config, config.project_id, config.job_id, candidate,
+                                             execution="write", review=review)
+
+        save = governance._save
+
+        def fail_receipt(folder, name, data, *args, **kwargs):
+            if name == f"{review.plan_sha256}.json":
+                raise OSError("synthetic receipt failure")
+            return save(folder, name, data, *args, **kwargs)
+
+        with patch.object(governance, "_save", side_effect=fail_receipt):
+            with self.assertRaisesRegex(OSError, "synthetic receipt failure"):
+                write()
+        expected = original + operation.content.encode()
+        self.assertEqual(snapshot(project), {**before, target: expected})
+        pending, = (job / governance.STATE_DIR).iterdir()
+        self.assertLess(pending.stat().st_size, 4096)
+        with self.assertRaisesRegex(ValueError, "arguments differ"):
+            write(operation.model_copy(update={"content": "tampered"}))
+        result = write()
+        self.assertEqual(write(), result)
+        self.assertFalse(pending.exists())
+        self.assertEqual(snapshot(project), {**before, target: expected})
 
     def test_explicit_new_registry_row_preserves_existing_entries(self):
         self.provision()

@@ -160,3 +160,13 @@ For larger JSON documents, pass `json_offset: 0` to `inspect_file`. Read
 so a changed registry cannot mix snapshots across pages. Use `json_field`
 to page an exact top-level array or object within a registry. Each page
 returns up to `json_limit` entries within the response budget.
+
+For long Markdown, use `markdown_offset: 0` and an optional `markdown_limit`
+of 1–65,536 Unicode characters. The default is 32,768 characters per page.
+Follow `markdown_page.next_offset` with the original `expected_sha256`.
+Concatenate successive `markdown` fields unchanged to read the complete file.
+The returned SHA-256 and byte count describe the complete UTF-8 document.
+
+```json
+{"root":"project","path":"Releases/Regional/DEVELOPMENT_PLAN.md","preview":false,"markdown_offset":0}
+```
