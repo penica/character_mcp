@@ -476,8 +476,10 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 
 ## External review of tool descriptions
 
-- `[o]` Describe prerequisites and verified handoffs for protected edits, regional generation, replay, validation and publication. [Issue #122](https://github.com/penica/character_mcp/issues/122)
+- `[x]` Describe prerequisites and verified handoffs for protected edits, regional generation, replay, validation and publication. [Issue #122](https://github.com/penica/character_mcp/issues/122)
   - Compare the proposed wording with production schemas and actual response fields. Run the five clean-session fixtures with and without the guide. Record choices, handoffs, approval stop points and failures. Keep the change to descriptions and workflow guidance.
+  - Finishing notes. Both fresh Codex CLI fixture runs completed all five cases at their review or read-only stop points. Regional generation used a synthetic backend. [PR #125](https://github.com/penica/character_mcp/pull/125) merged and deployed as `b92cfb87be075121ae825033287b515da80aefe3` on `https://mcp.hp-z4.penic.net/character/mcp`. Read-only HTTPS verification found exactly 15 description changes and identical callable schemas, Daisy binding, authorized destinations and workflow configuration. [Verification and closeout](docs/handoffs/122-tool-descriptions.md#production-rollout-closeout)
+  - Both #121 owner-file plans succeeded again and their original hashes were verified. [PR #126](https://github.com/penica/character_mcp/pull/126) carries the separate deployed handoff. Independent coordinator acceptance and actual art publication remain pending.
 
 ## Task Log
 

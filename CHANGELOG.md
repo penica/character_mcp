@@ -59,6 +59,8 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Changed
 
+- Clarify 15 MCP tool descriptions and the protected-edit workflow guide so callers can identify prerequisites, pass verified artifacts to the next tool, and stop at the required approval points. [Issue #122](https://github.com/penica/character_mcp/issues/122)
+
 - Share local schema definitions for repeated mask and feature selection inputs, and advertise edit-record placement crops as fixed-length integer arrays. Runtime validation continues to enforce each tool's existing geometry rules.
 
 - Native image analysis supports full pinned PNGs with exact tiled coverage, global components across tile edges, and optional pinned JSON reports.
