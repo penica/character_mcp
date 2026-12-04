@@ -199,6 +199,15 @@ class Acceptance:
                     assert staged["status"] == "verified"
                     assert staged["members"]["float_depth"]["conditioning_ref"]["sha256"]
                     assert staged["camera"] == json.loads((self.sources / source_id / "manifest.json").read_text())["camera"]
+                    if angle == 0:
+                        rendered = staged["members"]["beauty"]["source_ref"]
+                        mask = staged["members"]["alpha"]["conditioning_ref"]
+                        comparison = await self.call(character, "compare_native_views", {"views": [{
+                            "label": "staged native comparison", "reference": rendered,
+                            "candidate": refs["beauty.png"], "reference_mask": mask, "candidate_mask": mask,
+                        }]})
+                        self.evidence["staged_comparison"] = {"reference": rendered, "mask": mask,
+                                                               "result": comparison}
                     receipts.append((args, receipt, refs))
                     self.evidence["views"].append({"angle": angle, "receipt": receipt["receipt"], "staged": staged["receipt"]})
                 group_args = {

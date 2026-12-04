@@ -223,7 +223,8 @@ its existing authentication. The overlay generator verifies its input
 runtime hash before preparing an updated runtime file.
 
 Qualification covered project-bound consumption through native inspection and
-review cards. A production render, live generation against staged structures,
+review cards. A native comparison consumed the staged beauty and alpha derivative
+through the same project binding. A production render, live generation against staged structures,
 and Study 02 were outside these tests. The configured outboxes and service
 permissions still require operator verification during a separately authorized
 deployment. Discovery lists Blender's producer-catalogued workspace outputs

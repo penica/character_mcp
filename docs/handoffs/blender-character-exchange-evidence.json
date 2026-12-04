@@ -120,6 +120,97 @@
       "sha256": "b851ea73e92799bedc0b49322af445f2e7f96a42ecbd297ff9befc421a68db93"
     }
   },
+  "staged_comparison": {
+    "mask": {
+      "path": "artifact-packets/structural_exchange/bc525b3d978bda96b1096588b520f635f91a8e76488e171fc05240289f07c634/conditioning/alpha.png",
+      "sha256": "0a7458d727aaca6b1882c482e9add1c7c090507c5a4f6418d574f50dbd92e232"
+    },
+    "reference": {
+      "path": "artifact-packets/structural_exchange/bc525b3d978bda96b1096588b520f635f91a8e76488e171fc05240289f07c634/sources/beauty.png",
+      "sha256": "531730354ac7eb6657fb7f6bb74a67a70b9f6e3aa01fab9cc06a376637b6d2e5"
+    },
+    "result": {
+      "alpha_threshold": 128,
+      "assume_srgb": false,
+      "canny": null,
+      "measure_appearance": false,
+      "schema_version": 1,
+      "views": [
+        {
+          "boundary": {
+            "candidate_to_reference": {
+              "max_px": 0.0,
+              "mean_px": 0.0,
+              "p95_px": 0.0,
+              "samples": 134
+            },
+            "hd95_px": 0.0,
+            "reference_to_candidate": {
+              "max_px": 0.0,
+              "mean_px": 0.0,
+              "p95_px": 0.0,
+              "samples": 134
+            },
+            "status": "measured"
+          },
+          "canvas_size": [
+            48,
+            48
+          ],
+          "contour": {
+            "area_delta_fraction": 0.0,
+            "area_delta_pixels": 0,
+            "candidate_pixels": 134,
+            "dice": 1.0,
+            "intersection_pixels": 134,
+            "iou": 1.0,
+            "reference_pixels": 134
+          },
+          "crop": [
+            0,
+            0,
+            48,
+            48
+          ],
+          "inputs": {
+            "appearance_mask": null,
+            "background": null,
+            "candidate": {
+              "path": "artifact-packets/blender_import/0f713a0b4fb24884542ecac06113fa17a0c9ac16e0bae5bc61453f6c27872292/files/beauty.png",
+              "sha256": "531730354ac7eb6657fb7f6bb74a67a70b9f6e3aa01fab9cc06a376637b6d2e5"
+            },
+            "candidate_mask": {
+              "path": "artifact-packets/structural_exchange/bc525b3d978bda96b1096588b520f635f91a8e76488e171fc05240289f07c634/conditioning/alpha.png",
+              "sha256": "0a7458d727aaca6b1882c482e9add1c7c090507c5a4f6418d574f50dbd92e232"
+            },
+            "crop": null,
+            "label": "staged native comparison",
+            "landmarks": [],
+            "reference": {
+              "path": "artifact-packets/structural_exchange/bc525b3d978bda96b1096588b520f635f91a8e76488e171fc05240289f07c634/sources/beauty.png",
+              "sha256": "531730354ac7eb6657fb7f6bb74a67a70b9f6e3aa01fab9cc06a376637b6d2e5"
+            },
+            "reference_mask": {
+              "path": "artifact-packets/structural_exchange/bc525b3d978bda96b1096588b520f635f91a8e76488e171fc05240289f07c634/conditioning/alpha.png",
+              "sha256": "0a7458d727aaca6b1882c482e9add1c7c090507c5a4f6418d574f50dbd92e232"
+            },
+            "scanlines": []
+          },
+          "landmarks": [],
+          "scanlines": [],
+          "silhouette": {
+            "area_delta_fraction": 0.0,
+            "area_delta_pixels": 0,
+            "candidate_pixels": 639,
+            "dice": 1.0,
+            "intersection_pixels": 639,
+            "iou": 1.0,
+            "reference_pixels": 639
+          }
+        }
+      ]
+    }
+  },
   "card": {
     "evidence": {
       "path": "artifact-packets/geometry-review-card/85671e495ea9d360405e2ac6d0dfe704f119badfaab7eb25a6e7511ba65c46f5/evidence.json",
