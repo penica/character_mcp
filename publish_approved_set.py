@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import NotRequired
 
 from approval_set import (
     APPROVED,
@@ -49,6 +49,7 @@ from artifact_io import (
     canonical_json,
     plan_sha256,
 )
+from guide_ack import GuideBlockerFields, GuideToken, write_blocker
 from native_overview import MAX_STRIP_BYTES, NATIVE_OVERVIEW_NAME, verify_native_overview
 from png_snapshot import SIGNATURE, png_header
 from project_governance import MAX_DOCUMENT
@@ -850,7 +851,7 @@ def read_completed_publication(root, config, manifest, transaction, *, receipt_p
         return intent
 
 
-def _complete(root, release_fd, control, transaction, intent, active, files):
+def _complete(root, release_fd, control, transaction, intent, active, files, *, require_receipt=False):
     result = _result(intent, transaction, "completed")
     previous = result["previous_manifest_sha256"]
     current = result["new_manifest_sha256"]
@@ -861,6 +862,8 @@ def _complete(root, release_fd, control, transaction, intent, active, files):
     if actual not in (previous, current):
         raise ValueError("A different active manifest conflicts with this publication transaction.")
     existing_receipt = _optional(control, [receipt_name], JOURNAL_LIMIT)
+    if require_receipt and existing_receipt is None:
+        raise ValueError("The completed publication receipt disappeared. Retry the same arguments.")
     if existing_receipt is not None and (existing_receipt != receipt or actual != current):
         raise ValueError("The publication receipt conflicts with the active release or durable intent.")
     # Re-sync a previously switched manifest before it can authorize retirement.
@@ -1053,11 +1056,13 @@ def _legacy_receipt(release_fd, intent, transaction, spec):
     }
 
 
-def _write(root, release_fd, release, spec, active, transaction, scope, root_binding):
+def _write(root, release_fd, release, spec, active, transaction, scope, root_binding, config, guide_ack):
     intent_name = f"{transaction}.intent.json"
     intent = _saved_intent(release_fd, transaction, spec)
     new = intent is None
     legacy = not new and "publication_review" not in intent
+    if not new:
+        _authorize_intent(intent, scope, release)
     if legacy:
         receipt = _legacy_receipt(release_fd, intent, transaction, spec)
         if receipt is not None:
@@ -1077,18 +1082,18 @@ def _write(root, release_fd, release, spec, active, transaction, scope, root_bin
             if _optional(root, staging, FILE_LIMIT) is not None:
                 raise ValueError(f"Unowned staging path for {path!r} is already occupied.")
     else:
-        _authorize_intent(intent, scope, release)
         active_pin = _manifest_pin(active)
         previous = spec["expected_current_manifest_sha256"]
         if active_pin not in (previous, plan_sha256(intent["manifest"])):
             raise ValueError("A different active manifest conflicts with this publication transaction.")
-        recorded = active_pin != previous and "asset_id_policy" in intent["manifest"] and _optional(
-            release_fd, [CONTROL, f"{transaction}.receipt.json"], JOURNAL_LIMIT,
-        ) is not None
+        receipt_exists = _optional(release_fd, [CONTROL, f"{transaction}.receipt.json"], JOURNAL_LIMIT) is not None
+        recorded = active_pin != previous and "asset_id_policy" in intent["manifest"] and receipt_exists
         # A completed receipt uses its frozen identity policy. _complete still reopens all committed pins.
         review = intent["publication_review"] if recorded else _publication_review(
             intent, scope, root_binding, legacy_recovery=legacy, root=root if active_pin == previous else None,
         )
+        if review["policy"]["root_binding_sha256"] != root_binding:
+            raise ValueError("The durable publication intent belongs to a different root binding.")
         if decision_ref:
             saved_review = intent["publication_review"]
             if plan_sha256(review) != plan_sha256(saved_review):
@@ -1100,6 +1105,9 @@ def _write(root, release_fd, release, spec, active, transaction, scope, root_bin
         else:
             _require_review_pin(spec, review)
         files = {}
+        if receipt_exists:
+            with _checked_directory(release_fd, [CONTROL]) as control:
+                return _complete(root, release_fd, control, transaction, intent, active, files, require_receipt=True)
         if active_pin == previous:
             review_packet, pins, files, _ = _review_packet(root, spec, release)
             if scope is not None:
@@ -1109,6 +1117,10 @@ def _write(root, release_fd, release, spec, active, transaction, scope, root_bin
                     _snapshot(root, _path_parts(path), row["sha256"], FILE_LIMIT)
             if pins != intent["files"]:
                 raise ValueError("The reviewed files differ from durable publication intent.")
+    identity = plan_sha256([root_binding, transaction, spec])
+    blocker = write_blocker(config, "publish_approved_set", identity, guide_ack)
+    if blocker is not None:
+        return blocker
     with _checked_directory(release_fd, [CONTROL], create=True) as control:
         _check_pending(control, transaction)
         if new:
@@ -1129,8 +1141,10 @@ def _write(root, release_fd, release, spec, active, transaction, scope, root_bin
         return _complete(root, release_fd, control, transaction, intent, active, files)
 
 
-class PublicationResult(TypedDict):
+class PublicationResult(GuideBlockerFields, total=False):
     state: Literal["planned", "completed"]
+    status: Literal["blocked"]
+    message: str
     plan_sha256: str | None
     write_arguments: dict[str, Any] | None
     publication_review: NotRequired[dict[str, Any]]
@@ -1185,6 +1199,7 @@ def register_publish_approved_set(mcp, root: Path, *, config=None):
         expected_plan_sha256: str | None = None,
         project_id: str | None = None,
         decision_ref: DecisionRef | None = None,
+        guide_ack: GuideToken | None = None,
     ) -> PublicationResult:
         """Plan first publication or supersession under the endpoint's default root.
 
@@ -1202,6 +1217,7 @@ def register_publish_approved_set(mcp, root: Path, *, config=None):
 
         Caller-attested evidence records the caller's account of an owner instruction.
         A write retries the same durable transaction and commits by switching SET_MANIFEST.json.
+        If a write asks for guide acknowledgment, follow next_call and add guide_ack to the exact write.
         """
         try:
             release, spec = _spec(
@@ -1227,6 +1243,7 @@ def register_publish_approved_set(mcp, root: Path, *, config=None):
                             _validate_sha256(expected_plan_sha256)
                             return _write(
                                 root_fd, release_fd, release, spec, active, expected_plan_sha256, scope, root_binding,
+                                config, guide_ack,
                             )
                         if expected_plan_sha256 is not None:
                             _validate_sha256(expected_plan_sha256)

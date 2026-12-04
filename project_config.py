@@ -8,11 +8,12 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from approval_set import CURRENT_MANIFEST, _check_alias, _checked_directory, _name_key, _path_parts
 from artifact_io import _DIRECTORY, _parts, _read_file, _validate_sha256
 from artifact_source import _check_evidence_text
+from guide_ack import GuideOperation
 from project_governance import GovernancePolicy, validate_governance
 from project_validation_checks import ARCHIVE_VERSION, FILE_LIMIT, MAX_ENTRIES, MAX_READ_BYTES, path_parts
 from publication_identity import AssetIdPolicy
@@ -99,6 +100,14 @@ class ConfigFields(BaseModel):
     governance: GovernancePolicy | None = None
     validation: ValidationPolicy | None = None
     protected_preview: ProtectedPreviewPolicy = Field(default_factory=ProtectedPreviewPolicy)
+    guide_acknowledgment: dict[GuideOperation, GuideOperation] = Field(default_factory=dict)
+
+    @field_validator("guide_acknowledgment")
+    @classmethod
+    def canonical_guide_selectors(cls, operations):
+        if any(operation != selector for operation, selector in operations.items()):
+            raise ValueError("Configure each guarded write with its own canonical tool guide selector.")
+        return operations
 
 
 @dataclass(frozen=True)
@@ -135,6 +144,7 @@ class ProjectConfig:
     governance: GovernancePolicy | None = None
     validation: ValidationPolicy | None = None
     protected_preview: ProtectedPreviewPolicy = field(default_factory=ProtectedPreviewPolicy)
+    guide_acknowledgment: dict[GuideOperation, GuideOperation] = field(default_factory=dict)
 
 
 def _directory_identity(fd):
@@ -333,6 +343,7 @@ def load_project_config(config_path, edit_root):
             governance=fields.governance,
             validation=validation,
             protected_preview=fields.protected_preview,
+            guide_acknowledgment=fields.guide_acknowledgment,
         )
         validate_governance(config)
         return config

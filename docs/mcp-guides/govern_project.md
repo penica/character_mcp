@@ -32,6 +32,17 @@ Each file pin has `path` and lowercase `sha256`. Candidate pins are PNGs and QC 
 
 Use one writable job binding per governance target and preserve its job data through recovery. External editors must coordinate with the same project-directory lock. The project and job filesystems need advisory locking, atomic rename, and file and directory sync.
 
+## Acknowledge the guide on guarded writes
+
+When the full context lists `govern_project` in `guide_acknowledgment`,
+submit the reviewed `write_arguments` and follow any
+`GUIDE_ACKNOWLEDGMENT_REQUIRED` blocker's `next_call`. Read the guide, then
+replay those arguments with the returned `structuredContent.guide_ack` at the
+top level. The acknowledgment applies to that exact operation and plan.
+Use a fresh blocker after expiry or restart to resume an unfinished write.
+An authorized exact retry of a completed write returns its saved receipt.
+See [operator configuration and recovery](publish_approved_set.md#acknowledge-the-guide-on-guarded-writes).
+
 ## Controlled release records
 
 The release grant names an exact `revision_roots` entry. Use the completed publication's project-relative `manifest_path` and `new_manifest_sha256` as `operation.manifest`. The manifest must be a version 1 `approved_active` document with its release root, approved scope, and member filename and digest. Inline approval includes its limitations list. Decision-backed publication carries the pinned release decision and its exact attestation. Governance verifies the active manifest and member bytes. For supersession, it also verifies the previous manifest and archived member bytes, then joins current and previous members by stable member identity. Use the archive member pin with the predecessor's registry asset ID in `previous`. For a first release or a same-content carry-forward, omit `previous`. Carry-forward updates the same canonical row and retains its earlier approval evidence and relationships.

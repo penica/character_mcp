@@ -89,6 +89,42 @@ Optional derived_files rows require published_path, sha256, role and exactly one
 
 On an operator-enabled project endpoint, pass the exact `project_id` used to seal the packet. Discover the route under `get_context.path_bases["publish_approved_set.with_project_id"]`. The project route accepts sealed `review_path` derivatives only. By default, active destinations and prior files must be inside the selected `revision_roots` directory and outside other configured release, candidate and QC directories.
 
+## Acknowledge the guide on guarded writes
+
+The operator can opt in by adding this allowlist to the project JSON. The
+default is an empty map. Each entry uses the canonical guide for the named
+write tool. Enable either entry or both. The full `get_context` response
+reports the effective map in `guide_acknowledgment`. On a configured endpoint,
+the publication entry covers both project and default lifecycle routes.
+
+```json
+{
+  "guide_acknowledgment": {
+    "publish_approved_set": "publish_approved_set",
+    "govern_project": "govern_project"
+  }
+}
+```
+
+1. Save and submit the approved plan's exact `write_arguments`.
+2. On `status: "blocked"` with `code: "GUIDE_ACKNOWLEDGMENT_REQUIRED"`, call
+   the tool and arguments in `next_call`. Read the guide and copy
+   `structuredContent.guide_ack`.
+3. Replay the same `write_arguments`, adding `guide_ack` at the top level.
+   Keep the existing plan and owner approval pins.
+
+Acknowledgments expire after ten minutes. The signing key lives in the server
+process, so a restart invalidates its outstanding challenges and
+acknowledgments. For expiry, a changed guide, or a restart during an unfinished
+write, submit the exact write again and use the fresh `next_call`. Reconnect
+and refresh `tools/list` if a cached tool schema rejects the acknowledgment
+field. If the required guide is unavailable, the endpoint returns
+`GUIDE_ACKNOWLEDGMENT_UNAVAILABLE`. The operator must restore the packaged guide
+before the write can proceed. Exact authorized retries of verified completed
+transactions return their saved receipts without a new acknowledgment.
+The acknowledgment records guide delivery and preserves the separate owner
+approval requirement.
+
 ## Configure filename version tokens
 
 Set `publication_version_token` in the operator-owned project JSON for calls using `project_id`. Restart the configured endpoint to apply a configuration change.
