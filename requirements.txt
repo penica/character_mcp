@@ -1,3 +1,4 @@
 mcp>=2.3,<3
 uvicorn
 Pillow>=11,<13
+jsonschema>=4.20,<5

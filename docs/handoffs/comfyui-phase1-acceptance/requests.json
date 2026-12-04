@@ -1,0 +1,324 @@
+[
+  {
+    "session": "standalone-before-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "get_context",
+      "arguments": {}
+    }
+  },
+  {
+    "session": "standalone-before-restart",
+    "method": "tools/list",
+    "params": {}
+  },
+  {
+    "session": "standalone-before-restart",
+    "method": "resources/list",
+    "params": {}
+  },
+  {
+    "session": "standalone-before-restart",
+    "method": "resources/read",
+    "params": {
+      "uri": "character://schemas/structural_exchange/v1"
+    }
+  },
+  {
+    "session": "standalone-before-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "get_tool_guide",
+      "arguments": {
+        "tool_name": "stage_structural_exchange"
+      }
+    }
+  },
+  {
+    "session": "standalone-before-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "stage_structural_exchange",
+      "arguments": {
+        "manifest_ref": {
+          "path": "exchange-fixture/manifest.json",
+          "sha256": "d04f7dba472516289d213d3bd52c35f9900be429751dc0bc2fe9b5540ce464aa"
+        }
+      }
+    }
+  },
+  {
+    "session": "standalone-before-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "stage_structural_exchange",
+      "arguments": {
+        "manifest_ref": {
+          "path": "exchange-fixture/manifest.json",
+          "sha256": "d04f7dba472516289d213d3bd52c35f9900be429751dc0bc2fe9b5540ce464aa"
+        },
+        "operation": "stage",
+        "expected_plan_sha256": "0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed"
+      }
+    }
+  },
+  {
+    "session": "standalone-before-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "generation_batch",
+      "arguments": {
+        "request": {
+          "batch_key": "12900000-0000-4000-8000-000000000001",
+          "action": "plan",
+          "members": [
+            {
+              "workflow_id": "structure_control",
+              "prompt": "Synthetic asymmetric color tiles",
+              "seed": 41,
+              "control": {
+                "kind": "depth",
+                "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/conditioning/relative_depth.png",
+                "sha256": "2538a1645c57a94dd5297766a91cc53afce438ca274bfc0ae422abaa15b9655c"
+              }
+            },
+            {
+              "workflow_id": "structure_control",
+              "prompt": "Synthetic asymmetric color tiles",
+              "seed": 42,
+              "control": {
+                "kind": "depth",
+                "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/conditioning/relative_depth.png",
+                "sha256": "2538a1645c57a94dd5297766a91cc53afce438ca274bfc0ae422abaa15b9655c"
+              }
+            },
+            {
+              "workflow_id": "structure_control",
+              "prompt": "Synthetic asymmetric color tiles",
+              "seed": 43,
+              "control": {
+                "kind": "depth",
+                "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/conditioning/relative_depth.png",
+                "sha256": "2538a1645c57a94dd5297766a91cc53afce438ca274bfc0ae422abaa15b9655c"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "session": "standalone-before-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "generation_batch",
+      "arguments": {
+        "request": {
+          "batch_key": "12900000-0000-4000-8000-000000000001",
+          "action": "submit",
+          "plan_sha256": "2286537c977f65ea57971e04cfc9a331b4e8ebd894a6285891fdfbb3b7161c6f"
+        }
+      }
+    }
+  },
+  {
+    "session": "standalone-after-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "get_context",
+      "arguments": {}
+    }
+  },
+  {
+    "session": "standalone-after-restart",
+    "method": "tools/list",
+    "params": {}
+  },
+  {
+    "session": "standalone-after-restart",
+    "method": "resources/list",
+    "params": {}
+  },
+  {
+    "session": "standalone-after-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "generation_batch",
+      "arguments": {
+        "request": {
+          "batch_key": "12900000-0000-4000-8000-000000000001",
+          "action": "inspect"
+        }
+      }
+    }
+  },
+  {
+    "session": "standalone-after-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "generation_batch",
+      "arguments": {
+        "request": {
+          "batch_key": "12900000-0000-4000-8000-000000000001",
+          "action": "export"
+        }
+      }
+    }
+  },
+  {
+    "session": "standalone-after-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "compare_native_views",
+      "arguments": {
+        "views": [
+          {
+            "label": "seed-41",
+            "reference": {
+              "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/sources/beauty.png",
+              "sha256": "ac4660f33add8a936d21d23206cc6bc44cda15c0130b3a3b4bd711f2a8852884"
+            },
+            "candidate": {
+              "path": "character-mcp-comfy-8a6ba869-967e-5fa0-b9a7-a05ec2eda942/raw.png",
+              "sha256": "3511e7187cd30013f1d17ad5dbd9fb89f3340e9450fb6ccc72be4c89982a3aa7"
+            },
+            "reference_mask": {
+              "path": "reference-mask.png",
+              "sha256": "eb2849e6d9fcd1e9cb312f05c134ef08355d7b70e48cdd34230cd472ed7de8e0"
+            },
+            "candidate_mask": {
+              "path": "seed-41-mask.png",
+              "sha256": "fc82a1dd7ff11329ebe70986ded95b29310b2b1c139d718635446453e409f5b1"
+            }
+          },
+          {
+            "label": "seed-42",
+            "reference": {
+              "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/sources/beauty.png",
+              "sha256": "ac4660f33add8a936d21d23206cc6bc44cda15c0130b3a3b4bd711f2a8852884"
+            },
+            "candidate": {
+              "path": "character-mcp-comfy-8ffcb5a8-7a14-53c1-8a88-fc1164806292/raw.png",
+              "sha256": "94b11700198aac3e77a9886194a00c1724cebec9f78cccf440c134b944799eed"
+            },
+            "reference_mask": {
+              "path": "reference-mask.png",
+              "sha256": "eb2849e6d9fcd1e9cb312f05c134ef08355d7b70e48cdd34230cd472ed7de8e0"
+            },
+            "candidate_mask": {
+              "path": "seed-42-mask.png",
+              "sha256": "66551a1941bf5dd8e7f336241e02edf3b93dbf004593ee89d716b565a80a20c0"
+            }
+          },
+          {
+            "label": "seed-43",
+            "reference": {
+              "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/sources/beauty.png",
+              "sha256": "ac4660f33add8a936d21d23206cc6bc44cda15c0130b3a3b4bd711f2a8852884"
+            },
+            "candidate": {
+              "path": "character-mcp-comfy-14f93e35-61b9-527c-a385-cd4c41da53b4/raw.png",
+              "sha256": "d4624a5bccbf418c2da08459b4b61e9834ca4c775f6e655bbb464ec0b0d6dcc7"
+            },
+            "reference_mask": {
+              "path": "reference-mask.png",
+              "sha256": "eb2849e6d9fcd1e9cb312f05c134ef08355d7b70e48cdd34230cd472ed7de8e0"
+            },
+            "candidate_mask": {
+              "path": "seed-43-mask.png",
+              "sha256": "a7b2c46f70e7bc972aba2cdd3f87dff83ae6b333e45470f03e7e82c429f1f822"
+            }
+          }
+        ],
+        "measure_appearance": true,
+        "assume_srgb": true,
+        "overlays": true
+      }
+    }
+  },
+  {
+    "session": "standalone-after-restart",
+    "method": "tools/call",
+    "params": {
+      "name": "build_review_card",
+      "arguments": {
+        "views": [
+          {
+            "label": "seed-41",
+            "reference": {
+              "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/sources/beauty.png",
+              "sha256": "ac4660f33add8a936d21d23206cc6bc44cda15c0130b3a3b4bd711f2a8852884"
+            },
+            "candidate": {
+              "path": "character-mcp-comfy-8a6ba869-967e-5fa0-b9a7-a05ec2eda942/raw.png",
+              "sha256": "3511e7187cd30013f1d17ad5dbd9fb89f3340e9450fb6ccc72be4c89982a3aa7"
+            }
+          },
+          {
+            "label": "seed-42",
+            "reference": {
+              "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/sources/beauty.png",
+              "sha256": "ac4660f33add8a936d21d23206cc6bc44cda15c0130b3a3b4bd711f2a8852884"
+            },
+            "candidate": {
+              "path": "character-mcp-comfy-8ffcb5a8-7a14-53c1-8a88-fc1164806292/raw.png",
+              "sha256": "94b11700198aac3e77a9886194a00c1724cebec9f78cccf440c134b944799eed"
+            }
+          },
+          {
+            "label": "seed-43",
+            "reference": {
+              "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/sources/beauty.png",
+              "sha256": "ac4660f33add8a936d21d23206cc6bc44cda15c0130b3a3b4bd711f2a8852884"
+            },
+            "candidate": {
+              "path": "character-mcp-comfy-14f93e35-61b9-527c-a385-cd4c41da53b4/raw.png",
+              "sha256": "d4624a5bccbf418c2da08459b4b61e9834ca4c775f6e655bbb464ec0b0d6dcc7"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "session": "project-bound",
+    "method": "tools/call",
+    "params": {
+      "name": "get_context",
+      "arguments": {}
+    }
+  },
+  {
+    "session": "project-bound",
+    "method": "tools/list",
+    "params": {}
+  },
+  {
+    "session": "project-bound",
+    "method": "resources/list",
+    "params": {}
+  },
+  {
+    "session": "project-bound",
+    "method": "tools/call",
+    "params": {
+      "name": "get_tool_guide",
+      "arguments": {
+        "tool_name": "generation_readiness"
+      }
+    }
+  },
+  {
+    "session": "project-bound",
+    "method": "tools/call",
+    "params": {
+      "name": "inspect_file",
+      "arguments": {
+        "root": "job",
+        "path": "readiness.json",
+        "expected_sha256": "d32a8bd66f41bcfb88b08067c5fc79f6fe00c76f7e26c9d436b2b00b7d9351a0",
+        "preview": false
+      }
+    }
+  }
+]

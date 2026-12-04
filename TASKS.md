@@ -11,6 +11,31 @@ Use this file for task status and handoff. Link GitHub issues for detailed discu
 | `[x]` | Work is complete. Keep progress bullets and append finishing notes with the result, verification, and lessons learned. |
 | `[n]` | The task was later found to be inapplicable. Record why and keep any useful progress notes. |
 
+## Phase 1 geometry and review
+
+- `[x]` · Implement deterministic geometry, appearance and protection diagnostics and ordered multi-view review cards. [Issue #129 E/F](https://github.com/penica/character_mcp/issues/129)
+  - Accept only pinned job PNGs, compare in native coordinates, and verify synthetic fixtures for geometry, background, mirror and duplicate evidence, deterministic cards, and tool discovery.
+  - Scope and acceptance follow the assigned Phase 1E/F implementation brief. Integration and deployment are tracked separately in #129.
+  - Implemented native geometry and appearance measurements, exact background checks, and deterministic regional and eight-view cards. [Comparison contract](docs/mcp-guides/compare_native_views.md) [Card contract](docs/mcp-guides/build_review_card.md)
+  - Finishing notes. Ruff passed. The full suite ran 349 tests with one skip. The final targeted tests verified ordered comparison, saved maps, stale pins, card evidence, and MCP discovery over a disposable loopback port. Port 8876 was occupied. Both copyable examples ran against synthetic PNGs. The tools are opt-in through `--enable-geometry-review` and their server registration is in a separate commit. Integration remains open under #129.
+
+## Generation Phase 1
+
+- `[o]` H · Validate and stage a Blender-neutral structural exchange. [Issue #129](https://github.com/penica/character_mcp/issues/129)
+  - Define pinned beauty, depth, normals, segmentation, alpha, projection, transform, pose, scene, and mesh inputs with explicit dimensions, orientation, sample semantics, and provenance.
+  - Validate disposable synthetic fixtures. Stage exact sources and opt-in bounded conditioning PNGs with conversion evidence. Reject incompatible formats and stale or unsafe pins. Verify read-only validation, sealed retry, conflict handling, and MCP discovery using existing dependencies.
+  - Implemented v1 manifest validation and sealed staging with a standalone opt-in, schema resource, and [guide and fixture](docs/mcp-guides/stage_structural_exchange.md). Nine focused tests passed on MCP 2.3.0 and the existing SEP-2640 build. Loopback Streamable HTTP listed 18 tools and staged and retried all 11 synthetic members. Receipt SHA-256 `ef12d9c15ca8ce97ba02e858267a8bb6c505483ebec8e3a3d3f2faeacb634b58`.
+  - Ruff and the repository suite passed with 352 tests run and one skip. Focused tests and loopback HTTP were rerun after the MCP 2.3.0 structured-response compatibility fix.
+  - V1 uses the existing Pillow and JSON Schema installation and standard-library arrays. EXR and the other formats listed in the guide need an upstream export. Local implementation is ready for coordinator review and Phase 1 integration.
+
+## ComfyUI Phase 1
+
+- `[o]` Phase 1G · Durable generation batches. [Issue #129](https://github.com/penica/character_mcp/issues/129)
+  - Reuse the generation UUID journal and seeded variation conventions. Verify exact source and recipe pins, one-at-a-time admission, ambiguity and restart recovery, pause/resume, pending-only cancellation, selected definitive retries, and sealed output and evidence export with a disposable backend.
+  - Implemented the opt-in `generation_batch` tool for the seven enabled versioned recipes. Disposable HTTP fixtures cover concurrent submit, disconnect and restart, exact graph reconciliation, safe upload recovery, pending-only cancellation, selective retry and sealed export.
+  - Added service-lifespan scheduling with durable submit/resume authorization. Disposable Streamable HTTP checks cover plan-only isolation, unattended progression after disconnect, active completion while paused, and restart recovery with unique prompt IDs.
+  - Coordinator integration and runtime qualification remain open. [Batch contract, evidence and rollback](docs/mcp-guides/generation_batch.md)
+
 ## Scoped project documentation
 
 - `[x]` P0 · Enable persistent, scoped project documentation maintenance on the existing Daisy connection. [Issue #121](https://github.com/penica/character_mcp/issues/121)
@@ -459,6 +484,14 @@ Start the two r03 P0 items, fresh Codex discovery, and ICC fallback diagnostics 
 ## ComfyUI Production Expansion Phase 1
 
 - `[o]` Qualify existing generation and extend Character MCP with deterministic QC, durable batches and structural exchange. [Issue #129](https://github.com/penica/character_mcp/issues/129) · [Phase 1 plan](docs/handoffs/comfyui-phase1.md)
+  - Prepared the [exact rollout and rollback proposal](docs/handoffs/comfyui-phase1-rollout.md) and [independent coordinator checks](docs/handoffs/comfyui-phase1-coordinator.md#independent-coordinator-acceptance) against the loaded unit and integrated candidate. Independent production verification and separately authorized rollout remain pending.
+  - [Combined fresh-client acceptance](docs/handoffs/comfyui-phase1-fresh-acceptance.md) passed on the integrated worktree. The standalone run followed a staged depth input through batch restart and into native QC and a review card. The project-bound run reopened the pinned historical readiness report and verified nine recipe entries. Release and deployment remain separate.
+
+## ComfyUI Phase 1 runtime readiness
+
+- `[x]` Expose historical recipe readiness through opt-in, read-only discovery. [Issue #129](https://github.com/penica/character_mcp/issues/129)
+  - Reuse the pinned disposable job report from the [Phase 1 runtime qualification](docs/handoffs/comfyui-phase1-runtime.md#a--generation-recipes-and-readiness). Keep current enablement, historical verification and production qualification distinct. Verify schema compatibility and readback without new renders.
+  - The opt-in guide showed nine verified historical recipes and reopened the exact report pin through Streamable HTTP. Default bound and unbound schemas and responses matched `7bc0b77`. Ruff and the full suite passed with 348 tests run and one skip. Active backend installation and testing remain unknown and production qualification is unassessed.
 
 ## Guide acknowledgment and MCP client contracts
 

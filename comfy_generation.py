@@ -235,6 +235,14 @@ def save_record(job, record):
     return record
 
 
+def initialize_record(root_fd, job, record):
+    """Expose the directory and its first receipt together before any backend write."""
+    with TemporaryDirectory(dir=job.parent, prefix=".comfy-stage-") as staging:
+        save_record(Path(staging), record)
+        Path(staging).rename(job)
+    os.fsync(root_fd)
+
+
 def workflow_graph(job_name, width, height, color):
     return {
         "1": {"class_type": "EmptyImage", "inputs": {
@@ -404,7 +412,7 @@ def tracked_workflow(workflow):
 
 def submit(
     client, root_fd, job, key, settings, inputs, snapshots, *, retry_upload, flux_template,
-    working_size=None, upscale_sizes=None, upscale_model_path=None,
+    working_size=None, upscale_sizes=None, upscale_model_path=None, expected_template_sha256=None,
 ):
     try:
         queue = client.object("/queue")
@@ -456,6 +464,9 @@ def submit(
         template = flux_template
         recipe_version = FLUX_VERSIONS[workflow]
     if tracked:
+        template_pin = plan_sha256(template)
+        if expected_template_sha256 is not None and template_pin != expected_template_sha256:
+            raise ExpectedJobError("Restore the original recipe template before submitting.")
         try:
             if model_upscale:
                 upscale.verify_model(upscale_model_path)
@@ -469,11 +480,11 @@ def submit(
             return {"status": "unavailable", "submission_key": key, "error": str(exc),
                     "recovery": "Check the configured ComfyUI service and retry with the same key."}
         record.update(
-            recipe_version=recipe_version, template_sha256=plan_sha256(template),
+            recipe_version=recipe_version, template_sha256=template_pin,
             graph_sha256=plan_sha256(graph), backend=backend, readiness="resolved",
         )
-    stage_upload = tracked and bool(inputs) and not retry_upload
-    if not retry_upload and not stage_upload:
+    stage_job = tracked and not retry_upload
+    if not retry_upload and not stage_job:
         job.mkdir(mode=0o700)
     if inputs:
         # A stopped upload can be retried with fresh names. A possibly sent prompt cannot.
@@ -481,14 +492,11 @@ def submit(
             **record, "status": "uploading",
             "recovery": "Retry submit with the same key and unchanged settings and PNGs.",
         }
-        if stage_upload:
-            # Expose the directory and its first receipt together before any backend write.
-            with TemporaryDirectory(dir=job.parent, prefix=".comfy-upload-") as staging:
-                save_record(Path(staging), uploading)
-                Path(staging).rename(job)
+        if stage_job:
+            initialize_record(root_fd, job, uploading)
         else:
             save_record(job, uploading)
-        os.fsync(root_fd)
+            os.fsync(root_fd)
         try:
             for item, raw in zip(inputs, snapshots, strict=True):
                 client.upload_png(item["upload_name"], raw)
@@ -506,8 +514,11 @@ def submit(
         record.update(submission_started_at=datetime.now(timezone.utc).isoformat(), prompt_id=str(uuid4()))
         payload["prompt_id"] = record["prompt_id"]
         record["recovery"] = "Poll with the same submission key and inspect ComfyUI using the recorded prompt ID."
-    save_record(job, record)
-    os.fsync(root_fd)
+    if stage_job and not inputs:
+        initialize_record(root_fd, job, record)
+    else:
+        save_record(job, record)
+        os.fsync(root_fd)
     try:
         response = client.object("/prompt", payload=payload)
         prompt_id = response.get("prompt_id")
@@ -642,9 +653,34 @@ def generation_status(client, job, record):
     return result
 
 
+def capture_generation_inputs(root_fd, settings):
+    inputs, snapshots = [], []
+    working_size = upscale_sizes = None
+    if settings["workflow_id"] in native.WORKFLOWS:
+        inputs, snapshots, working_size = capture_native_inputs(root_fd, settings)
+    elif settings["workflow_id"] in flux_images.IMAGE_RECIPE_VERSIONS:
+        inputs, snapshots = capture_flux_inputs(root_fd, settings)
+    elif settings["workflow_id"] == upscale.WORKFLOW:
+        source = settings["source"]
+        raw = capture_png_bytes(root_fd, source["path"])
+        upscale_sizes = upscale.input_geometry(raw, source["sha256"])
+        inputs = [{**source, "role": "upscale_source", "slot": 1}]
+        snapshots = [raw]
+    elif settings["workflow_id"] == structure.WORKFLOW:
+        inputs, snapshots, working_size = capture_structure_input(root_fd, settings["control"])
+    elif settings["workflow_id"] == "qwen_reference":
+        inputs, snapshots = capture_inputs(root_fd, settings)
+    elif settings["workflow_id"] == "r03_fixture":
+        path = settings["target_path"]
+        raw = capture_png(root_fd, path)
+        inputs = [{"slot": 1, "role": "primary", "path": path, "sha256": sha256(raw).hexdigest()}]
+        snapshots = [raw]
+    return inputs, snapshots, working_size, upscale_sizes
+
+
 def run_generation(
     client, root, action, key, settings, *, flux_template=None, locked_root_fd=None, expected_template_sha256=None,
-    upscale_model_path=None,
+    upscale_model_path=None, expected_inputs=None,
 ):
     lock = locked_root(root) if locked_root_fd is None else nullcontext(locked_root_fd)
     job = root / f"character-mcp-comfy-{key}"
@@ -676,27 +712,9 @@ def run_generation(
                     return generation_status(client, job, record)
                 return {"status": "unknown", "submission_key": key,
                         "recovery": "Check the submission key or submit a job with it."}
-            inputs, snapshots = [], []
-            working_size = upscale_sizes = None
-            if settings["workflow_id"] in native.WORKFLOWS:
-                inputs, snapshots, working_size = capture_native_inputs(root_fd, settings)
-            elif settings["workflow_id"] in flux_images.IMAGE_RECIPE_VERSIONS:
-                inputs, snapshots = capture_flux_inputs(root_fd, settings)
-            elif settings["workflow_id"] == upscale.WORKFLOW:
-                source = settings["source"]
-                raw = capture_png_bytes(root_fd, source["path"])
-                upscale_sizes = upscale.input_geometry(raw, source["sha256"])
-                inputs = [{**source, "role": "upscale_source", "slot": 1}]
-                snapshots = [raw]
-            elif settings["workflow_id"] == structure.WORKFLOW:
-                inputs, snapshots, working_size = capture_structure_input(root_fd, settings["control"])
-            elif settings["workflow_id"] == "qwen_reference":
-                inputs, snapshots = capture_inputs(root_fd, settings)
-            elif settings["workflow_id"] == "r03_fixture":
-                path = settings["target_path"]
-                raw = capture_png(root_fd, path)
-                inputs = [{"slot": 1, "role": "primary", "path": path, "sha256": sha256(raw).hexdigest()}]
-                snapshots = [raw]
+            inputs, snapshots, working_size, upscale_sizes = capture_generation_inputs(root_fd, settings)
+            if expected_inputs is not None and inputs != expected_inputs:
+                raise ExpectedJobError("Restore the exact batch-planned PNG inputs before submission.")
             if record is not None:
                 previous_inputs = [{k: v for k, v in item.items() if k != "upload_name"}
                                    for item in record["inputs"]]
@@ -710,6 +728,7 @@ def run_generation(
                 client, root_fd, job, key, settings, inputs, snapshots,
                 retry_upload=record is not None, flux_template=flux_template, working_size=working_size,
                 upscale_sizes=upscale_sizes, upscale_model_path=upscale_model_path,
+                expected_template_sha256=expected_template_sha256,
             )
     except OSError as exc:
         raise ExpectedJobError("Check job root access and free space, then retry with the same key.") from exc
@@ -744,7 +763,7 @@ def normalize_text_to_image(prompt, width, height, steps, seed) -> flux.TextToIm
 def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fixture=False,
                    enable_text_to_image=False, enable_native_inpaint=False, enable_structure_control=False,
                    enable_image_to_image=False, enable_multi_reference_generate=False,
-                   enable_upscale_detail=False, upscale_model_path=None):
+                   enable_upscale_detail=False, upscale_model_path=None, enable_generation_batches=False):
     """Register local generation with an operator-provided job root and ComfyUI URL."""
     root = Path(root)
     client = ComfyHTTP(url)
@@ -777,58 +796,11 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
 
     edge_type = Annotated[int, BeforeValidator(validate_edge)] if flux_templates else int
 
-    @mcp.tool()
-    def comfy_generate(
-        action: Literal["submit", "status"],
-        submission_key: Annotated[str, Field(description="Caller-generated UUID. Reuse for retries and status.")],
-        workflow_id: workflow_choices = "solid_color",
-        width: edge_type | None = None,
-        height: edge_type | None = None,
-        color: str | None = None,
-        target_path: str | None = None,
-        reference_paths: Annotated[
-            list[str] | None, Field(description="Two ordered Qwen references, or one visual reference for reference_inpaint.")
-        ] = None,
-        prompt: str | None = None,
-        seed: StrictInt | None = None,
-        steps: StrictInt | None = None,
-        generation_mask: native.GenerationMaskRef | None = None,
-        source: flux_images.PinnedPNG | None = None,
-        references: Annotated[
-            list[flux_images.PinnedReference], Field(min_length=2, max_length=2,
-                                                    description="Ordered target and appearance PNG pins.")
-        ] | None = None,
-        denoise: StrictFloat | None = None,
-        control: structure.PreparedControl | None = None,
-    ) -> Annotated[CallToolResult, GenerationResult]:
-        """Submit an enabled bundled ComfyUI workflow or poll by submission key.
-
-        Use solid_color for a connectivity probe. Use text_to_image to start from a
-        prompt without a source image, or image_to_image to transform one pinned RGB
-        PNG with optional denoise. Both accept optional width, height, steps and seed.
-        Use qwen_reference for an edit guided by a target canvas and two ordered
-        visual PNG references (primary, then secondary). Supply target_path,
-        reference_paths and an edit prompt. Seed defaults to 0 and steps to 25.
-        Inspect the raw candidate before placement with align_reference.
-        Use multi_reference_generate for FLUX.2 generation from exactly two distinct
-        pinned 512 × 512 RGB PNGs, one target and one appearance. Their order sets the
-        prompt slots. Supply a prompt and inspect the raw candidate before reuse.
-        Use masked_inpaint when a prompt alone guides the masked region. Use
-        reference_inpaint when exactly one visual RGB PNG should also guide it.
-        Both take target_path, a pinned generation_mask and a prompt.
-        For reference_inpaint, pass the PNG in reference_paths with both edges
-        positive multiples of 32. The generation mask directs sampling only.
-        For a native crop, use regional_generation prepare before submitting and restore
-        with its plan pin and the completed record_ref before protected_edit preview.
-        Final permission bounds changes and opacity controls blending within permission.
-        Use upscale_detail to enlarge a pinned RGB PNG by 4× per side. Supply only source.
-        Use structure_control when a prepared pose, depth or contour map should guide
-        generation. Supply a prompt and one pinned prepared control map.
-        """
-        try:
-            key = str(UUID(submission_key))
-        except ValueError as exc:
-            raise ActionableToolError("Supply a UUID submission key.") from exc
+    def normalize_settings(
+        action, workflow_id, *, width=None, height=None, color=None, target_path=None, reference_paths=None,
+        prompt=None, seed=None, steps=None, generation_mask=None, source=None, references=None,
+        denoise=None, control=None,
+    ):
         solid_options = any(value is not None for value in (width, height, color))
         qwen_options = any(value is not None for value in (target_path, reference_paths, prompt, seed, steps))
         flux_image_options = references is not None or denoise is not None
@@ -952,6 +924,66 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
                         "prompt": prompt, "seed": seed, "steps": steps}
         else:
             raise ActionableToolError("Choose a workflow enabled by the operator.")
+        return settings
+
+    @mcp.tool()
+    def comfy_generate(
+        action: Literal["submit", "status"],
+        submission_key: Annotated[str, Field(description="Caller-generated UUID. Reuse for retries and status.")],
+        workflow_id: workflow_choices = "solid_color",
+        width: edge_type | None = None,
+        height: edge_type | None = None,
+        color: str | None = None,
+        target_path: str | None = None,
+        reference_paths: Annotated[
+            list[str] | None, Field(description="Two ordered Qwen references, or one visual reference for reference_inpaint.")
+        ] = None,
+        prompt: str | None = None,
+        seed: StrictInt | None = None,
+        steps: StrictInt | None = None,
+        generation_mask: native.GenerationMaskRef | None = None,
+        source: flux_images.PinnedPNG | None = None,
+        references: Annotated[
+            list[flux_images.PinnedReference], Field(min_length=2, max_length=2,
+                                                    description="Ordered target and appearance PNG pins.")
+        ] | None = None,
+        denoise: StrictFloat | None = None,
+        control: structure.PreparedControl | None = None,
+    ) -> Annotated[CallToolResult, GenerationResult]:
+        """Submit an enabled bundled ComfyUI workflow or poll by submission key.
+
+        Use solid_color for a connectivity probe. Use text_to_image to start from a
+        prompt without a source image, or image_to_image to transform one pinned RGB
+        PNG with optional denoise. Both accept optional width, height, steps and seed.
+        Use qwen_reference for an edit guided by a target canvas and two ordered
+        visual PNG references (primary, then secondary). Supply target_path,
+        reference_paths and an edit prompt. Seed defaults to 0 and steps to 25.
+        Inspect the raw candidate before placement with align_reference.
+        Use multi_reference_generate for FLUX.2 generation from exactly two distinct
+        pinned 512 × 512 RGB PNGs, one target and one appearance. Their order sets the
+        prompt slots. Supply a prompt and inspect the raw candidate before reuse.
+        Use masked_inpaint when a prompt alone guides the masked region. Use
+        reference_inpaint when exactly one visual RGB PNG should also guide it.
+        Both take target_path, a pinned generation_mask and a prompt.
+        For reference_inpaint, pass the PNG in reference_paths with both edges
+        positive multiples of 32. The generation mask directs sampling only.
+        For a native crop, use regional_generation prepare before submitting and restore
+        with its plan pin and the completed record_ref before protected_edit preview.
+        Final permission bounds changes and opacity controls blending within permission.
+        Use upscale_detail to enlarge a pinned RGB PNG by 4× per side. Supply only source.
+        Use structure_control when a prepared pose, depth or contour map should guide
+        generation. Supply a prompt and one pinned prepared control map.
+        """
+        try:
+            key = str(UUID(submission_key))
+        except ValueError as exc:
+            raise ActionableToolError("Supply a UUID submission key.") from exc
+        settings = normalize_settings(
+            action, workflow_id, width=width, height=height, color=color, target_path=target_path,
+            reference_paths=reference_paths, prompt=prompt, seed=seed, steps=steps,
+            generation_mask=generation_mask, source=source, references=references,
+            denoise=denoise, control=control,
+        )
         try:
             result = run_generation(
                 client, root, action, key, settings, flux_template=flux_templates.get(workflow_id),
@@ -976,3 +1008,10 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
         from generation_variations import register_variations
 
         register_variations(mcp, root, client, flux_templates["text_to_image"])
+
+    if enable_generation_batches:
+        from generation_batch import register_generation_batch
+
+        return register_generation_batch(
+            mcp, root, client, normalize_settings, workflows, flux_templates, upscale_model_path,
+        )

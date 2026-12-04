@@ -4,7 +4,7 @@ Character MCP is a standalone Streamable HTTP server for AI-assisted character p
 
 ## Daisy production deployment
 
-On the authorized private network, connect to `https://mcp.hp-z4.penic.net/character/mcp` and call `get_context({})`. The current build is `5a04e27e5efb3a4612d383a3060ce93689109033`, contract `1.0`, with 27 callable tools on the `daisy / master-body` binding. The production filename token is dotted. Project lifecycle writes are enabled for the authorized Master Body release root. Publication still requires explicit owner approval tied to the exact reviewed selection and publication plan. For effective permissions and detailed path conventions, call `get_context({"detail":"full"})`.
+On the authorized private network, connect to `https://mcp.hp-z4.penic.net/character/mcp` and call `get_context({})`. The latest [recorded production readback](docs/handoffs/121-scoped-documentation-production.md#final-engineering-acceptance) reported build `b92cfb87be075121ae825033287b515da80aefe3`, contract `1.0`, with 32 callable tools on the `daisy / master-body` binding. The production filename token is dotted. Project lifecycle writes are enabled for the authorized Master Body release root. Publication still requires explicit owner approval tied to the exact reviewed selection and publication plan. For effective permissions and detailed path conventions, call `get_context({"detail":"full"})`.
 
 For the disposable acceptance workflow, see the [r02 runbook](docs/mcp-guides/r02_validation.md) and [verification matrix](docs/handoffs/daisy-back-r02-acceptance-matrix.md).
 
@@ -21,6 +21,8 @@ python3 -m venv .venv
 Add `http://127.0.0.1:8765/mcp` to an MCP client using Streamable HTTP. Use `--port` to change the listening port. The server binds to loopback and writes request and lifecycle logs to the terminal. See [SECURITY.md](SECURITY.md) for network access and reporting.
 
 For a disposable project lifecycle run, see the [gate 6 operator bootstrap and verification matrix](docs/handoffs/lifecycle-validation-acceptance.md) and [fresh-client MCP runbook](docs/mcp-guides/lifecycle_validation.md).
+
+For the Phase 1 candidate, see the [rollout proposal](docs/handoffs/comfyui-phase1-rollout.md) and [independent acceptance procedure](docs/handoffs/comfyui-phase1-coordinator.md#independent-coordinator-acceptance).
 
 For disposable generation, use the [validation bootstrap commands and discovery checks](docs/mcp-guides/comfy_generate.md#disposable-generation-validation).
 
@@ -44,6 +46,7 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | [`analyze_image_region`](docs/mcp-guides/analyze_image_region.md) | Pinned job PNG, optional native box, aligned comparison and binary mask. | Exact native statistics, tiled coverage, global differences and components, and optional pinned JSON and mismatch PNG evidence. |
 | `review_images` | Base and result, with optional crop boxes, mask, ordered panels, or named pixel checks. | Comparison and diagnostic images, artifact pins, and JSON evidence. |
 | `comfy_generate` | A submission UUID and settings for the selected workflow. | A job record and status, with the executed graph and raw output hash when the job completes. |
+| [`generation_batch`](docs/mcp-guides/generation_batch.md) | A batch UUID and ordered enabled versioned recipe arguments. | A pinned plan, recoverable submission attempts, progress and sealed evidence. |
 | [`canvas_geometry`](docs/mcp-guides/canvas_geometry.md) | Pinned job PNG and extension margins or enlargement method. | Pinned canvas and outpaint masks, regional or Real-ESRGAN handoff, or independent geometry verification. |
 | [`regional_generation`](docs/mcp-guides/regional_generation.md) | Pinned native PNGs for prepare, or a prepare plan and completed Qwen receipt pin for restore. | Staged generation inputs or a verified aligned donor and protected-edit preview arguments. |
 | `artifact_source_packet` | Pinned originals, piece IDs, and observations. | Source inventory, native crops, a contact sheet, and provenance. |
@@ -52,6 +55,10 @@ Start with `--edit-root /path/to/job-root` to enable the image and artifact tool
 | `prepare_candidates` | An active release root, optional working folder, filename mappings or archive selectors, and `project_id` for a configured project. | Next-minor seed and archive plan, exact write or resume arguments, and a verified archive receipt. |
 | `prepare_approval_set` | An intended release version, exact owner-selected members and hashes, an optional PNG overview, and an optional authorized project ID. | An immutable review packet with a selection ID and version 1 review manifest pending owner review. |
 | `publish_approved_set` | A pinned review manifest, intended version, prior manifest pin for supersession, and optional authorized project ID. Writes require a pinned project decision or inline caller attestation for the exact publication review. | A publication plan or verified active manifest, archive evidence, and receipt. |
+
+Add `--enable-geometry-review` with `--edit-root` to enable [native view comparisons](docs/mcp-guides/compare_native_views.md) and [regional and eight-view review cards](docs/mcp-guides/build_review_card.md). These tools use CPU processing and pinned job PNGs.
+
+Enable `--enable-structural-exchange` on a standalone `--edit-root` to validate and stage pinned beauty, structural maps, and scene metadata. [Structural exchange guide and synthetic example](docs/mcp-guides/stage_structural_exchange.md)
 
 Add `--comfy-url http://127.0.0.1:8188` to enable generation on a local ComfyUI instance. The default `solid_color` workflow is a connectivity probe that generates a solid-color PNG. Add `--enable-qwen-reference` with both `--edit-root` and `--comfy-url` to enable the reference-guided workflow. Add `--enable-native-inpaint` with the same bindings to enable `masked_inpaint` and `reference_inpaint`. [Native inpaint and receipts](docs/mcp-guides/comfy_generate.md#native-qwen-inpainting)
 

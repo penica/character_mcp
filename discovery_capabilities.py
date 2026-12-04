@@ -3,6 +3,7 @@
 import comfy_generation
 import feature_selection as selection
 import file_inspection as inspection
+import geometry_review as geometry
 import image_region_analysis as analysis
 import native_image
 import production_discovery as inventory
@@ -147,6 +148,26 @@ def describe_capabilities(tools: list[str], config: ProjectConfig | None, has_jo
                 "panel_edge": review_images.PANEL_LIMIT, "inline_preview_edge": review_images.PREVIEW_LIMIT,
             },
         ),
+        **({
+            "native_view_comparison": describe(
+                "compare_native_views", job, bases=("job_root",), file_types=(".png",),
+                limits={
+                    "views": geometry.MAX_VIEWS, "input_bytes": native_image.MAX_BYTES,
+                    "input_pixels": geometry.MAX_INPUT_PIXELS, "image_edge": geometry.MAX_EDGE,
+                    "measured_pixels": geometry.MAX_METRIC_PIXELS, "scanline_segments": geometry.MAX_SCANLINE_SEGMENTS,
+                    "packet_png_bytes": geometry.MAX_PACKET_BYTES,
+                },
+            ),
+            "review_card": describe(
+                "build_review_card", job, bases=("job_root",), file_types=(".png",),
+                limits={
+                    "views": geometry.MAX_VIEWS, "input_bytes": native_image.MAX_BYTES,
+                    "input_pixels": geometry.MAX_INPUT_PIXELS, "image_edge": geometry.MAX_EDGE,
+                    "comparison_pixels": geometry.MAX_METRIC_PIXELS, "sheet_pixels": geometry.MAX_CARD_PIXELS,
+                    "landmarks_per_view": geometry.MAX_CARD_LANDMARKS,
+                },
+            ),
+        } if "compare_native_views" in tools else {}),
         "exact_preview": describe(
             "protected_edit", job, bases=("job_root",), file_types=(".png",),
             limits={

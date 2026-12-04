@@ -1,0 +1,397 @@
+{
+  "sessions": {
+    "standalone-before-restart": {
+      "protocol": "2025-11-25",
+      "build": "fad605ef24fe3fe90fb9b38b6e76456994b8ab23",
+      "binding": {
+        "project_id": null,
+        "job_id": null,
+        "environment": "production"
+      },
+      "tools": [
+        "align_reference",
+        "analyze_image_region",
+        "artifact_source_packet",
+        "artifact_stage_packet",
+        "artifact_verify_replay",
+        "build_edit_mask",
+        "build_review_card",
+        "canvas_geometry",
+        "comfy_generate",
+        "compare_native_views",
+        "generation_batch",
+        "get_context",
+        "get_tool_guide",
+        "normalize_image_color",
+        "prepare_approval_set",
+        "prepare_candidates",
+        "prepare_donor",
+        "protected_edit",
+        "publish_approved_set",
+        "review_images",
+        "select_native_feature",
+        "stage_structural_exchange"
+      ],
+      "resources": [
+        "character://schemas/structural_exchange/v1"
+      ],
+      "generation_workflows": {
+        "solid_color": "connectivity_probe",
+        "structure_control": "unchecked"
+      },
+      "phase1_guide_calls": {
+        "build_review_card": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "build_review_card"
+          }
+        },
+        "comfy_generate": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "comfy_generate"
+          }
+        },
+        "compare_native_views": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "compare_native_views"
+          }
+        },
+        "generation_batch": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "generation_batch"
+          }
+        },
+        "stage_structural_exchange": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "stage_structural_exchange"
+          }
+        }
+      }
+    },
+    "standalone-after-restart": {
+      "protocol": "2025-11-25",
+      "build": "fad605ef24fe3fe90fb9b38b6e76456994b8ab23",
+      "binding": {
+        "project_id": null,
+        "job_id": null,
+        "environment": "production"
+      },
+      "tools": [
+        "align_reference",
+        "analyze_image_region",
+        "artifact_source_packet",
+        "artifact_stage_packet",
+        "artifact_verify_replay",
+        "build_edit_mask",
+        "build_review_card",
+        "canvas_geometry",
+        "comfy_generate",
+        "compare_native_views",
+        "generation_batch",
+        "get_context",
+        "get_tool_guide",
+        "normalize_image_color",
+        "prepare_approval_set",
+        "prepare_candidates",
+        "prepare_donor",
+        "protected_edit",
+        "publish_approved_set",
+        "review_images",
+        "select_native_feature",
+        "stage_structural_exchange"
+      ],
+      "resources": [
+        "character://schemas/structural_exchange/v1"
+      ],
+      "generation_workflows": {
+        "solid_color": "connectivity_probe",
+        "structure_control": "unchecked"
+      },
+      "phase1_guide_calls": {
+        "build_review_card": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "build_review_card"
+          }
+        },
+        "comfy_generate": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "comfy_generate"
+          }
+        },
+        "compare_native_views": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "compare_native_views"
+          }
+        },
+        "generation_batch": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "generation_batch"
+          }
+        },
+        "stage_structural_exchange": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "stage_structural_exchange"
+          }
+        }
+      }
+    },
+    "project-bound": {
+      "protocol": "2025-11-25",
+      "build": "fad605ef24fe3fe90fb9b38b6e76456994b8ab23",
+      "binding": {
+        "project_id": "phase129-fixture",
+        "job_id": "readiness",
+        "environment": "production"
+      },
+      "tools": [
+        "align_reference",
+        "analyze_image_region",
+        "artifact_source_packet",
+        "artifact_stage_packet",
+        "artifact_verify_replay",
+        "build_edit_mask",
+        "build_review_card",
+        "canvas_geometry",
+        "comfy_generate",
+        "compare_native_views",
+        "discover_artifacts",
+        "export_job_results",
+        "generation_batch",
+        "get_context",
+        "get_tool_guide",
+        "inspect_file",
+        "normalize_image_color",
+        "prepare_approval_set",
+        "prepare_candidates",
+        "prepare_donor",
+        "protected_edit",
+        "publish_approved_set",
+        "record_edit",
+        "resume_protected_workflow",
+        "review_images",
+        "select_native_feature",
+        "stage_project_inputs"
+      ],
+      "resources": [],
+      "generation_workflows": {
+        "solid_color": "connectivity_probe",
+        "structure_control": "unchecked"
+      },
+      "phase1_guide_calls": {
+        "build_review_card": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "build_review_card"
+          }
+        },
+        "comfy_generate": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "comfy_generate"
+          }
+        },
+        "compare_native_views": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "compare_native_views"
+          }
+        },
+        "generation_batch": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "generation_batch"
+          }
+        },
+        "generation_readiness": {
+          "name": "get_tool_guide",
+          "arguments": {
+            "tool_name": "generation_readiness"
+          }
+        }
+      }
+    }
+  },
+  "standalone": {
+    "exchange": {
+      "manifest": {
+        "path": "exchange-fixture/manifest.json",
+        "sha256": "d04f7dba472516289d213d3bd52c35f9900be429751dc0bc2fe9b5540ce464aa"
+      },
+      "validate_status": "validated",
+      "stage_status": "verified",
+      "plan_sha256": "0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed",
+      "receipt": {
+        "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/exchange-receipt.json",
+        "sha256": "f597a604aa6a93e38fc5c19df8821666617c23d8bb897a8e87b94bf554a57832",
+        "bytes": 2125
+      },
+      "depth": {
+        "bytes": 586,
+        "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/conditioning/relative_depth.png",
+        "sha256": "2538a1645c57a94dd5297766a91cc53afce438ca274bfc0ae422abaa15b9655c"
+      },
+      "reference": {
+        "path": "artifact-packets/structural_exchange/0e7982ad7b79effcb798f93eba5e4da01dd8b76487242c59a00873b86e72ceed/sources/beauty.png",
+        "sha256": "ac4660f33add8a936d21d23206cc6bc44cda15c0130b3a3b4bd711f2a8852884"
+      }
+    },
+    "batch": {
+      "plan": "planned",
+      "submit": "active",
+      "settled": "settled",
+      "plan_sha256": "2286537c977f65ea57971e04cfc9a331b4e8ebd894a6285891fdfbb3b7161c6f",
+      "state": {
+        "path": "character-mcp-batch-12900000-0000-4000-8000-000000000001.json",
+        "sha256": "543fb4b8058ada9749fe067957bb60b735fea82b9b2594bd5f3ae1a0448ae216"
+      },
+      "export": {
+        "path": "artifact-packets/generation-batch/f69a1c3b7d4fe67a36c41cd03c28806349041a15a66212067949485fc1872693/members.json",
+        "sha256": "ab4b2f37f8210c9a8f5c4bc1d4b8a012516686d7b0c8ba6de0ed7d779cdee5bb"
+      },
+      "attempts": [
+        {
+          "submission_key": "8a6ba869-967e-5fa0-b9a7-a05ec2eda942",
+          "status": "completed",
+          "prompt_id": "c3fb3e8d-e7de-4974-945d-3b841a645f03",
+          "outputs": [
+            {
+              "path": "character-mcp-comfy-8a6ba869-967e-5fa0-b9a7-a05ec2eda942/raw.png",
+              "sha256": "3511e7187cd30013f1d17ad5dbd9fb89f3340e9450fb6ccc72be4c89982a3aa7"
+            }
+          ],
+          "record_ref": {
+            "path": "character-mcp-comfy-8a6ba869-967e-5fa0-b9a7-a05ec2eda942/job.json",
+            "sha256": "37079f24e84111354a679c35215edf817f4613e21d3cf21e1b1eb2416fa0234d"
+          }
+        },
+        {
+          "submission_key": "8ffcb5a8-7a14-53c1-8a88-fc1164806292",
+          "status": "completed",
+          "prompt_id": "278f15bd-c96b-441d-bcf8-288d1209d634",
+          "outputs": [
+            {
+              "path": "character-mcp-comfy-8ffcb5a8-7a14-53c1-8a88-fc1164806292/raw.png",
+              "sha256": "94b11700198aac3e77a9886194a00c1724cebec9f78cccf440c134b944799eed"
+            }
+          ],
+          "record_ref": {
+            "path": "character-mcp-comfy-8ffcb5a8-7a14-53c1-8a88-fc1164806292/job.json",
+            "sha256": "64942088eaa17165cb9fa141d03c39686c950d9f00daa902bb874b726f24d1b2"
+          }
+        },
+        {
+          "submission_key": "14f93e35-61b9-527c-a385-cd4c41da53b4",
+          "status": "completed",
+          "prompt_id": "b2beb107-81d9-434a-8216-686af3f153e3",
+          "outputs": [
+            {
+              "path": "character-mcp-comfy-14f93e35-61b9-527c-a385-cd4c41da53b4/raw.png",
+              "sha256": "d4624a5bccbf418c2da08459b4b61e9834ca4c775f6e655bbb464ec0b0d6dcc7"
+            }
+          ],
+          "record_ref": {
+            "path": "character-mcp-comfy-14f93e35-61b9-527c-a385-cd4c41da53b4/job.json",
+            "sha256": "1aa9279759b2c6a791f32428f14bd92985660e25ca36b8dee6fa8758c1177c2c"
+          }
+        }
+      ],
+      "new_submissions_after_restart": 1,
+      "verified_control_uploads": 3
+    },
+    "comparison": {
+      "evidence": {
+        "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/evidence.json",
+        "sha256": "59f2560a2c398329780abbf42c4944486d17936e495f51728af34ed581100e7d"
+      },
+      "artifacts": {
+        "01-rgb-delta.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/01-rgb-delta.png",
+          "sha256": "4e80e6570e434e44b8b71d8e294509d737cd1d0bc0068c2d435fdb4abf91f152"
+        },
+        "01-silhouette.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/01-silhouette.png",
+          "sha256": "e8fc30ab001fa772bfbd88da630e99bfead5a79ecff73583fcbe79a9a5c47deb"
+        },
+        "01-contour.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/01-contour.png",
+          "sha256": "7beffb6c5b01ea38d26e5d694355bd9b2ee60431a23a376f178474cbf299d7e9"
+        },
+        "02-rgb-delta.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/02-rgb-delta.png",
+          "sha256": "4e80e6570e434e44b8b71d8e294509d737cd1d0bc0068c2d435fdb4abf91f152"
+        },
+        "02-silhouette.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/02-silhouette.png",
+          "sha256": "a37fd143a37f888f555b7ced8bdfbd6a060a69271720d3275d22e9b272fac1b4"
+        },
+        "02-contour.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/02-contour.png",
+          "sha256": "3ad323333862075c1c9f743ea14864bbbbaaca1f31bf32bea2e9d928a1a1da91"
+        },
+        "03-rgb-delta.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/03-rgb-delta.png",
+          "sha256": "4e80e6570e434e44b8b71d8e294509d737cd1d0bc0068c2d435fdb4abf91f152"
+        },
+        "03-silhouette.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/03-silhouette.png",
+          "sha256": "e15a3e2fafad4e5be1b318fda18d25184a4d2425961bb0c8d406f96400c3231b"
+        },
+        "03-contour.png": {
+          "path": "artifact-packets/geometry-comparison/28c1240aa3eabe5a2c64917077d9b5086573e24b680896f972ad6e02ef9e39f0/03-contour.png",
+          "sha256": "1fbe1c341fc2cee3fd833046784f5db7da897cb1bce553b7b5fa85447e307684"
+        }
+      },
+      "silhouette_iou": [
+        0.984375,
+        0.984375,
+        0.984375
+      ]
+    },
+    "card": {
+      "evidence": {
+        "path": "artifact-packets/geometry-review-card/7b3f903953be30e42bfed4fc8f0586ab181b01572796ebbf5b3ceb2cd4d92418/evidence.json",
+        "sha256": "75efe6f8589adc2628922abc37b4484e2eadb281710d57f343ed902100f22732"
+      },
+      "artifacts": {
+        "card.png": {
+          "path": "artifact-packets/geometry-review-card/7b3f903953be30e42bfed4fc8f0586ab181b01572796ebbf5b3ceb2cd4d92418/card.png",
+          "sha256": "b7ad61fc345191f9078a0bbcda4c472021f949a901d3a888edba30b98004cd38"
+        }
+      },
+      "direct_changed_pixels": [
+        256,
+        256,
+        256
+      ]
+    }
+  },
+  "readiness": {
+    "guide_status": "available",
+    "report_pin": {
+      "path": "readiness.json",
+      "sha256": "d32a8bd66f41bcfb88b08067c5fc79f6fe00c76f7e26c9d436b2b00b7d9351a0"
+    },
+    "historical_build": "1cb49d1c9326118a716b9dac5f08b887d4301089",
+    "verified_rows": [
+      "| `solid_color` | yes | yes | verified | `550fc9517d089e16a9dc8004c021c1b4642c454f03483b0653cd0f014db58771` |",
+      "| `upscale_detail` | no | yes | verified | `7ce2aff8c5d5919e2f2fe698083c9d036fcefb9ba5ea767a4bba53e397d4b6f2` |",
+      "| `text_to_image` | no | yes | verified | `91034fc65166eac3563281020469ef5ae7525a094c51be644c257c965412e06f` |",
+      "| `image_to_image` | no | yes | verified | `91a02133d35e783eab79278f82a8a10281815f8e07408c8ac529d74c7560df82` |",
+      "| `multi_reference_generate` | no | yes | verified | `71baa22ce3998799012c21ab5165070307b2eeb1463aaaadff15004a6b7a0551` |",
+      "| `qwen_reference` | no | yes | verified | `cd024d6befd0229241f750f6f7560b94286548e00926b3506fa43d63818a037a` |",
+      "| `masked_inpaint` | no | yes | verified | `4279716019919953ab70eaa8f623dd8b2ddbfb797a7871a4247d9d63da468b16` |",
+      "| `reference_inpaint` | no | yes | verified | `a21852b38060323fa7cd1a748f6f2b09240a9397258f81831e0ceb51651c8c11` |",
+      "| `structure_control` | yes | yes | verified | `260d66b2960f0abee582d5dec643402e7eb8ff0e2da0a8e75859d192939cf1f6` |"
+    ]
+  },
+  "result": "passed"
+}

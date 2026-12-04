@@ -6,6 +6,14 @@ User-facing changes are recorded here. Versioning and release steps are describe
 
 ### Added
 
+- Add opt-in pinned native image comparisons and deterministic regional and eight-view review cards with mirror and duplicate evidence. [Issue #129 E/F](https://github.com/penica/character_mcp/issues/129)
+
+- Add opt-in validation and sealed staging for renderer-neutral structural exchanges, with byte-exact sources and explicit conditioning PNG recipes. [Issue #129](https://github.com/penica/character_mcp/issues/129)
+
+- Add opt-in durable generation batches with pinned plans, server-side scheduling across disconnects and restarts, single-job recovery, selective retries, and sealed evidence export. [Issue #129](https://github.com/penica/character_mcp/issues/129)
+
+- Offer an opt-in generation readiness guide backed by an operator-pinned disposable job report. [Issue #129](https://github.com/penica/character_mcp/issues/129)
+
 - Support reviewed, byte-local Markdown maintenance with workstream classes, exact template grants, digest-pinned instruction changes, and exact checksum verification. [Issue #121](https://github.com/penica/character_mcp/issues/121)
 
 - Discover and read project registries through the existing Character MCP connection. Large JSON registries support hash-pinned paging, and one shared registry can hold distinct grants for several release roots. [PR #119](https://github.com/penica/character_mcp/pull/119)

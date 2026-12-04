@@ -11,13 +11,15 @@ from pydantic import ConfigDict, Field, RootModel
 from typing_extensions import NotRequired, TypedDict
 
 from comfy_generation import (
-    MAX_BYTES, MAX_PIXELS, PNG_LIMIT, QWEN_MAX_STEPS, QWEN_ROLES, QWEN_SEED_BITS, SOLID_MAX_EDGE,
+    MAX_BYTES, MAX_PIXELS, PNG_LIMIT, QWEN_MAX_STEPS, QWEN_ROLES, QWEN_SEED_BITS, SOLID_MAX_EDGE, tracked_workflow,
 )
 from discovery_capabilities import describe_capabilities
 from discovery_policies import PublicPolicies, describe_policies, tool_schema_sha256
 from discovery_summaries import ToolSummary, summarize_tool
 import flux_image_recipes as flux_images
 from flux_text_to_image import describe_recipe
+from generation_batch import EXPORT_LIMIT, MAX_ATTEMPTS, MAX_MEMBERS
+from generation_readiness import GUIDE_NAME as READINESS_GUIDE, readiness_guide
 from guide_ack import GUIDE_SELECTORS, GuideToken, guide_policy, issue_ack, read_guide
 from upscale_detail import WORKFLOW as UPSCALE_WORKFLOW, ModelPin, describe_recipe as describe_upscale
 from z_image_structure import WORKFLOW as STRUCTURE_WORKFLOW, describe_recipe as describe_structure_recipe
@@ -208,6 +210,7 @@ def register_discovery(
     workflows: list[str], server_version: str, environment: Environment,
     validation_url: str | None, lifecycle_project_root: bool, r02_validation: bool = False,
     r03_validation: bool = False, lifecycle_validation: bool = False,
+    generation_readiness: tuple[str, str] | None = None,
 ):
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     async def get_context(
@@ -252,12 +255,14 @@ def register_discovery(
             "analyze_image_region": job_base,
             "select_native_feature": job_base,
             "review_images": job_base,
+            **{name: job_base for name in ("compare_native_views", "build_review_card") if name in tools},
             "prepare_candidates": job_base,
             "prepare_donor": job_base,
-            **({"generate_variations": job_base} if "generate_variations" in tools else {}),
+            **{name: job_base for name in ("generate_variations", "generation_batch") if name in tools},
             "canvas_geometry": job_base,
             **({"regional_generation": job_base} if "regional_generation" in tools else {}),
             "normalize_image_color": job_base,
+            **({"stage_structural_exchange": job_base} if "stage_structural_exchange" in tools else {}),
             "prepare_candidates.with_project_id": project_base,
             "prepare_approval_set": lifecycle_base,
             "publish_approved_set": lifecycle_base,
@@ -272,7 +277,9 @@ def register_discovery(
                     "artifact_verify_replay", "build_edit_mask", "canvas_geometry", "comfy_generate",
                     "export_job_results", "prepare_approval_set", "prepare_candidates", "prepare_donor",
                     "normalize_image_color", "protected_edit", "publish_approved_set", "review_images", "select_native_feature",
-                    *(["generate_variations"] if "generate_variations" in tools else []),
+                    *(name for name in ("compare_native_views", "build_review_card") if name in tools),
+                    *(["stage_structural_exchange"] if "stage_structural_exchange" in tools else []),
+                    *(name for name in ("generate_variations", "generation_batch") if name in tools),
                     *(["regional_generation"] if "regional_generation" in tools else []),
                 ],
             },
@@ -302,6 +309,8 @@ def register_discovery(
             extra_guides.add("r03_validation")
         if lifecycle_validation:
             extra_guides.add("lifecycle_validation")
+        if generation_readiness is not None:
+            extra_guides.add(READINESS_GUIDE)
         guide_names = sorted(set(tools) | {"acceptance", *WORKFLOW_GUIDES} | extra_guides)
         guide_calls = {
             name: {"name": "get_tool_guide", "arguments": {"tool_name": name}}
@@ -363,6 +372,14 @@ def register_discovery(
         )
         if destinations is not None:
             destinations.update(bundle_destinations)
+        capabilities = describe_capabilities(tools, config, has_job_root)
+        if "generation_batch" in tools:
+            capabilities["generation_batch"] = {
+                "available": True, "tool": "generation_batch", "reason": None,
+                "workflows": [workflow for workflow in enabled_workflows if tracked_workflow(workflow)],
+                "path_bases": ["job_root"], "file_types": [".json", ".png"],
+                "limits": {"members": MAX_MEMBERS, "attempts_per_member": MAX_ATTEMPTS, "export_bytes": EXPORT_LIMIT},
+            }
         solid_enabled = "solid_color" in enabled_workflows
         qwen_enabled = "qwen_reference" in enabled_workflows
         return DiscoveryResult({
@@ -388,7 +405,7 @@ def register_discovery(
                 },
             },
             "generation_workflows": enabled_workflows,
-            "capabilities": describe_capabilities(tools, config, has_job_root),
+            "capabilities": capabilities,
             "job_retention": {
                 "policy": "operator_managed" if has_job_root else None,
                 "automatic_cleanup": False if has_job_root else None,
@@ -456,7 +473,10 @@ def register_discovery(
         acknowledgment_challenge to obtain guide_ack."""
         markdown = None
         try:
-            if tool_name in WORKFLOW_GUIDES:
+            if tool_name == READINESS_GUIDE:
+                if generation_readiness is not None and config is not None:
+                    markdown = readiness_guide(config.job_root, generation_readiness, workflows, server_version)
+            elif tool_name in WORKFLOW_GUIDES:
                 markdown = read_packaged_file(REPO_ROOT, WORKFLOW_GUIDES[tool_name]).decode("utf-8")
             elif tool_name in PROJECT_OWNER_TOOLS:
                 markdown = read_packaged_file(GUIDE_DIRECTORY, "project_owner_decision.md").decode("utf-8")
