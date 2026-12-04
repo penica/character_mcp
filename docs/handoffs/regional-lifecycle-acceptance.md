@@ -25,7 +25,7 @@ The regional writer also advertises both reference-generation workflows. It runs
 
 The protected edit fixture uses an approved synthetic Body image as a permitted supporting input and checks each result independently against that source. It changes exactly 400 RGB pixels inside the permission mask, preserves all samples outside it, and exercises native crop readback. The legacy regional composite is staged and verified separately. The test exercises authority substitution with the unapproved duplicate's hash, wrong hash, missing review and publication consent, incomplete membership, cross-workstream export and publication, mismatched decision intent and bytes changed after approval. Deliberate file drift occurs only inside the disposable fixture.
 
-## Production read-only checkpoint
+## Historical production read-only checkpoint
 
 The HTTPS endpoint returned build `134c2b55b018adb2d64dc9c2d84054da9c107dca` with the `daisy / master-body` binding and 32 tools. Body release validation passed with no findings at `01_Character_Masters/Master Character/Master Body`. Regional and Face release validation failed at the grant boundary. No mapped assets were advertised. The regional folder physically contains the legacy PNG and companion and lacks an active manifest and regional AGENTS.md. The exact hashes and authority scope are recorded in the coordinator plan. The same binding accepted a read-only staging plan for these three pinned paths with no blockers or mapped authority metadata. Only the plan ran.
 
@@ -39,7 +39,7 @@ The regional governance fixture uses sibling Markdown targets. Generic governanc
 
 The fixture verifies 1536 × 1536 PNG handling and protected compositing. FLUX.2 Klein text-to-image and image-to-image accept dimensions through 1024 in multiples of 16. The two-reference recipe fixes both input and output at 512 × 512. Regional crop and restore can prepare a smaller generation input, then place the returned donor on the native canvas under a pinned permission mask. Synthetic ComfyUI responses exercised the public generation handoffs. Actual inference and production deployment were outside the fixture. See the [generation guide](../mcp-guides/comfy_generate.md) and [regional generation guide](../mcp-guides/regional_generation.md).
 
-The operator must authorize any separate regional production service, route and connector. The fixture uses an internal SDK client over the public MCP transport contract. External ChatGPT coordinator acceptance and real owner approval remain separate.
+The canonical connection serves all Daisy production workstreams through project-relative paths and exact grants. The disposable fixture uses an internal SDK client over the public MCP transport contract.
 
 The fixture grants exact first-release destinations and a release version without precomputing future hashes. Publication derives each identity from the reviewed encoded bytes and binds it to the owner decision. Registry transitions reopen the completed publication receipt using its plan SHA-256.
 
@@ -53,3 +53,84 @@ PYTHONPATH=tests python -m unittest -v \
   test_streamable_http.StreamableHTTPTest.test_regional_generation_public_round_trip \
   test_native_inpaint.NativeInpaintTests.test_reference_inpaint_from_prepare_to_approved_replay
 ```
+
+## Final engineering acceptance
+
+On 2026-12-04 UTC, a fresh Streamable HTTP client initialized on
+`https://mcp.hp-z4.penic.net/character/mcp` and independently verified build
+`b92cfb87be075121ae825033287b515da80aefe3`, protocol `2025-03-26`, contract
+`1.0`, binding `daisy / master-body / production`, 32 tools, 41 successful
+guide calls and eight successful resource reads. The reported tool schema
+SHA-256 was `431cec7d81d104d4a1769979488273f0667cdd1208d1a3f506c99bc7c022295a`.
+
+The coordinator's supplied handover is the owner-reported production
+evidence for regional staging, export and validation authorization on
+`4017daaa4bcd66b8538536146f1b1af6ba25752a`. The fresh worker provided
+independent read-only MCP evidence on `b92cfb8`, including a combined
+staging plan and the two release validator responses below. The disposable
+mutation suite passed, including the eight-member first-release fixture,
+derived card, legacy source retention, governance and cross-workstream
+rejections. Together these checks complete the engineering work for #115.
+
+### Registry and source authority
+
+Registry discovery returned 11 verified entries at offsets 0 and 8.
+All 11 were reopened using their discovered pins. JSON pagination continued
+to completion wherever advertised. The Master Asset Registry JSON exposed
+599 rows at SHA-256 `10539da86a3c16a8a1dc89599aed6243842b65b6e66a506dd887f4d949a51b0e`.
+The raw `registry-source-matches.json` contains the exact regional authority
+row and all eight Body member identities.
+
+- `hips-pelvis-glutes-v1-1` resolved to `01_Character_Masters/Hips_Pelvis_and_Glutes/Master_Hips_Pelvis_Glutes_v1.1.png`, `verification: verified`, SHA-256 `c0fc01759bf7f6ed6b75c245799746661e864fbdef998b5ac1077ab93acd0b22`. Mapping fields `authority_status: APPROVED_REGIONAL_ONLY` and `authority_scope: Approved external hip/pelvis/gluteal geometry.`. The registry row reports `approval_status: APPROVED_REGIONAL_ONLY`.
+
+- `master-body-back-v1-2` resolved to `01_Character_Masters/Master Character/Master Body/Daisy_Back_v.1.2.png`, `verification: verified`, SHA-256 `a35f1533623729cb98d24c8a17d085c986ba552853002a40fdb7e27539a6df43`. Mapping fields `authority_status: APPROVED` and `authority_scope: release_and_derivatives`. The registry row reports `approval_status: APPROVED`.
+
+
+The regional source PNG was independently reopened in hash mode. Its legacy
+companion Markdown SHA-256 was `fd837dfbe6a0d816c3e7706b2705630ce43cc52a7aeed74e04e45b432a2c8f4a`.
+The two mapped assets were submitted together to `stage_project_inputs` with
+`execution: plan`. Response `status: planned`, `blockers: []`,
+plan SHA-256 `2c272360feb2d50bfafd2843a9ab62760422d6db802cddbd7eba79b31386bf45`. Both inputs retained the
+mapped registry identity, authority scope and exact hash.
+
+### Release verification
+
+Master Body discovery reported `v1.2`, manifest authority status
+`approved_active`, scope `release_and_derivatives`, manifest SHA-256
+`496207643b5e6e88a8bcc2844de2b67c7677e85b7f457ea670ff091e9aaffce7`. All eight entries matched their manifest
+pins, and individual pinned hash-mode reopens agreed.
+
+| Member ID | Verified SHA-256 |
+| --- | --- |
+| front | `9fef863986783a7b7d2771c5b834658c939a386c5ed4c00074c24c6a6b5e1259` |
+| front right | `f3d5f588e9ce7d5ee4f0e7519c51d6e57e43de205e665a95818d693efa32d805` |
+| right | `a30ea5019247d98e3211186140d1748fbb69efd6b51d6f3d1552b3b65ae15486` |
+| rear right | `5ee25f1676e6187da4e333fcfd3ca9f0c4ee0d98b0f142aa03c9c765a23c45ec` |
+| back | `a35f1533623729cb98d24c8a17d085c986ba552853002a40fdb7e27539a6df43` |
+| rear left | `4cb17417afce316ca312ea520118fbfb66d0ac7e75b12f285e32093d9b5fa291` |
+| left | `90d4dc984cd410e54dde6616c249dfbcab12192815e541de3a176788e08f0043` |
+| front left | `584b12e209b83c8f086f46940b267249276667b252507434e73db35879e3be52` |
+
+Both release validators used `scope.mode: release` and `persist: false`.
+
+- Master Body returned `pass` with zero errors, warnings, unavailable checks
+  or omitted findings.
+- Hips/Pelvis/Glutes returned `fail` with one error
+  (`active_release / active_manifest_invalid`) and two unavailable checks
+  (`release_panels` and `release_archive`, both
+  `active_manifest_unverified`). Its exact `01_Character_Masters/Hips_Pelvis_and_Glutes/SET_MANIFEST.json` returned
+  `file_unavailable` in inspection and release discovery returned
+  `path_unavailable`. These HTTPS results establish that the active
+  regional manifest could not be opened and leave the underlying filesystem
+  cause undetermined. The legacy regional source authority was independently
+  verified through the registry mapping.
+
+The owner-reported project state is still pre-publication, with the legacy
+regional active manifest absent. Owner art, the actual owner decision and
+first real publication remain separate work. The independent evidence
+covers the HTTPS application interface. External ChatGPT connector acceptance
+and production checksum writes were outside the run.
+
+Local evidence is indexed by `/tmp/character-final-readback-dir`. Its
+launcher handoff links the detailed report and raw MCP responses in
+`/tmp/character-mcp-verification.PIsnyJ/`.

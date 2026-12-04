@@ -15,7 +15,7 @@ The rollout also repeated both #121 owner-file governance calls in plan mode.
 The regional development plan and its template both returned `planned`, and
 readback verified both original SHA-256 hashes. The separate deployed #121
 handoff is in [PR #126](https://github.com/penica/character_mcp/pull/126).
-Independent coordinator acceptance for #121 remains pending.
+See the [subsequent independent readback](121-scoped-documentation-production.md#final-engineering-acceptance).
 
 The five cases passed in each fresh Codex CLI fixture run, with and without
 guides. The donor and recovery cases stopped at review, release validation
@@ -28,13 +28,14 @@ owner decisions and actual art publication are outside the verified scope.
 Local rollout evidence is in `production-description-rollout.log` under the
 directory named by `/tmp/character-tool-descriptions-dir`.
 
-### Open task audit
+### Related task status
 
-- #121 has deployed, read-only engineering evidence. Independent coordinator
-  acceptance remains pending.
-- #115 has deployed scoped access and disposable first-release engineering
-  evidence. Independent coordinator acceptance and the actual regional first
-  publication remain pending. Face validation still needs its historical ZIP pin.
+- #121 engineering is complete following disposable mutation tests and
+  independent production readback.
+- #115 engineering is complete following disposable first-release tests and
+  [independent production readback](regional-lifecycle-acceptance.md#final-engineering-acceptance).
+  The actual regional first publication remains separate. Face validation
+  still needs its historical ZIP pin.
 - The broader client-contract review remains in progress in `TASKS.md`.
   The #107–#110 engineering checks are recorded there, and external ChatGPT
   rendering remains separate.

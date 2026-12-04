@@ -72,9 +72,71 @@ Replay the identical reviewed write if the transport drops.
   32 tools and nine workflows remained available. Master Body and wardrobe
   release validation passed. The regional release has no active manifest yet.
   Face validation still requires the historical review ZIP pin.
-- Production artwork and owner-created documents were untouched. Independent
-  coordinator verification of the deployed documentation grants is pending.
+- Production artwork and owner-created documents were untouched during
+  the deployment checks.
 - The operator can remove the scoped-document service override and restart
   Character MCP with the preserved canonical build `4017daaa`. Confirm the
   same HTTPS endpoint and the original `daisy / master-body` binding.
   Preserve the job store, project files and ComfyUI service.
+
+## Final engineering acceptance
+
+On 2026-12-04 UTC, a fresh Streamable HTTP client initialized on
+`https://mcp.hp-z4.penic.net/character/mcp` and independently verified build
+`b92cfb87be075121ae825033287b515da80aefe3`, protocol `2025-03-26`, contract
+`1.0`, binding `daisy / master-body / production`, 32 tools, 41 successful
+guide calls and eight successful resource reads. The reported tool schema
+SHA-256 was `431cec7d81d104d4a1769979488273f0667cdd1208d1a3f506c99bc7c022295a`.
+
+The disposable mutation suite and the independent production readback
+complete the engineering acceptance for #121. Full context showed 23 exact
+workstream roots with direct-child grants for `DEVELOPMENT_PLAN.md` and
+`REVIEW.md`, one separate exact template grant, and an empty
+`markdown_instructions` map. Typed publication status remains separately granted.
+
+### 01_Character_Masters/Hips_Pelvis_and_Glutes/DEVELOPMENT_PLAN.md
+
+- Unique native anchor `## 14. Resume point` including its trailing LF.
+- `append_markdown_text`, `execution: plan`, `status: planned`. Verified the 43-byte insertion at byte 8497 and independently computed the proposed digest.
+- Before SHA-256 `0db486676ba202c216abf3831266802af41d3fdc941b85dce540b88258cb5040`.
+- Proposed after SHA-256 `12bc30f13acd9f0eae1065e58b694cb00c3917e582f92b1f4eb05aedc80c5dcd`.
+- Plan SHA-256 `d020c6e2ef129bcbea5e0880657a809309cddd6413815ba85d3d775e49d61701`.
+- Fresh session reopened the full document with `expected_sha256` set to the before hash and returned identical Markdown and metadata.
+
+### 06_Production_Rules/Templates/REGIONAL_MASTER_DEVELOPMENT_PLAN_TEMPLATE.md
+
+- Unique native anchor `## 18. Resume instructions` including its trailing LF.
+- `append_markdown_text`, `execution: plan`, `status: planned`. Verified the 43-byte insertion at byte 12321 and independently computed the proposed digest.
+- Before SHA-256 `062fdbd17fc6c353d7518939751166823d6c4a009d24c4f0b9ee06073dae3be4`.
+- Proposed after SHA-256 `a0bbd4eb75d05c3e645ef78ecd7aae0e897d5cd533a77611e74e472cd48c69d3`.
+- Plan SHA-256 `9de333015d036487067dc35bfe38bc02927059aba210eb51ff8a7691e5a01ffe`.
+- Fresh session reopened the full document with `expected_sha256` set to the before hash and returned identical Markdown and metadata.
+
+### Feet and protected instructions
+
+The Feet workstream used `create_scoped_markdown` for
+`01_Character_Masters/Feet/DEVELOPMENT_PLAN.md`, with a null before hash.
+The target returned `file_unavailable` before and after the
+`planned` response. Plan SHA-256 `00f3c61e5523106c6cf728c18ebd20eb3faa7519f8c1e17dba152ef662b52d0f`, proposed
+content SHA-256 `1ba66d70414d2a8039f8019dc7ea172a17f80eba812cab9d148f9b3762ad56fe`. This exercised the same scoped
+Markdown grant class on an additional workstream. The exact granted non-hips
+basenames probed returned no existing Markdown, so Feet exercised create.
+
+For `01_Character_Masters/AGENTS.md`, both append and replacement plans
+used its actual before hash and a native heading. Each returned
+`status: blocked` with “Use an exact scoped Markdown grant for this target.”
+The pinned readback matched SHA-256
+`c39dd1d456d9d889886e548244373d6a5691418693d47b7e023052d5a6970771`.
+This tests the current configuration with no operator instruction hash grant.
+Operator-approved hash-pair behavior and typed publication-backed status writes
+were outside this run.
+
+The independent production run used plan-only governance calls. Production
+checksum writes and owner decisions were outside the run, as was external
+ChatGPT connector acceptance. Keep the existing endpoint as the single Daisy
+production connection and preserve explicit owner approval for publication
+and registry writes.
+
+Local evidence is indexed by `/tmp/character-final-readback-dir`. Its
+launcher handoff links the detailed report and raw MCP responses in
+`/tmp/character-mcp-verification.PIsnyJ/`.
