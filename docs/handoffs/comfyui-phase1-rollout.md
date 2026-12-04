@@ -1,17 +1,45 @@
-# ComfyUI Phase 1 rollout and rollback proposal
+# ComfyUI Phase 1 production rollout and rollback
 
 [Issue #129](https://github.com/penica/character_mcp/issues/129) ·
 [Independent coordinator procedure](comfyui-phase1-coordinator.md)
 
-Candidate executable tree reviewed here: `fad605ef24fe3fe90fb9b38b6e76456994b8ab23`.
-The loaded systemd configuration read on 2026-12-04 selected
-`b92cfb87be075121ae825033287b515da80aefe3`. The [previous fresh-client
-baseline](121-scoped-documentation-production.md#final-engineering-acceptance)
-recorded 32 tools, contract 1.0, and `daisy / master-body / production`.
-This proposal was prepared using read-only systemd and config inspection.
-Deployment requires separate owner authorization and acceptance on the exact
-release commit. Use that commit as the reported build even if it differs
-from the reviewed executable tree after integration.
+The owner approved production deployment of
+`a0034be447771bb0593210085fa90e799d585bea`. The starting production build
+is `34009d30136602df411fa47e2884635f3a23eb01` with 32 tools, contract 1.0,
+and the `daisy / master-body / production` binding. The production baseline
+already includes the `comfy_generate` summary fix. Rollback must return to
+that build using its retained service override.
+
+## Production verification
+
+Deployed on 2026-12-04 to the canonical Daisy HTTPS endpoint by restarting
+only `character-mcp.service`. The effective drop-in is
+`97-phase1-rollout.conf`. The previous release directory and the
+`96-summary-workflow-choices.conf` baseline were retained. Only the release
+path, reported build and the two requested feature flags changed.
+
+- Exact target preflight passed Ruff, 369 regression tests with one skip,
+  automatic disposable lifecycle acceptance and the combined fresh-client
+  acceptance harness. The combined run used a synthetic backend and
+  recovered autonomous batch progression across disconnect and restart.
+- Live HTTPS negotiation reported the exact target and contract 1.0.
+  All 32 previous tools kept their input schemas. The three additions,
+  `compare_native_views`, `build_review_card` and `generation_batch`,
+  brought the total to 35 and their guides resolved.
+- All nine existing recipe IDs and their metadata, the Daisy binding,
+  configured grants and project config hash matched the baseline. Standalone
+  structural exchange and pinned readiness remain on separate profiles.
+- Read-only Master Body release validation passed before and after the
+  restart with zero errors, warnings or unavailable checks. The gateway
+  reported zero running and pending ComfyUI jobs before and after cutover.
+  The historical submitted receipt absent from the live queue and history
+  was retained without retry. No production generation was submitted.
+- The shared filesystem retained 88,772,751,360 available bytes after
+  deployment. Existing models, services and the GPU handoff were retained.
+
+### Effective tool inventory
+
+`align_reference`, `analyze_image_region`, `artifact_source_packet`, `artifact_stage_packet`, `artifact_verify_replay`, `build_edit_mask`, `build_review_card`, `canvas_geometry`, `comfy_generate`, `compare_native_views`, `discover_artifacts`, `discover_project_reviews`, `export_job_results`, `generate_variations`, `generation_batch`, `get_context`, `get_project_owner_decision`, `get_tool_guide`, `govern_project`, `inspect_file`, `normalize_image_color`, `plan_publication_intent`, `prepare_approval_set`, `prepare_candidates`, `prepare_donor`, `protected_edit`, `publish_approved_set`, `record_edit`, `record_project_owner_decision`, `regional_generation`, `resume_protected_workflow`, `review_images`, `select_native_feature`, `stage_project_inputs`, `validate_project`.
 
 ## Release inputs and scope
 
@@ -96,10 +124,10 @@ the new live baseline and regenerate this proposal before proceeding.
 set -euo pipefail
 unit=character-mcp.service
 dropdir=/etc/systemd/system/character-mcp.service.d
-baseline="$dropdir/95-tool-descriptions.conf"
-override="$dropdir/96-phase1-rollout.conf"
-previous=b92cfb87be075121ae825033287b515da80aefe3
-: "${PHASE1_APPROVED_SHA:?Set to the full independently accepted release commit}"
+baseline="$dropdir/96-summary-workflow-choices.conf"
+override="$dropdir/97-phase1-rollout.conf"
+previous=34009d30136602df411fa47e2884635f3a23eb01
+PHASE1_APPROVED_SHA=a0034be447771bb0593210085fa90e799d585bea
 test "$(git rev-parse HEAD)" = "$PHASE1_APPROVED_SHA"
 test -z "$(git status --porcelain)"
 test ! -e "$override"
@@ -166,7 +194,7 @@ history. A restart can leave accepted backend prompts running.
 Remove only the Phase 1 override and restore the preserved unit chain.
 
 ```bash
-sudo rm /etc/systemd/system/character-mcp.service.d/96-phase1-rollout.conf
+sudo rm /etc/systemd/system/character-mcp.service.d/97-phase1-rollout.conf
 sudo systemctl daemon-reload
 systemctl show character-mcp.service -p DropInPaths -p ExecStart -p WorkingDirectory
 sudo systemctl restart character-mcp.service
