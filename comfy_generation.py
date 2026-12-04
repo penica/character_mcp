@@ -803,22 +803,27 @@ def register_comfy(mcp, root, url, *, enable_qwen_reference=False, enable_r03_fi
     ) -> Annotated[CallToolResult, GenerationResult]:
         """Submit an enabled bundled ComfyUI workflow or poll by submission key.
 
-        For qwen_reference, supply target_path, two ordered visual PNGs in reference_paths
-        (primary, then secondary), and an edit prompt. Seed defaults to 0 and steps to 25.
+        Use solid_color for a connectivity probe. Use text_to_image to start from a
+        prompt without a source image, or image_to_image to transform one pinned RGB
+        PNG with optional denoise. Both accept optional width, height, steps and seed.
+        Use qwen_reference for an edit guided by a target canvas and two ordered
+        visual PNG references (primary, then secondary). Supply target_path,
+        reference_paths and an edit prompt. Seed defaults to 0 and steps to 25.
         Inspect the raw candidate before placement with align_reference.
-        For text_to_image, supply a prompt and optionally width, height, steps and seed.
-        For image_to_image, also supply an RGB PNG source pin and optional denoise.
-        For multi_reference_generate, supply a prompt and exactly two distinct 512 × 512
-        RGB PNG pins in references, one labeled target and one appearance. Their order
-        sets the prompt slots. Inspect the raw candidate before using it downstream.
-        For masked_inpaint and reference_inpaint, supply target_path, a pinned generation_mask,
-        and a prompt. Choose reference_inpaint when also supplying exactly one visual
-        RGB PNG reference in reference_paths, with both edges positive multiples of 32.
-        The generation mask directs sampling.
+        Use multi_reference_generate for FLUX.2 generation from exactly two distinct
+        pinned 512 × 512 RGB PNGs, one target and one appearance. Their order sets the
+        prompt slots. Supply a prompt and inspect the raw candidate before reuse.
+        Use masked_inpaint when a prompt alone guides the masked region. Use
+        reference_inpaint when exactly one visual RGB PNG should also guide it.
+        Both take target_path, a pinned generation_mask and a prompt.
+        For reference_inpaint, pass the PNG in reference_paths with both edges
+        positive multiples of 32. The generation mask directs sampling only.
         For a native crop, use regional_generation prepare before submitting and restore
         with its plan pin and the completed record_ref before protected_edit preview.
-        For upscale_detail, supply only the pinned RGB PNG as source. The output is 4× per side.
-        For structure_control, supply a prompt and one pinned prepared control map.
+        Final permission bounds changes and opacity controls blending within permission.
+        Use upscale_detail to enlarge a pinned RGB PNG by 4× per side. Supply only source.
+        Use structure_control when a prepared pose, depth or contour map should guide
+        generation. Supply a prompt and one pinned prepared control map.
         """
         try:
             key = str(UUID(submission_key))
