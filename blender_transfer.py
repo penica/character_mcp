@@ -97,6 +97,10 @@ def _receipt(binding, manifest, manifest_sha256):
 
 def _verify_payloads(manifest, files):
     """Check supported encodings and native dimensions without changing artifact bytes."""
+    remaining_pixels = 64 * 1024 * 1024
+    structure = [artifact for artifact in manifest["artifacts"] if artifact["role"] == "structural_manifest"]
+    if len(structure) > 8:
+        raise ValueError("Split transfers with more than eight structural manifests into smaller packets.")
     for artifact in manifest["artifacts"]:
         name = artifact["name"]
         data = files[name]
@@ -106,6 +110,9 @@ def _verify_payloads(manifest, files):
             with decode_png(data) as (image, header):
                 if image.width * image.height > 4_194_304:
                     raise ValueError(f"{name}: canvas exceeds 4,194,304 pixels.")
+                remaining_pixels -= image.width * image.height
+                if remaining_pixels < 0:
+                    raise ValueError("Split transfers that exceed 64 Mi decoded PNG pixels into smaller packets.")
                 expected = artifact["metadata"].get("canvas")
                 if expected is not None and expected != {"width": image.width, "height": image.height}:
                     raise ValueError(f"{name}: decoded dimensions disagree with the manifest.")
@@ -123,7 +130,7 @@ def _verify_payloads(manifest, files):
             "float_depth", "relative_depth", "camera_normals", "world_normals",
             "object_segmentation", "material_segmentation", "alpha",
         }:
-            if not any(row["role"] == "structural_manifest" for row in manifest["artifacts"]):
+            if not structure:
                 raise ValueError(f"{name}: include the pinned structural manifest for raw arrays.")
         else:
             raise ValueError(f"{name}: unsupported format or role. Use compatible PNG, JSON, or structural arrays.")
@@ -134,10 +141,9 @@ def _verify_payloads(manifest, files):
             raise ValueError("Each structural member must match a name and pin in the same transfer within its limit.")
         return data
 
-    for artifact in manifest["artifacts"]:
-        if artifact["role"] == "structural_manifest":
-            pin = {"path": artifact["name"], "sha256": artifact["sha256"]}
-            structural_exchange(None, pin, read_manifest=read_packet_member, read_member=read_packet_member)
+    for artifact in structure:
+        pin = {"path": artifact["name"], "sha256": artifact["sha256"]}
+        structural_exchange(None, pin, read_manifest=read_packet_member, read_member=read_packet_member)
 
 
 def _registry_authority(job, project_fd, policy, source, registries):
@@ -254,6 +260,7 @@ def register_blender_transfer(mcp, job, config_path, build):
                     return outcome("No committed transfer at the requested ID.", {"status": "not_committed"})
                 if already:
                     raw, receipt = read_authorized(authority_fd, key, transfer_id, manifest_sha256)
+                    read_pinned(fd, receipt["receipt"]["path"], manifest_sha256, MAX_MANIFEST_BYTES)
                     files = _read_imported(fd, receipt)
                 else:
                     with inbox.open() as inbox_fd:
