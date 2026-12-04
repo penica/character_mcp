@@ -714,7 +714,10 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         preview_mode: PreviewMode = "all",
         preview_roles: PreviewRoles | None = None,
     ) -> Annotated[CallToolResult, EditResult]:
-        """Preview an edit using a binary permission mask and either a donor PNG or #RRGGBB.
+        """Preview a bounded edit using binary permission and a donor PNG or #RRGGBB.
+
+        Recover an interrupted sealed preview with stage=recover_preview and its original
+        request_id. Obtain owner approval of that exact preview before apply.
 
         Use build_edit_mask for permission and prepare_donor for a prepared donor.
         Use review_images to compare the applied result with the base.
@@ -734,7 +737,8 @@ def register_protected_edit(mcp, root: Path, *, server_version="unversioned", co
         apply, supply its review_receipt and apply_key plus owner_approval for that pin.
         On a configured job, a caller request_id seals a recoverable preview.
         Use stage=recover_preview and request_id to reopen it without edit inputs.
-        Control inline delivery with preview_mode=metadata or selected and preview_roles.
+        Inline delivery controls require request_id. Use preview_mode=metadata or
+        preview_mode=selected with distinct preview_roles.
         Set coverage_inspection with a pinned ROI and explicit incoming and outgoing
         mask hashes for independent native findings and optional color-based suspects.
         Its strands option adds native repair suggestions and exact pixel weights.

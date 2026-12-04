@@ -151,7 +151,9 @@ def register_validate_project(mcp, config):
         baseline: ValidationPin | None = None,
         persist: StrictBool = False,
     ) -> ValidationResult:
-        """Validate an exact bound project scope. Only persist=true writes a job report."""
+        """Check the integrity of a bound project with scope.mode=repository for a granted
+        repository scan, or scope.mode=release with an exact granted release_root.
+        Set persist=true only when a saved job report is requested."""
         if project_id != config.project_id:
             raise ActionableToolError("Use the exact bound project_id.")
         if isinstance(scope, RepositoryScope):

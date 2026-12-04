@@ -1201,14 +1201,14 @@ def register_publish_approved_set(mcp, root: Path, *, config=None):
         decision_ref: DecisionRef | None = None,
         guide_ack: GuideToken | None = None,
     ) -> PublicationResult:
-        """Plan first publication or supersession under the endpoint's default root.
+        """Plan or publish an approved sealed set for first publication or supersession.
 
         Use the sealed manifest pin from prepare_approval_set.
         Supply project_id to use an operator-authorized project binding.
 
         For a configured project, pass the pinned decision_ref from
-        record_project_owner_decision to get exact write_arguments. Use only one
-        authorization form.
+        record_project_owner_decision to get exact write_arguments. Send those same
+        arguments for the authorized write and any retry. Use only one authorization form.
 
         Plan without owner_approval to get publication_review and its SHA-256.
         Show both to the owner, then plan again with their attestation binding the

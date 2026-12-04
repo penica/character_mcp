@@ -388,7 +388,11 @@ def register_resume_workflow(mcp, config):
         preview_request_id: Identifier | None = None,
         export_bundle_id: Identifier | None = None,
     ) -> WorkflowResult:
-        """Read bound workflow evidence and return an exact continuation when supported."""
+        """Find where a protected workflow stopped using the bound IDs and original
+        preview_request_id, or pinned review receipt, record or bundle evidence.
+        When using preview_request_id, supply it with the binding IDs alone.
+        Read completed, outstanding, blockers and next_call for the supported continuation.
+        Resume preserves the requirement for owner approval of the exact preview."""
         result = {
             "status": "needs_evidence", "completed": [], "outstanding": [], "blockers": [],
             "limitations": [

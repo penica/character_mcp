@@ -511,7 +511,7 @@ def register_review(mcp, root: Path):
         require_unchanged_alpha: bool = False,
         presentation: Presentation | None = None,
     ) -> Annotated[CallToolResult, ReviewResult]:
-        """Review root-relative PNGs with same-scale panels and exact pixel counts.
+        """Compare existing root-relative PNGs with same-scale panels, exact mask counts and native crops.
 
         Crop boxes are half-open in native pixels. White mask_path pixels permit changes.
         White protected, exclusion and background mask pixels select checked regions.

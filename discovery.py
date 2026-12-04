@@ -214,11 +214,11 @@ def register_discovery(
         detail: Literal["full", "compact", "summary"] = "compact",
         tool_name: Annotated[str | None, Field(max_length=64)] = None,
     ) -> DiscoveryResult:
-        """Call first to discover the binding, path bases, tools, guides, and validation entry.
+        """Call first to get the bound project and job IDs and enabled operations.
 
-        Use detail="full" for exact grants, capabilities, policies, and limits.
-        Use detail="summary" with one exact registered tool_name for a short schema summary and guide call.
-        """
+        Follow first_call for the workflow guide when present. Use detail="full" for exact
+        grants, path bases, capabilities, policies, and limits. Use detail="summary" with an
+        exact registered tool_name for a short schema summary and guide call."""
         if (detail == "summary") != (tool_name is not None):
             raise ToolError('Supply one exact tool_name with detail="summary". Call get_context({}) for tool names.')
         inventory = await mcp.list_tools()
@@ -449,7 +449,11 @@ def register_discovery(
     def get_tool_guide(
         tool_name: str, acknowledgment_challenge: GuideToken | None = None,
     ) -> Annotated[CallToolResult, GuideResult]:
-        """Read packaged Markdown. Pass a write blocker's challenge to obtain guide_ack."""
+        """Read a guide using the exact selector and call from get_context guide_calls.
+
+        Start with the workflow guide to choose a route. Open a tool or linked reference
+        for its constraints, handoff fields, and recovery. Pass a write blocker's
+        acknowledgment_challenge to obtain guide_ack."""
         markdown = None
         try:
             if tool_name in WORKFLOW_GUIDES:

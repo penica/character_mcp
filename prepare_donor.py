@@ -399,7 +399,10 @@ def register_prepare_donor(mcp, root: Path):
         incoming_opacity: PinnedPNG | None = None,
         samples: SelectedPixels | None = None,
     ) -> Annotated[CallToolResult, PreparationResult]:
-        """Prepare an aligned RGBA donor, restoration diagnostics and protected_edit preview fields.
+        """Prepare an aligned RGBA replacement donor for protected_edit preview.
+
+        Use matte cleanup, feathering and old-only background restoration as needed.
+        Resolve strict-mode gaps before using the returned next_call preview arguments.
 
         Inputs are pinned PNGs in native target space. A solid color needs explicit
         external authorization. Plate and patch restoration need an aligned source

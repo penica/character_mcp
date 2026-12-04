@@ -579,7 +579,9 @@ def register_mask_builder(mcp, root: Path):
         compact_recipe: CompactRecipe | None = None,
         compact_revisions: CompactRevisions | None = None,
     ) -> Annotated[CallToolResult, MaskResult]:
-        """Build a native binary edit mask and optional separate opacity from integer pixel centers.
+        """Build a native binary permission mask for protected_edit from integer pixel centers.
+
+        Use the separate optional opacity map for blend weight within permission.
 
         Supply editable geometry or a pinned prior evidence definition. On revision, supplied
         groups replace inherited groups and empty groups clear them. Apply add then subtract,
